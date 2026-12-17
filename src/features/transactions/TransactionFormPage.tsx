@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useProfile } from '@/app/authContext'
 import { EmptyState, ErrorState, InlineError, LoadingState, PageHeader } from '@/components/ui'
 import { Icon } from '@/components/icons'
@@ -33,9 +33,13 @@ function FieldError({ message }: { message?: string }) {
   )
 }
 
+const RETURN_PATHS = ['/accounts', '/expenses', '/other-income'] as const
+
 function TransactionForm({
   txnId,
   txn,
+  presetType,
+  returnTo,
   accounts,
   accountsError,
   onRetryAccounts,
@@ -43,6 +47,8 @@ function TransactionForm({
 }: {
   txnId?: string
   txn: Transaction | null
+  presetType?: TxnType
+  returnTo: string
   accounts: Account[]
   accountsError: string | null
   onRetryAccounts: () => void
@@ -62,7 +68,7 @@ function TransactionForm({
     return list
   }, [accounts, txn])
 
-  const [type, setType] = useState<TxnType>(() => txn?.type ?? 'expense')
+  const [type, setType] = useState<TxnType>(() => txn?.type ?? presetType ?? 'expense')
   const [accountId, setAccountId] = useState(() => txn?.accountId ?? '')
   const [category, setCategory] = useState(() => txn?.category ?? '')
   const [addCategory, setAddCategory] = useState(false)
@@ -153,10 +159,10 @@ function TransactionForm({
     try {
       if (txnId) {
         await updateTransaction(txnId, parsed.data!, profile.uid)
-        navigate('/ledger?updated=1')
+        navigate(`${returnTo}?updated=1`)
       } else {
         await createTransaction(parsed.data!, profile.uid)
-        navigate('/ledger?created=1')
+        navigate(`${returnTo}?created=1`)
       }
     } catch (reason) {
       setSaveError(t(errorMessageKey(reason, 'txn.saveError')))
@@ -168,11 +174,15 @@ function TransactionForm({
   return (
     <div className="mx-auto max-w-[640px] space-y-5">
       <PageHeader
-        title={isEdit ? t('ledger.editTitle') : t('txn.newTitle')}
+        title={
+          isEdit
+            ? t('ledger.editTitle')
+            : t(type === 'income' ? 'add.addOtherIncome' : 'add.addExpense')
+        }
         subtitle={t('txn.subtitle')}
         icon="plus"
         actions={
-          <Link to="/ledger" className="btn-secondary">
+          <Link to={returnTo} className="btn-secondary">
             {t('common.back')}
           </Link>
         }
@@ -183,7 +193,7 @@ function TransactionForm({
           tone="warning"
           action={
             <Link
-              to={`/logs/${txn.linkedVehicleLogId}/edit`}
+              to={`/daily/${txn.linkedVehicleLogId}/edit`}
               className="btn-secondary min-h-9 px-3 text-xs"
             >
               {t('txn.linkedAction')}
@@ -402,7 +412,7 @@ function TransactionForm({
         </div>
 
         <div className="flex flex-col-reverse gap-2 border-t border-line pt-4 sm:flex-row sm:justify-end">
-          <Link to="/ledger" className="btn-secondary">
+          <Link to={returnTo} className="btn-secondary">
             {t('common.cancel')}
           </Link>
           <button type="submit" className="btn-primary sm:min-w-36" disabled={disabled}>
@@ -414,9 +424,18 @@ function TransactionForm({
   )
 }
 
-export function TransactionFormPage() {
+export function TransactionFormPage({ presetType }: { presetType?: TxnType }) {
   const { t } = useI18n()
   const { txnId } = useParams<{ txnId?: string }>()
+  const [searchParams] = useSearchParams()
+  const requestedReturn = searchParams.get('returnTo')
+  const returnTo = (RETURN_PATHS as readonly string[]).includes(requestedReturn ?? '')
+    ? (requestedReturn as string)
+    : presetType === 'income'
+      ? '/other-income'
+      : presetType === 'expense'
+        ? '/expenses'
+        : '/accounts'
   const isEdit = Boolean(txnId)
 
   const accountsQuery = useAsyncData(() => listAccounts(false), [])
@@ -464,9 +483,11 @@ export function TransactionFormPage() {
 
   return (
     <TransactionForm
-      key={`${txnId ?? 'new'}:${txn?.id ?? ''}`}
+      key={`${txnId ?? 'new'}:${txn?.id ?? ''}:${presetType ?? ''}`}
       txnId={txnId}
       txn={txn}
+      presetType={presetType}
+      returnTo={returnTo}
       accounts={accounts}
       accountsError={accountsError}
       onRetryAccounts={accountsQuery.reload}

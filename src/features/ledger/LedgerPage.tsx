@@ -10,8 +10,8 @@ import {
   LoadingState,
   PageHeader,
 } from '@/components/ui'
-import { DateRangeFilter } from '@/components/DateRangeFilter'
-import { ALL_TIME_FILTER, type DateFilterValue } from '@/components/dateFilter'
+import { MonthSelector } from '@/components/MonthSelector'
+import { usePeriod } from '@/app/periodContext'
 import { Icon } from '@/components/icons'
 import { Notice } from '@/components/Notice'
 import { ProofLink } from '@/components/ProofLink'
@@ -53,14 +53,24 @@ function accountTypeLabelKey(type: AccountType) {
         : ('settings.accountType.cash' as const)
 }
 
-export function LedgerPage() {
+export type LedgerVariant = 'accounts' | 'expenses' | 'otherIncome'
+
+/**
+ * Phase 2 transitional mount: one existing ledger screen serves Accounts,
+ * Expenses and Other Income (their own pages arrive in Phases 4 and 6).
+ * Expenses/Other Income lock the type filter; Other Income also hides rent
+ * transactions linked to a vehicle log, which belong to Daily Income.
+ */
+export function LedgerPage({ variant = 'accounts' }: { variant?: LedgerVariant }) {
+  const lockedType: TxnType | null =
+    variant === 'expenses' ? 'expense' : variant === 'otherIncome' ? 'income' : null
   const { t, locale } = useI18n()
   const profile = useProfile()
   const [searchParams, setSearchParams] = useSearchParams()
 
-  const [filter, setFilter] = useState<DateFilterValue>(ALL_TIME_FILTER)
+  const { range } = usePeriod()
   const [accountId, setAccountId] = useState('all')
-  const [type, setType] = useState<TypeFilter>('all')
+  const [type, setType] = useState<TypeFilter>(lockedType ?? 'all')
   const [category, setCategory] = useState('all')
   const [includePreLedger, setIncludePreLedger] = useState(false)
   const [search, setSearch] = useState('')
@@ -72,7 +82,6 @@ export function LedgerPage() {
   const [refreshKey, setRefreshKey] = useState(0)
   const [exporting, setExporting] = useState(false)
 
-  const range = filter.range
   const from = range.from
   const to = range.to
 
@@ -93,12 +102,13 @@ export function LedgerPage() {
       (txn) =>
         (accountId === 'all' || txn.accountId === accountId) &&
         (type === 'all' || txn.type === type) &&
-        (category === 'all' || txn.category === category),
+        (category === 'all' || txn.category === category) &&
+        (variant !== 'otherIncome' || !txn.linkedVehicleLogId),
     )
     const summaryAccounts =
       accountId === 'all' ? accounts : accounts.filter((account) => account.id === accountId)
     return { accounts, txns, rows: accountSummary(summaryAccounts, filteredTxns) }
-  }, [from, to, accountId, type, category, refreshKey])
+  }, [from, to, accountId, type, category, refreshKey, variant])
 
   const accounts = summaryQuery.data?.accounts ?? EMPTY_ACCOUNTS
   const activeAccounts = useMemo(
@@ -111,19 +121,44 @@ export function LedgerPage() {
     return map
   }, [accounts])
 
+  const accountTypes = useMemo(() => {
+    const map = new Map<string, AccountType>()
+    for (const account of accounts) map.set(account.id, account.type)
+    return map
+  }, [accounts])
+
+  const financingBadge = (row: Transaction) => {
+    if (variant !== 'otherIncome') return null
+    const accountType = accountTypes.get(row.accountId)
+    if (accountType === 'loan') return <Badge tone="warning">{t('common.borrowed')}</Badge>
+    if (accountType === 'investment') return <Badge tone="brand">{t('common.investment')}</Badge>
+    return null
+  }
+
   const categoryOptions = useMemo(() => {
     const set = new Set<string>([
-      ...SEED_CATEGORIES.income,
-      ...SEED_CATEGORIES.expense,
-      ...(summaryQuery.data?.txns ?? []).map((txn) => txn.category),
+      ...(lockedType ? SEED_CATEGORIES[lockedType] : [...SEED_CATEGORIES.income, ...SEED_CATEGORIES.expense]),
+      ...(summaryQuery.data?.txns ?? [])
+        .filter((txn) => !lockedType || txn.type === lockedType)
+        .map((txn) => txn.category),
     ])
     return [...set].filter(Boolean).sort((a, b) => a.localeCompare(b))
-  }, [summaryQuery.data])
+  }, [summaryQuery.data, lockedType])
 
   /* ---------- paged transactions ---------- */
   const [cursorStack, setCursorStack] = useState<Cursor[]>([null])
   const [pageIndex, setPageIndex] = useState(0)
   const [pageNonce, setPageNonce] = useState(0)
+
+  // Shared period changed on another page: restart paging for the new range.
+  const rangeKey = `${from ?? ''}|${to ?? ''}`
+  const [lastRangeKey, setLastRangeKey] = useState(rangeKey)
+  if (rangeKey !== lastRangeKey) {
+    setLastRangeKey(rangeKey)
+    setPageIndex(0)
+    setCursorStack([null])
+  }
+
 
   function describeError(reason: unknown): string {
     return t(errorMessageKey(reason))
@@ -132,11 +167,6 @@ export function LedgerPage() {
   function resetPagination() {
     setPageIndex(0)
     setCursorStack([null])
-  }
-
-  function updateFilter(next: DateFilterValue) {
-    setFilter(next)
-    resetPagination()
   }
 
   function updateAccountId(next: string) {
@@ -194,14 +224,16 @@ export function LedgerPage() {
   }
 
   const visibleRows = useMemo(() => {
+    const base =
+      variant === 'otherIncome' ? pageRows.filter((row) => !row.linkedVehicleLogId) : pageRows
     const term = search.trim().toLowerCase()
-    if (!term) return pageRows
-    return pageRows.filter(
+    if (!term) return base
+    return base.filter(
       (row) =>
         (row.notes ?? '').toLowerCase().includes(term) ||
         row.category.toLowerCase().includes(term),
     )
-  }, [pageRows, search])
+  }, [pageRows, search, variant])
 
   /* ---------- actions ---------- */
   const [deleteTarget, setDeleteTarget] = useState<Transaction | null>(null)
@@ -236,6 +268,7 @@ export function LedgerPage() {
         if (accountId !== 'all' && row.accountId !== accountId) return false
         if (type !== 'all' && row.type !== type) return false
         if (category !== 'all' && row.category !== category) return false
+        if (variant === 'otherIncome' && row.linkedVehicleLogId) return false
         if (
           term &&
           !(row.notes ?? '').toLowerCase().includes(term) &&
@@ -280,9 +313,15 @@ export function LedgerPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title={t('ledger.title')}
+        title={t(
+          variant === 'expenses'
+            ? 'nav.expenses'
+            : variant === 'otherIncome'
+              ? 'nav.otherIncome'
+              : 'nav.accounts',
+        )}
         subtitle={t('ledger.subtitle')}
-        icon="ledger"
+        icon={variant === 'expenses' ? 'receipt' : variant === 'otherIncome' ? 'coins' : 'ledger'}
         actions={
           <>
             <button
@@ -294,9 +333,12 @@ export function LedgerPage() {
               <Icon name="download" className="h-4.5 w-4.5" />
               {exporting ? t('common.loading') : t('ledger.exportXlsx')}
             </button>
-            <Link to="/transactions/new" className="btn-primary">
+            <Link
+              to={variant === 'otherIncome' ? '/other-income/new' : '/expenses/new'}
+              className="btn-primary"
+            >
               <Icon name="plus" className="h-4.5 w-4.5" />
-              {t('nav.addTransaction')}
+              {t(variant === 'otherIncome' ? 'add.addOtherIncome' : 'add.addExpense')}
             </Link>
           </>
         }
@@ -310,7 +352,7 @@ export function LedgerPage() {
 
       {/* Filters */}
       <div className="card space-y-4 p-4 sm:p-5">
-        <DateRangeFilter value={filter} onChange={updateFilter} idPrefix="ledger-range" />
+        <MonthSelector idPrefix="ledger-range" />
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <label className="label text-xs" htmlFor="ledger-account">
@@ -330,6 +372,7 @@ export function LedgerPage() {
               ))}
             </select>
           </div>
+          {!lockedType && (
           <div>
             <label className="label text-xs" htmlFor="ledger-type">
               {t('common.type')}
@@ -345,6 +388,7 @@ export function LedgerPage() {
               <option value="expense">{t('common.expenses')}</option>
             </select>
           </div>
+          )}
           <div>
             <label className="label text-xs" htmlFor="ledger-category">
               {t('common.category')}
@@ -548,11 +592,14 @@ export function LedgerPage() {
                         </td>
                         <td className="td">{row.category}</td>
                         <td className="td">
-                          {row.type === 'income' ? (
-                            <Badge tone="emerald">{t('common.income')}</Badge>
-                          ) : (
-                            <Badge tone="rose">{t('common.expenses')}</Badge>
-                          )}
+                          <span className="flex flex-wrap gap-1.5">
+                            {row.type === 'income' ? (
+                              <Badge tone="emerald">{t('common.income')}</Badge>
+                            ) : (
+                              <Badge tone="rose">{t('common.expenses')}</Badge>
+                            )}
+                            {financingBadge(row)}
+                          </span>
                         </td>
                         <td className="td tnum text-right">{formatLkr(row.amountLkr)}</td>
                         <td
@@ -582,7 +629,7 @@ export function LedgerPage() {
                           <div className="flex items-center justify-end gap-1.5">
                             {linked ? (
                               <Link
-                                to={`/logs/${row.linkedVehicleLogId}/edit`}
+                                to={`/daily/${row.linkedVehicleLogId}/edit`}
                                 title={t('ledger.linkedHint')}
                                 className="btn-secondary min-h-9 px-3 text-xs"
                               >
@@ -591,7 +638,7 @@ export function LedgerPage() {
                             ) : (
                               <>
                                 <Link
-                                  to={`/transactions/${row.id}/edit`}
+                                  to={`/transactions/${row.id}/edit?returnTo=${variant === 'expenses' ? '/expenses' : variant === 'otherIncome' ? '/other-income' : '/accounts'}`}
                                   className="btn-secondary min-h-9 px-3 text-xs"
                                 >
                                   {t('common.edit')}
@@ -631,6 +678,7 @@ export function LedgerPage() {
                         ) : (
                           <Badge tone="rose">{t('common.expenses')}</Badge>
                         )}
+                        {financingBadge(row)}
                         {excluded && <Badge tone="warning">{t('ledger.excluded')}</Badge>}
                       </div>
                     </div>
@@ -659,7 +707,7 @@ export function LedgerPage() {
                       </div>
                       {linked ? (
                         <Link
-                          to={`/logs/${row.linkedVehicleLogId}/edit`}
+                          to={`/daily/${row.linkedVehicleLogId}/edit`}
                           title={t('ledger.linkedHint')}
                           className="btn-secondary min-h-10 px-3 text-xs"
                         >
@@ -668,7 +716,7 @@ export function LedgerPage() {
                       ) : (
                         <div className="flex gap-1.5">
                           <Link
-                            to={`/transactions/${row.id}/edit`}
+                            to={`/transactions/${row.id}/edit?returnTo=${variant === 'expenses' ? '/expenses' : variant === 'otherIncome' ? '/other-income' : '/accounts'}`}
                             className="btn-secondary min-h-10 px-3 text-xs"
                           >
                             {t('common.edit')}

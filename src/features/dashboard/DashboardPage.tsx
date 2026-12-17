@@ -16,8 +16,8 @@ import {
 } from 'recharts'
 import { EmptyState, ErrorState, LoadingState, PageHeader } from '@/components/ui'
 import { Icon, type IconName } from '@/components/icons'
-import { DateRangeFilter } from '@/components/DateRangeFilter'
-import { ALL_TIME_FILTER, type DateFilterValue } from '@/components/dateFilter'
+import { MonthSelector } from '@/components/MonthSelector'
+import { usePeriod } from '@/app/periodContext'
 import { errorMessageKey } from '@/components/errorMessage'
 import { useAsyncData } from '@/hooks/useAsync'
 import { dailySeries, expenseByCategory, summarizeLedger, vehicleTotals } from '@/domain/ledger'
@@ -186,10 +186,9 @@ function StatRow({
 
 export function DashboardPage() {
   const { t, locale } = useI18n()
-  const [filter, setFilter] = useState<DateFilterValue>(ALL_TIME_FILTER)
+  const { range } = usePeriod()
   const [metric, setMetric] = useState<TrendMetric>('income')
 
-  const range = filter.range
   const query = useAsyncData(async () => {
     const [transactions, logs] = await Promise.all([
       listLedgerTransactions(range),
@@ -260,15 +259,10 @@ export function DashboardPage() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title={t('dashboard.title')} subtitle={t('dashboard.subtitle')} />
+      <PageHeader title={t('nav.home')} subtitle={t('dashboard.subtitle')} />
 
       <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
-        <DateRangeFilter
-          value={filter}
-          onChange={setFilter}
-          idPrefix="dash-range"
-          className="min-w-0 max-w-full"
-        />
+        <MonthSelector idPrefix="dash-range" />
         <p className="text-xs text-ink-500 sm:pt-4">{t('dashboard.preLedgerNote')}</p>
       </div>
 

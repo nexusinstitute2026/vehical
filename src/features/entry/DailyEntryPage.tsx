@@ -238,7 +238,7 @@ function DailyEntryForm({
 
       if (isEdit) {
         if (params.logId) {
-          navigate('/logs')
+          navigate('/daily')
         } else {
           onReloadLog()
         }
@@ -322,13 +322,13 @@ function DailyEntryForm({
         actions={
           <>
             {isEdit && (
-              <Link to={params.logId ? '/logs' : '/entry'} className="btn-secondary print:hidden">
+              <Link to={params.logId ? '/daily' : '/daily/add'} className="btn-secondary print:hidden">
                 {t('common.back')}
               </Link>
             )}
             {!isDriver && (
-              <Link to="/logs" className="btn-ghost hidden print:hidden sm:inline-flex">
-                {t('nav.logs')}
+              <Link to="/daily" className="btn-ghost hidden print:hidden sm:inline-flex">
+                {t('nav.dailyIncome')}
               </Link>
             )}
           </>
@@ -363,12 +363,12 @@ function DailyEntryForm({
               <button
                 type="button"
                 className="btn-secondary min-h-9 px-3 text-xs"
-                onClick={() => navigate(`/entry?edit=${duplicateId}`)}
+                onClick={() => navigate(`/daily/add?edit=${duplicateId}`)}
               >
                 {t('entry.editExisting')}
               </button>
             ) : (
-              <Link to={`/logs/${duplicateId}/edit`} className="btn-secondary min-h-9 px-3 text-xs">
+              <Link to={`/daily/${duplicateId}/edit`} className="btn-secondary min-h-9 px-3 text-xs">
                 {t('entry.editExisting')}
               </Link>
             )
