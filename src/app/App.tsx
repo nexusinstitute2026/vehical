@@ -30,6 +30,11 @@ const TransactionFormPage = lazy(() =>
     default: m.TransactionFormPage,
   })),
 )
+const TransactionListPage = lazy(() =>
+  import('@/features/transactions/TransactionListPage').then((m) => ({
+    default: m.TransactionListPage,
+  })),
+)
 const DriverReportPage = lazy(() =>
   import('@/features/driver/DriverReportPage').then((m) => ({ default: m.DriverReportPage })),
 )
@@ -207,7 +212,7 @@ export default function App() {
               path="expenses"
               element={
                 <RequireRole roles={[...managerRoles]}>
-                  <LedgerPage variant="expenses" />
+                  <TransactionListPage kind="expenses" />
                 </RequireRole>
               }
             />
@@ -223,7 +228,7 @@ export default function App() {
               path="other-income"
               element={
                 <RequireRole roles={[...managerRoles]}>
-                  <LedgerPage variant="otherIncome" />
+                  <TransactionListPage kind="otherIncome" />
                 </RequireRole>
               }
             />

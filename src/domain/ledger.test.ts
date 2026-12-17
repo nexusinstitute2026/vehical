@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
   accountSummary,
+  categoryTotals,
   dailySeries,
   expenseByCategory,
+  otherIncomeSplit,
   profitSplit,
   summarizeLedger,
   vehicleTotals,
@@ -256,5 +258,96 @@ describe('expenseByCategory', () => {
       { category: 'Maintenance', amount: 5000 },
       { category: 'Fuel', amount: 1000 },
     ])
+  })
+})
+
+describe('categoryTotals', () => {
+  it('groups one type by category with counts and shares, largest first', () => {
+    const rows = categoryTotals(
+      [
+        txn({ amountLkr: 30000, type: 'expense', category: 'Fuel' }),
+        txn({ amountLkr: 10000, type: 'expense', category: 'Fuel' }),
+        txn({ amountLkr: 60000, type: 'expense', category: 'Finance Lolc' }),
+        txn({ amountLkr: 9000, type: 'income', category: 'Other Income' }),
+      ],
+      'expense',
+    )
+    expect(rows).toEqual([
+      { category: 'Finance Lolc', total: 60000, count: 1, sharePct: 60 },
+      { category: 'Fuel', total: 40000, count: 2, sharePct: 40 },
+    ])
+  })
+
+  it('ignores deleted, pre-ledger and non-positive rows like the page total', () => {
+    const rows = categoryTotals(
+      [
+        txn({ amountLkr: 5000, type: 'expense', category: 'Fuel' }),
+        txn({ amountLkr: 7000, type: 'expense', category: 'Fuel', deletedAt: 'x' as never }),
+        txn({
+          amountLkr: 8000,
+          type: 'expense',
+          category: 'Maintenance',
+          includeInAccountsLedger: false,
+        }),
+        txn({ amountLkr: 0, type: 'expense', category: 'Maintenance' }),
+      ],
+      'expense',
+    )
+    expect(rows).toEqual([{ category: 'Fuel', total: 5000, count: 1, sharePct: 100 }])
+  })
+
+  it('returns an empty list when nothing matches', () => {
+    expect(categoryTotals([], 'income')).toEqual([])
+  })
+})
+
+describe('otherIncomeSplit', () => {
+  const accounts = [
+    { id: 'KE0595', type: 'vehicle' as const },
+    { id: 'LOAN', type: 'loan' as const },
+    { id: 'INVESTMENTS', type: 'investment' as const },
+  ]
+
+  it('separates operating, borrowed and investment, excluding daily rent', () => {
+    const split = otherIncomeSplit(accounts, [
+      txn({ amountLkr: 85500, type: 'income', accountId: 'KE0595', linkedVehicleLogId: 'log1' }),
+      txn({ amountLkr: 5000, type: 'income', accountId: 'KE0595', category: 'Other Income' }),
+      txn({ amountLkr: 80000, type: 'income', accountId: 'LOAN', category: 'Other Income' }),
+      txn({
+        amountLkr: 20000,
+        type: 'income',
+        accountId: 'INVESTMENTS',
+        category: 'Other Income',
+      }),
+      txn({ amountLkr: 9999, type: 'expense', accountId: 'KE0595' }),
+    ])
+    expect(split).toEqual({
+      total: 105000,
+      operating: 5000,
+      borrowed: 80000,
+      investment: 20000,
+      count: 3,
+    })
+  })
+
+  it('counts unknown accounts as operating and ignores deleted/pre-ledger rows', () => {
+    const split = otherIncomeSplit(accounts, [
+      txn({ amountLkr: 1000, type: 'income', accountId: 'UNKNOWN', category: 'Other Income' }),
+      txn({
+        amountLkr: 2000,
+        type: 'income',
+        accountId: 'LOAN',
+        category: 'Other Income',
+        includeInAccountsLedger: false,
+      }),
+      txn({
+        amountLkr: 3000,
+        type: 'income',
+        accountId: 'LOAN',
+        category: 'Other Income',
+        deletedAt: 'x' as never,
+      }),
+    ])
+    expect(split).toEqual({ total: 1000, operating: 1000, borrowed: 0, investment: 0, count: 1 })
   })
 })

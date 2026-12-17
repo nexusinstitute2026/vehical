@@ -294,6 +294,93 @@ export function dailySeries(
     .sort((a, b) => (a.date < b.date ? -1 : 1))
 }
 
+export interface CategoryTotal {
+  category: string
+  total: number
+  count: number
+  /** Share of the period total for this type, 0-100. */
+  sharePct: number
+}
+
+/**
+ * Totals by category for one transaction type, largest first.
+ * Same inclusion rules as summarizeLedger (live, ledger-included, positive),
+ * so the breakdown always adds up to the page total.
+ */
+export function categoryTotals(
+  transactions: (TxnLike & { category: string })[],
+  type: Transaction['type'],
+): CategoryTotal[] {
+  const map = new Map<string, { total: number; count: number }>()
+  let grandTotal = 0
+  for (const txn of transactions) {
+    if (txn.deletedAt || !txn.includeInAccountsLedger) continue
+    if (txn.type !== type) continue
+    if (!Number.isFinite(txn.amountLkr) || txn.amountLkr <= 0) continue
+    const category = txn.category?.trim() ? txn.category : '—'
+    const bucket = map.get(category) ?? { total: 0, count: 0 }
+    bucket.total += txn.amountLkr
+    bucket.count += 1
+    map.set(category, bucket)
+    grandTotal += txn.amountLkr
+  }
+  return [...map.entries()]
+    .map(([category, bucket]) => ({
+      category,
+      total: round2(bucket.total),
+      count: bucket.count,
+      sharePct: grandTotal > 0 ? round2((bucket.total / grandTotal) * 100) : 0,
+    }))
+    .sort((a, b) => b.total - a.total || a.category.localeCompare(b.category))
+}
+
+export interface OtherIncomeSplit {
+  /** All other income in the period (operating + borrowed + investment). */
+  total: number
+  /** Money the business actually earned outside daily rent. */
+  operating: number
+  /** Money received into loan accounts. */
+  borrowed: number
+  /** Money received into investment accounts. */
+  investment: number
+  count: number
+}
+
+/**
+ * Splits Other Income into operating vs borrowed vs investment using the
+ * account type. Rent transactions linked to a vehicle log are excluded —
+ * they belong to Daily Income. Same inclusion rules as summarizeLedger;
+ * an unknown account counts as operating, matching profitSplit.
+ */
+export function otherIncomeSplit(
+  accounts: Pick<Account, 'id' | 'type'>[],
+  transactions: (TxnLike & { accountId: string; linkedVehicleLogId?: string | null })[],
+): OtherIncomeSplit {
+  const typeByAccount = new Map(accounts.map((account) => [account.id, account.type]))
+  let operating = 0
+  let borrowed = 0
+  let investment = 0
+  let count = 0
+  for (const txn of transactions) {
+    if (txn.deletedAt || !txn.includeInAccountsLedger) continue
+    if (txn.type !== 'income') continue
+    if (txn.linkedVehicleLogId) continue
+    if (!Number.isFinite(txn.amountLkr) || txn.amountLkr <= 0) continue
+    count += 1
+    const accountType = typeByAccount.get(txn.accountId)
+    if (accountType === 'loan') borrowed += txn.amountLkr
+    else if (accountType === 'investment') investment += txn.amountLkr
+    else operating += txn.amountLkr
+  }
+  return {
+    total: round2(operating + borrowed + investment),
+    operating: round2(operating),
+    borrowed: round2(borrowed),
+    investment: round2(investment),
+    count,
+  }
+}
+
 /** Expense breakdown by category, largest first. */
 export function expenseByCategory(
   transactions: (TxnLike & { category: string })[],

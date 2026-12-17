@@ -56,10 +56,10 @@ function accountTypeLabelKey(type: AccountType) {
 export type LedgerVariant = 'accounts' | 'expenses' | 'otherIncome'
 
 /**
- * Phase 2 transitional mount: one existing ledger screen serves Accounts,
- * Expenses and Other Income (their own pages arrive in Phases 4 and 6).
- * Expenses/Other Income lock the type filter; Other Income also hides rent
- * transactions linked to a vehicle log, which belong to Daily Income.
+ * Accounts ledger (its Phase 6 rework is still to come). Expenses and
+ * Other Income got their own pages in Phase 4
+ * (features/transactions/TransactionListPage); the variant prop remains
+ * only so Accounts keeps its current behavior until then.
  */
 export function LedgerPage({ variant = 'accounts' }: { variant?: LedgerVariant }) {
   const lockedType: TxnType | null =

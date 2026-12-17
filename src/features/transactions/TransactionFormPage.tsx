@@ -19,6 +19,7 @@ import {
   updateTransaction,
 } from '@/services/transactions'
 import { SEED_CATEGORIES, type Account, type Transaction, type TxnType } from '@/types/models'
+import { readLastAccount, rememberLastAccount } from './lastAccount'
 
 const NEW_CATEGORY = '__new__'
 const EMPTY_ACCOUNTS: Account[] = []
@@ -69,7 +70,20 @@ function TransactionForm({
   }, [accounts, txn])
 
   const [type, setType] = useState<TxnType>(() => txn?.type ?? presetType ?? 'expense')
-  const [accountId, setAccountId] = useState(() => txn?.accountId ?? '')
+  /* New records default to the account last used for this type; edit keeps its own. */
+  const [accountId, setAccountId] = useState(
+    () => txn?.accountId ?? readLastAccount(txn?.type ?? presetType ?? 'expense') ?? '',
+  )
+  const [accountTouched, setAccountTouched] = useState(false)
+
+  /* A remembered account that no longer exists counts as not chosen. */
+  const effectiveAccountId =
+    isEdit ||
+    accountTouched ||
+    accounts.length === 0 ||
+    accounts.some((account) => account.id === accountId)
+      ? accountId
+      : ''
   const [category, setCategory] = useState(() => txn?.category ?? '')
   const [addCategory, setAddCategory] = useState(false)
   const [newCategory, setNewCategory] = useState('')
@@ -100,6 +114,14 @@ function TransactionForm({
 
   function chooseType(next: TxnType) {
     setType(next)
+    if (!isEdit && !accountTouched) {
+      const remembered = readLastAccount(next)
+      setAccountId(
+        remembered && accountOptions.some((account) => account.id === remembered)
+          ? remembered
+          : '',
+      )
+    }
     setErrors((prev) => ({ ...prev, category: '' }))
     setAddCategory(false)
     if (category) {
@@ -121,7 +143,7 @@ function TransactionForm({
     const finalCategory = addCategory ? newCategory.trim() : category
     const candidate = {
       businessDate,
-      accountId,
+      accountId: effectiveAccountId,
       type,
       category: finalCategory,
       amountLkr: amount ?? Number.NaN,
@@ -159,9 +181,11 @@ function TransactionForm({
     try {
       if (txnId) {
         await updateTransaction(txnId, parsed.data!, profile.uid)
+        rememberLastAccount(type, effectiveAccountId)
         navigate(`${returnTo}?updated=1`)
       } else {
         await createTransaction(parsed.data!, profile.uid)
+        rememberLastAccount(type, effectiveAccountId)
         navigate(`${returnTo}?created=1`)
       }
     } catch (reason) {
@@ -253,28 +277,24 @@ function TransactionForm({
 
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
-            <label className="label" htmlFor="txn-account">
-              {t('txn.account')}
+            <label className="label" htmlFor="txn-amount">
+              {t('txn.amount')}
             </label>
-            <select
-              id="txn-account"
-              className="input"
-              value={accountId}
+            <input
+              id="txn-amount"
+              type="text"
+              inputMode="decimal"
+              autoComplete="off"
+              className="input tnum min-h-12 text-lg font-semibold"
+              placeholder="0.00"
+              value={amountInput}
               disabled={disabled}
               onChange={(event) => {
-                setAccountId(event.target.value)
-                setErrors((prev) => ({ ...prev, accountId: '' }))
+                setAmountInput(event.target.value)
+                setErrors((prev) => ({ ...prev, amountLkr: '' }))
               }}
-            >
-              <option value="">{t('txn.account')}…</option>
-              {accountOptions.map((account) => (
-                <option key={account.id} value={account.id}>
-                  {account.name}
-                  {account.isActive === false ? ` (${t('settings.inactive')})` : ''}
-                </option>
-              ))}
-            </select>
-            <FieldError message={errors.accountId} />
+            />
+            <FieldError message={errors.amountLkr} />
           </div>
 
           <div>
@@ -339,27 +359,6 @@ function TransactionForm({
           </div>
 
           <div>
-            <label className="label" htmlFor="txn-amount">
-              {t('txn.amount')}
-            </label>
-            <input
-              id="txn-amount"
-              type="text"
-              inputMode="decimal"
-              autoComplete="off"
-              className="input tnum min-h-12 text-lg font-semibold"
-              placeholder="0.00"
-              value={amountInput}
-              disabled={disabled}
-              onChange={(event) => {
-                setAmountInput(event.target.value)
-                setErrors((prev) => ({ ...prev, amountLkr: '' }))
-              }}
-            />
-            <FieldError message={errors.amountLkr} />
-          </div>
-
-          <div>
             <label className="label" htmlFor="txn-date">
               {t('txn.date')}
             </label>
@@ -375,6 +374,32 @@ function TransactionForm({
               }}
             />
             <FieldError message={errors.businessDate} />
+          </div>
+
+          <div>
+            <label className="label" htmlFor="txn-account">
+              {t('txn.account')}
+            </label>
+            <select
+              id="txn-account"
+              className="input"
+              value={effectiveAccountId}
+              disabled={disabled}
+              onChange={(event) => {
+                setAccountTouched(true)
+                setAccountId(event.target.value)
+                setErrors((prev) => ({ ...prev, accountId: '' }))
+              }}
+            >
+              <option value="">{t('txn.account')}…</option>
+              {accountOptions.map((account) => (
+                <option key={account.id} value={account.id}>
+                  {account.name}
+                  {account.isActive === false ? ` (${t('settings.inactive')})` : ''}
+                </option>
+              ))}
+            </select>
+            <FieldError message={errors.accountId} />
           </div>
         </div>
 
