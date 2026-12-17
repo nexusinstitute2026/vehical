@@ -8,6 +8,10 @@ import { isImageUrl, isPdfUrl, type ProofValue } from '@/components/proof'
 /**
  * Proof attachment shared by the daily entry and transaction forms: upload a
  * photo/PDF to Storage (with progress) or paste an external link.
+ *
+ * Phase 11 `variant="photo"` is the driver's photo-first version: the button
+ * opens the phone camera (capture attribute), only images are accepted, and
+ * there is no paste-a-link field. The admin/manager form keeps the default.
  */
 export function ProofInput({
   value,
@@ -15,13 +19,16 @@ export function ProofInput({
   uid,
   disabled = false,
   idPrefix = 'proof',
+  variant = 'default',
 }: {
   value: ProofValue
   onChange: (next: ProofValue) => void
   uid: string
   disabled?: boolean
   idPrefix?: string
+  variant?: 'default' | 'photo'
 }) {
+  const photoFirst = variant === 'photo'
   const { t } = useI18n()
   const fileRef = useRef<HTMLInputElement>(null)
   const [progress, setProgress] = useState<number | null>(null)
@@ -31,6 +38,14 @@ export function ProofInput({
   async function handleFile(file: File | undefined) {
     if (!file) return
     setError(null)
+    // A Storage upload cannot queue offline the way Firestore writes do; it
+    // would hang. Say so at once so the day can still be saved without the
+    // photo and the proof added later.
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setError(t('entry.proofOffline'))
+      if (fileRef.current) fileRef.current.value = ''
+      return
+    }
     const invalid = validateProofFile(file)
     if (invalid === 'type') {
       setError(t('entry.proofTypeError'))
@@ -71,7 +86,7 @@ export function ProofInput({
               <img
                 src={value.url}
                 alt={t('entry.proof')}
-                className="h-20 w-20 rounded-lg border border-line bg-white object-cover"
+                className="h-20 w-20 rounded-lg border border-line bg-surface object-cover"
               />
             </a>
           ) : (
@@ -79,7 +94,7 @@ export function ProofInput({
               href={value.url}
               target="_blank"
               rel="noreferrer"
-              className="flex h-20 w-20 shrink-0 items-center justify-center rounded-xl border border-line bg-white px-1 text-center text-xs font-semibold text-brand-700"
+              className="flex h-20 w-20 shrink-0 items-center justify-center rounded-xl border border-line bg-surface px-1 text-center text-xs font-semibold text-brand-700"
             >
               {isPdf ? 'PDF' : t('entry.proofLinkBadge')}
             </a>
@@ -116,7 +131,12 @@ export function ProofInput({
         ref={fileRef}
         id={`${idPrefix}-file`}
         type="file"
-        accept="image/jpeg,image/png,image/webp,application/pdf"
+        accept={
+          photoFirst
+            ? 'image/jpeg,image/png,image/webp'
+            : 'image/jpeg,image/png,image/webp,application/pdf'
+        }
+        {...(photoFirst ? { capture: 'environment' as const } : {})}
         className="sr-only"
         disabled={disabled || busy}
         onChange={onFileChange}
@@ -129,7 +149,13 @@ export function ProofInput({
           onClick={() => fileRef.current?.click()}
         >
           <Icon name="import" className="h-5 w-5 text-ink-500" />
-          {busy ? t('entry.uploading') : t('entry.uploadProof')}
+          {busy
+            ? t('entry.uploading')
+            : photoFirst
+              ? value.url
+                ? t('driver.changePhoto')
+                : t('driver.takePhoto')
+              : t('entry.uploadProof')}
         </button>
         {busy && progress !== null && (
           <span className="self-center text-xs font-medium text-ink-700 tnum">{progress}%</span>
@@ -150,7 +176,7 @@ export function ProofInput({
         </div>
       )}
 
-      {!uploaded && (
+      {!uploaded && !photoFirst && (
         <div>
           <label className="label text-xs" htmlFor={`${idPrefix}-url`}>
             {t('entry.orPasteLink')}
@@ -170,7 +196,7 @@ export function ProofInput({
         </div>
       )}
 
-      <p className="text-xs text-ink-500">{t('entry.proofHelp')}</p>
+      {!photoFirst && <p className="text-xs text-ink-500">{t('entry.proofHelp')}</p>}
       {error && (
         <p role="alert" className="text-xs font-medium text-danger">
           {error}

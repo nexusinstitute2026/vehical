@@ -42,6 +42,13 @@ export interface Vehicle {
   plateNumber: string
   accountId: string
   driverName: string
+  /**
+   * Phase 11: driver's WhatsApp number as typed in Settings (e.g.
+   * "077 123 4567"), used for the Home "Remind on WhatsApp" button.
+   * Optional — vehicles created before Phase 11 simply have no field.
+   * Included in Backup with the rest of the vehicle document.
+   */
+  driverPhone?: string | null
   isActive: boolean
 }
 
@@ -120,6 +127,19 @@ export interface Transaction extends BaseDoc {
   category: string
   amountLkr: number
   netImpactLkr: number
+  /**
+   * Phase 7 true profit: for a loan/finance repayment expense, how the amount
+   * splits into repaying borrowed money (principal) and the business cost
+   * (interest). Both null/absent when unknown — never guessed. Existing and
+   * imported records simply have neither field.
+   */
+  principalLkr?: number | null
+  interestLkr?: number | null
+  /**
+   * Phase 8: the loan this repayment belongs to, if any. A linked expense
+   * counts as a repayment for true profit whatever its category.
+   */
+  loanId?: string | null
   notes: string
   proofUrl: string | null
   proofStoragePath: string | null
@@ -128,6 +148,88 @@ export interface Transaction extends BaseDoc {
   source: RecordSource
   importRef: ImportRef | null
   lastImportedAt?: Timestamp | null
+}
+
+/**
+ * Phase 8 loan (collection `loans`, admin/manager only). How much is still
+ * owed is always calculated from linked repayment transactions, never stored.
+ */
+export interface Loan extends BaseDoc {
+  id: string
+  name: string
+  lender: string
+  amountBorrowedLkr: number
+  startDate: string
+  monthlyInstallmentLkr: number
+  /** Day of month the installment is due, 1-31 (short months clamp). */
+  dueDayOfMonth: number
+  termMonths: number
+  /** Principal already repaid before using the app. */
+  paidBeforeAppLkr: number
+  /** Expense category prefilled when paying an installment. */
+  category: string
+  notes: string
+  isActive: boolean
+}
+
+export type ReminderType =
+  | 'insurance'
+  | 'revenue_license'
+  | 'emission_test'
+  | 'service'
+  | 'custom'
+
+export type ReminderRepeatUnit = 'days' | 'months' | 'years' | 'km'
+
+/**
+ * Phase 9 reminder (collection `reminders`, admin/manager only). A reminder
+ * is due by date and/or by odometer km (service is usually one or the
+ * other). Done on a repeating reminder advances the due date or the due
+ * odometer; Done on a one-off sets completedAt. Snoozing stores
+ * snoozedUntil (a business date) and hides it until that date.
+ * Automatic reminders (loan due, old pending rent, missing yesterday) are
+ * derived in src/domain/reminders.ts and never stored.
+ */
+export interface Reminder extends BaseDoc {
+  id: string
+  type: ReminderType
+  title: string
+  vehicleId: string | null
+  dueDate: string | null
+  dueOdometerKm: number | null
+  /** Repeat interval; both null when the reminder does not repeat. */
+  repeatEvery: number | null
+  repeatUnit: ReminderRepeatUnit | null
+  remindDaysBefore: number
+  remindKmBefore: number
+  notes: string
+  snoozedUntil: string | null
+  lastCompletedDate: string | null
+  completedAt: Timestamp | null
+}
+
+/**
+ * Phase 10 Check-my-data state (collection `dataChecks`, admin/manager
+ * only). Two kinds, both with deterministic ids so re-marking is idempotent:
+ * - `warning`: the owner marked a warning "This is correct"
+ *   (id `w_<warningId>`, warningId is the stable id from
+ *   src/domain/dataChecks.ts). Undoing soft-deletes the doc.
+ * - `month`: the owner compared a month with the sheet and marked it
+ *   "Checked" (id `month_YYYY-MM`), keeping the sheet totals typed and the
+ *   app totals at that moment, so later changes can be spotted.
+ * Nothing here ever fixes or deletes a business record.
+ */
+export interface DataCheck extends BaseDoc {
+  id: string
+  kind: 'warning' | 'month'
+  warningId: string | null
+  month: string | null
+  sheetIncomeLkr: number | null
+  sheetExpensesLkr: number | null
+  appIncomeLkr: number | null
+  appExpensesLkr: number | null
+  /** Business date the month was marked checked. */
+  checkedDate: string | null
 }
 
 export interface ImportBatch {
@@ -183,6 +285,20 @@ export const SEED_CATEGORIES = {
     'Other Expense',
   ],
 } as const
+
+/**
+ * Expense categories that count as loan/finance repayments for true profit
+ * (Phase 7) until the owner edits the list in Settings → Categories. The
+ * edited list is stored at settings/repaymentCategories.
+ */
+export const DEFAULT_REPAYMENT_CATEGORIES = ['Finance Lolc', 'Loan (BOC)'] as const
+
+/** Stored shape of settings/repaymentCategories. */
+export interface RepaymentCategoriesSetting {
+  categories: string[]
+  updatedAt: Timestamp | null
+  updatedBy: string
+}
 
 export const LOG_STATUSES: LogStatus[] = ['received', 'pending', 'repair_day', 'leave']
 

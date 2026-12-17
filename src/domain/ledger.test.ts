@@ -4,9 +4,13 @@ import {
   categoryTotals,
   dailySeries,
   expenseByCategory,
+  isIncompleteRepayment,
+  isRepaymentTxn,
   otherIncomeSplit,
   profitSplit,
+  sanitizeRepaymentCategories,
   summarizeLedger,
+  trueProfit,
   vehicleTotals,
 } from '@/domain/ledger'
 import type { Transaction, VehicleLog } from '@/types/models'
@@ -137,6 +141,170 @@ describe('profitSplit', () => {
       txn({ amountLkr: 0, type: 'expense' }),
     ]
     expect(profitSplit(accounts, rows)).toEqual({ earned: 0, spent: 0, profit: 0, borrowed: 0 })
+  })
+})
+
+describe('trueProfit (Phase 7)', () => {
+  const accounts = [
+    { id: 'KE0595', type: 'vehicle' as const },
+    { id: 'LOAN', type: 'loan' as const },
+    { id: 'CASH', type: 'cash' as const },
+  ]
+
+  it('spec example: rent 100,000, fuel 20,000, repayment 45,000 with interest 10,000', () => {
+    const rows = [
+      txn({ amountLkr: 100_000, type: 'income', category: 'KE0595 Income' }),
+      txn({ amountLkr: 20_000, type: 'expense', category: 'Fuel' }),
+      txn({
+        amountLkr: 45_000,
+        type: 'expense',
+        category: 'Finance Lolc',
+        principalLkr: 35_000,
+        interestLkr: 10_000,
+      }),
+    ]
+    const result = trueProfit(accounts, rows)
+    expect(result.businessProfit).toBe(70_000)
+    expect(result.cashLeft).toBe(35_000)
+    expect(result).toMatchObject({
+      earned: 100_000,
+      borrowed: 0,
+      spent: 65_000,
+      runningExpenses: 20_000,
+      repayments: 45_000,
+      interest: 10_000,
+      cashIn: 100_000,
+      cashOut: 65_000,
+      incompleteRepayments: 0,
+    })
+  })
+
+  it('repayment with no interest entered is excluded from running expenses, never guessed', () => {
+    const rows = [
+      txn({ amountLkr: 100_000, type: 'income', category: 'KE0595 Income' }),
+      txn({ amountLkr: 20_000, type: 'expense', category: 'Fuel' }),
+      // Imported repayment: no principal/interest fields at all.
+      txn({ amountLkr: 45_000, type: 'expense', category: 'Loan (BOC)' }),
+    ]
+    const result = trueProfit(accounts, rows)
+    expect(result.runningExpenses).toBe(20_000)
+    expect(result.interest).toBe(0)
+    expect(result.incompleteRepayments).toBe(1)
+    // Business profit counts no interest yet (incomplete); cash is exact.
+    expect(result.businessProfit).toBe(80_000)
+    expect(result.cashLeft).toBe(35_000)
+    expect(isIncompleteRepayment(rows[2])).toBe(true)
+  })
+
+  it('borrowed money raises cash left but not business profit', () => {
+    const rows = [
+      txn({ amountLkr: 85_500, type: 'income', accountId: 'KE0595' }),
+      txn({ amountLkr: 80_000, type: 'income', accountId: 'LOAN' }),
+      txn({ amountLkr: 20_000, type: 'expense', category: 'Maintenance' }),
+      txn({
+        amountLkr: 45_000,
+        type: 'expense',
+        category: 'Finance Lolc',
+        principalLkr: 35_000,
+        interestLkr: 10_000,
+      }),
+    ]
+    const result = trueProfit(accounts, rows)
+    expect(result.businessProfit).toBe(55_500)
+    expect(result.cashLeft).toBe(100_500)
+    expect(result.borrowed).toBe(80_000)
+  })
+
+  it('honours an edited repayment-category list and a linked loanId', () => {
+    const rows = [
+      txn({ amountLkr: 100_000, type: 'income' }),
+      // Finance Lolc no longer configured -> running expense in full.
+      txn({
+        amountLkr: 45_000,
+        type: 'expense',
+        category: 'Finance Lolc',
+        principalLkr: 35_000,
+        interestLkr: 10_000,
+      }),
+      // Custom category configured as repayment.
+      txn({
+        amountLkr: 10_000,
+        type: 'expense',
+        category: 'Leasing',
+        principalLkr: 8_000,
+        interestLkr: 2_000,
+      }),
+      // Linked to a loan (Phase 8) -> repayment whatever the category.
+      txn({
+        amountLkr: 5_000,
+        type: 'expense',
+        category: 'Other Expense',
+        principalLkr: 4_000,
+        interestLkr: 1_000,
+        loanId: 'loan-1',
+      } as Partial<Transaction> & Pick<Transaction, 'amountLkr' | 'type'>),
+    ]
+    const result = trueProfit(accounts, rows, ['Leasing'])
+    expect(result.runningExpenses).toBe(45_000)
+    expect(result.repayments).toBe(15_000)
+    expect(result.interest).toBe(3_000)
+    expect(result.businessProfit).toBe(52_000)
+    expect(result.cashLeft).toBe(40_000)
+    expect(isRepaymentTxn({ type: 'expense', category: 'Fuel', loanId: 'x' })).toBe(true)
+    expect(isRepaymentTxn({ type: 'income', category: 'Finance Lolc' })).toBe(false)
+  })
+
+  it('interest of 0 is known (all principal), out-of-range interest is incomplete', () => {
+    const rows = [
+      txn({ amountLkr: 50_000, type: 'income' }),
+      txn({
+        amountLkr: 10_000,
+        type: 'expense',
+        category: 'Finance Lolc',
+        principalLkr: 10_000,
+        interestLkr: 0,
+      }),
+      txn({
+        amountLkr: 10_000,
+        type: 'expense',
+        category: 'Loan (BOC)',
+        interestLkr: 12_000,
+      }),
+    ]
+    const result = trueProfit(accounts, rows)
+    expect(result.interest).toBe(0)
+    expect(result.incompleteRepayments).toBe(1)
+    expect(result.businessProfit).toBe(50_000)
+  })
+
+  it('ignores soft-deleted, pre-ledger and non-positive rows', () => {
+    const rows = [
+      txn({
+        amountLkr: 45_000,
+        type: 'expense',
+        category: 'Finance Lolc',
+        includeInAccountsLedger: false,
+      }),
+      txn({
+        amountLkr: 45_000,
+        type: 'expense',
+        category: 'Finance Lolc',
+        deletedAt: {} as Transaction['deletedAt'],
+      }),
+    ]
+    const result = trueProfit(accounts, rows)
+    expect(result.spent).toBe(0)
+    expect(result.incompleteRepayments).toBe(0)
+  })
+
+  it('sanitizeRepaymentCategories normalizes, dedupes and defaults only when not a list', () => {
+    expect(sanitizeRepaymentCategories([' finance lolc ', 'Finance Lolc', 'Leasing', ''])).toEqual([
+      'Finance Lolc',
+      'Leasing',
+    ])
+    expect(sanitizeRepaymentCategories([])).toEqual([])
+    expect(sanitizeRepaymentCategories(undefined)).toEqual(['Finance Lolc', 'Loan (BOC)'])
+    expect(sanitizeRepaymentCategories('Finance Lolc')).toEqual(['Finance Lolc', 'Loan (BOC)'])
   })
 })
 

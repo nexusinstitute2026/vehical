@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useProfile } from '@/app/authContext'
 import {
   Badge,
@@ -53,8 +53,17 @@ export function VehicleLogsPage() {
   const profile = useProfile()
   const { range } = usePeriod()
   const today = todayBusinessDate()
+  const [searchParams] = useSearchParams()
   const [vehicleId, setVehicleId] = useState('all')
-  const [status, setStatus] = useState<DailyStatusFilter>('all')
+  // Home's Needs attention lines deep-link here: ?status=missing|pending,
+  // ?proof=missing. They only seed the filters; the chips stay in control.
+  const [status, setStatus] = useState<DailyStatusFilter>(() => {
+    const param = searchParams.get('status')
+    return param === 'missing' || LOG_STATUSES.includes(param as LogStatus)
+      ? (param as DailyStatusFilter)
+      : 'all'
+  })
+  const [proofOnly, setProofOnly] = useState(() => searchParams.get('proof') === 'missing')
   const [search, setSearch] = useState('')
   const debouncedSearch = useDebouncedValue(search)
   const [banner, setBanner] = useState<Banner | null>(null)
@@ -99,6 +108,7 @@ export function VehicleLogsPage() {
     const term = debouncedSearch.trim().toLowerCase()
     return all.filter((row) => {
       if (!rowMatchesStatus(row, status)) return false
+      if (proofOnly && (row.kind === 'missing' || row.log.proofUrl)) return false
       if (!term) return true
       if (row.kind === 'missing') {
         return row.vehicleId.toLowerCase().includes(term) || row.businessDate.includes(term)
@@ -111,7 +121,7 @@ export function VehicleLogsPage() {
         log.businessDate.includes(term)
       )
     })
-  }, [range, today, periodLogs, activeVehicleIds, status, debouncedSearch])
+  }, [range, today, periodLogs, activeVehicleIds, status, proofOnly, debouncedSearch])
 
   const visibleLogs = useMemo(
     () => rows.flatMap((row) => (row.kind === 'log' ? [row.log] : [])),
@@ -287,13 +297,25 @@ export function VehicleLogsPage() {
               onClick={() => setStatus(chip.value)}
               className={`min-h-10 rounded-full px-3.5 text-sm font-medium transition-colors duration-150 focus:outline-none focus-visible:ring-4 focus-visible:ring-brand-600/25 ${
                 status === chip.value
-                  ? 'bg-brand-700 text-white'
+                  ? 'bg-primary text-on-primary'
                   : 'bg-subtle text-ink-700 ring-1 ring-line hover:bg-line/60'
               }`}
             >
               {chip.label}
             </button>
           ))}
+          <button
+            type="button"
+            aria-pressed={proofOnly}
+            onClick={() => setProofOnly((value) => !value)}
+            className={`min-h-10 rounded-full px-3.5 text-sm font-medium transition-colors duration-150 focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/25 ${
+              proofOnly
+                ? 'bg-danger text-on-primary'
+                : 'bg-subtle text-ink-700 ring-1 ring-line hover:bg-line/60'
+            }`}
+          >
+            {t('logs.noProof')}
+          </button>
         </div>
       </div>
 
@@ -614,7 +636,7 @@ function DayDetailsDialog({
       >
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
-            <h2 className="text-base font-semibold text-ink-900">
+            <h2 className="font-display text-xl font-medium text-ink-900">
               {formatBusinessDate(log.businessDate, locale)}
             </h2>
             <div className="mt-1.5 flex flex-wrap gap-1.5">

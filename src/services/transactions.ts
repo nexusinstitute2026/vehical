@@ -45,6 +45,29 @@ function mapTxn(snap: QueryDocumentSnapshot): Transaction {
 }
 
 /**
+ * Phase 7 repayment split, normalized for storage. Only expenses carry a
+ * split; when the interest is known the principal is amount − interest
+ * (derived here so the two always add up). Unknown interest stays null/null
+ * — it is never guessed.
+ */
+function repaymentSplitFields(
+  input: TransactionInput,
+  amount: number,
+): { principalLkr: number | null; interestLkr: number | null } {
+  if (input.type !== 'expense') return { principalLkr: null, interestLkr: null }
+  const interest = input.interestLkr ?? null
+  if (interest === null) return { principalLkr: null, interestLkr: null }
+  const interestRounded = round2(interest)
+  if (!(interestRounded >= 0) || interestRounded > amount) {
+    throw new AppError('invalid', 'Interest must be between 0 and the amount')
+  }
+  return {
+    principalLkr: round2(amount - interestRounded),
+    interestLkr: interestRounded,
+  }
+}
+
+/**
  * One page of the ledger, newest first. Pagination is cursor-based so the app
  * never loads the whole collection as it grows.
  */
@@ -135,6 +158,7 @@ export async function createTransaction(
   const amount = round2(input.amountLkr)
   if (!(amount > 0)) throw new AppError('invalid', 'Amount must be greater than zero')
 
+  const split = repaymentSplitFields(input, amount)
   const ref = await addDoc(collection(getDb(), TXNS), {
     businessDate: input.businessDate,
     accountId: input.accountId,
@@ -142,6 +166,9 @@ export async function createTransaction(
     category: normalizeCategory(input.category),
     amountLkr: amount,
     netImpactLkr: input.type === 'income' ? amount : -amount,
+    principalLkr: split.principalLkr,
+    interestLkr: split.interestLkr,
+    loanId: input.type === 'expense' ? (input.loanId ?? null) : null,
     notes: input.notes.trim(),
     proofUrl: input.proofUrl,
     proofStoragePath: input.proofStoragePath,
@@ -181,6 +208,7 @@ export async function updateTransaction(
   const amount = round2(input.amountLkr)
   if (!(amount > 0)) throw new AppError('invalid', 'Amount must be greater than zero')
 
+  const split = repaymentSplitFields(input, amount)
   await updateDoc(doc(getDb(), TXNS, id), {
     businessDate: input.businessDate,
     accountId: input.accountId,
@@ -188,6 +216,9 @@ export async function updateTransaction(
     category: normalizeCategory(input.category),
     amountLkr: amount,
     netImpactLkr: input.type === 'income' ? amount : -amount,
+    principalLkr: split.principalLkr,
+    interestLkr: split.interestLkr,
+    loanId: input.type === 'expense' ? (input.loanId ?? null) : null,
     notes: input.notes.trim(),
     proofUrl: input.proofUrl,
     proofStoragePath: input.proofStoragePath,
@@ -202,6 +233,41 @@ export async function updateTransaction(
     docId: id,
     before: existing,
     after: { ...input, amountLkr: amount },
+  })
+}
+
+/**
+ * Link (or unlink) an existing repayment to a loan, Phase 8 "link old
+ * repayments". Only loanId changes; the interest split is edited through
+ * the normal transaction form so nothing is guessed here.
+ */
+export async function setTransactionLoan(
+  id: string,
+  loanId: string | null,
+  actorUid: string,
+): Promise<void> {
+  const existing = await getTransaction(id)
+  if (!existing) throw new AppError('not_found')
+  if (existing.linkedVehicleLogId) {
+    throw new AppError(
+      'linked_transaction',
+      'This transaction belongs to a vehicle log; it cannot be a loan repayment.',
+    )
+  }
+  if (existing.type !== 'expense') {
+    throw new AppError('invalid', 'Only an expense repayment can be linked to a loan')
+  }
+  await updateDoc(doc(getDb(), TXNS, id), {
+    loanId,
+    updatedAt: serverNow(),
+  })
+  await writeAudit({
+    actorUid,
+    action: loanId ? 'transaction.linkLoan' : 'transaction.unlinkLoan',
+    collection: TXNS,
+    docId: id,
+    before: { loanId: existing.loanId ?? null },
+    after: { loanId },
   })
 }
 

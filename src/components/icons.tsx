@@ -34,6 +34,7 @@ export type IconName =
   | 'chevronLeft'
   | 'shield'
   | 'sparkle'
+  | 'bell'
 
 const PATHS: Record<IconName, ReactNode> = {
   dashboard: (
@@ -203,6 +204,13 @@ const PATHS: Record<IconName, ReactNode> = {
   ),
   sparkle: (
     <path d="M12 3c.7 4.8 2.4 6.9 7 8-4.6 1.1-6.3 3.2-7 8-.7-4.8-2.4-6.9-7-8 4.6-1.1 6.3-3.2 7-8Z" />
+  ),
+  bell: (
+    <>
+      <path d="M18 16.5H6c1.2-1.6 1.8-3.4 1.8-5.7a4.2 4.2 0 0 1 8.4 0c0 2.3.6 4.1 1.8 5.7Z" />
+      <path d="M10 20a2.2 2.2 0 0 0 4 0" />
+      <path d="M12 3.5v2.3" />
+    </>
   ),
 }
 

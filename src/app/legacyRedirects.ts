@@ -20,7 +20,7 @@ export function legacyRedirect(pathname: string, search: string): string | null 
     case '/driver-report':
       return withParams('/driver-fuel')
     case '/import':
-      return withParams('/settings/import')
+      return '/settings?tab=import'
     case '/transactions/new': {
       const type = params.get('type')
       params.delete('type')

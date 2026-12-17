@@ -9,16 +9,28 @@ import { EMPTY_PROOF, type ProofValue } from '@/components/proof'
 import { errorMessageKey } from '@/components/errorMessage'
 import { useAsyncData } from '@/hooks/useAsync'
 import { fieldErrors, parseNumberInput, transactionInputSchema } from '@/domain/schemas'
+import { isRepaymentCategory } from '@/domain/ledger'
+import { round2 } from '@/domain/calc'
 import { todayBusinessDate } from '@/lib/dates'
+import { formatLkr } from '@/lib/format'
 import { useI18n } from '@/lib/i18n'
 import { listAccounts } from '@/services/catalog'
+import { listLoans } from '@/services/loans'
+import { getRepaymentCategories } from '@/services/settings'
 import {
   createTransaction,
   getTransaction,
   listUsedCategories,
   updateTransaction,
 } from '@/services/transactions'
-import { SEED_CATEGORIES, type Account, type Transaction, type TxnType } from '@/types/models'
+import {
+  DEFAULT_REPAYMENT_CATEGORIES,
+  SEED_CATEGORIES,
+  type Account,
+  type Loan,
+  type Transaction,
+  type TxnType,
+} from '@/types/models'
 import { readLastAccount, rememberLastAccount } from './lastAccount'
 
 const NEW_CATEGORY = '__new__'
@@ -34,7 +46,9 @@ function FieldError({ message }: { message?: string }) {
   )
 }
 
-const RETURN_PATHS = ['/accounts', '/expenses', '/other-income'] as const
+const RETURN_PATHS = ['/accounts', '/expenses', '/other-income', '/loans', '/check-data'] as const
+
+const EMPTY_LOANS: Loan[] = []
 
 function TransactionForm({
   txnId,
@@ -45,6 +59,11 @@ function TransactionForm({
   accountsError,
   onRetryAccounts,
   usedCategories,
+  repaymentCategories,
+  loans,
+  presetLoanId,
+  presetCategory,
+  presetAmount,
 }: {
   txnId?: string
   txn: Transaction | null
@@ -54,6 +73,12 @@ function TransactionForm({
   accountsError: string | null
   onRetryAccounts: () => void
   usedCategories: { income: string[]; expense: string[] }
+  repaymentCategories: string[]
+  loans: Loan[]
+  /** Pay-installment prefill from the Loans page (new expense only). */
+  presetLoanId?: string
+  presetCategory?: string
+  presetAmount?: string
 }) {
   const { t } = useI18n()
   const profile = useProfile()
@@ -84,10 +109,18 @@ function TransactionForm({
     accounts.some((account) => account.id === accountId)
       ? accountId
       : ''
-  const [category, setCategory] = useState(() => txn?.category ?? '')
+  const [category, setCategory] = useState(() => txn?.category ?? presetCategory ?? '')
+  /* Phase 8: linked loan; '' means none. */
+  const [loanId, setLoanId] = useState(() => txn?.loanId ?? presetLoanId ?? '')
   const [addCategory, setAddCategory] = useState(false)
   const [newCategory, setNewCategory] = useState('')
-  const [amountInput, setAmountInput] = useState(() => (txn ? String(txn.amountLkr) : ''))
+  const [amountInput, setAmountInput] = useState(() =>
+    txn ? String(txn.amountLkr) : (presetAmount ?? ''),
+  )
+  /* Phase 7: interest part of a loan repayment; empty means "not known yet". */
+  const [interestInput, setInterestInput] = useState(() =>
+    txn && txn.interestLkr != null ? String(txn.interestLkr) : '',
+  )
   const [businessDate, setBusinessDate] = useState(
     () => txn?.businessDate ?? todayBusinessDate(),
   )
@@ -106,11 +139,35 @@ function TransactionForm({
       ...usedCategories[type],
     ])
     if (txn && txn.type === type && txn.category) set.add(txn.category)
+    if (presetCategory && type === 'expense') set.add(presetCategory)
     return [...set].sort((a, b) => a.localeCompare(b))
-  }, [type, txn, usedCategories])
+  }, [type, txn, usedCategories, presetCategory])
 
   const linked = Boolean(txn?.linkedVehicleLogId)
   const disabled = linked || saving
+
+  /* A repayment expense asks how much is interest (Phase 7) and which loan
+     it belongs to (Phase 8). Selecting a loan also counts as a repayment. */
+  const finalCategory = addCategory ? newCategory.trim() : category
+  const isRepayment =
+    type === 'expense' &&
+    (loanId !== '' ||
+      (finalCategory !== '' &&
+        (isRepaymentCategory(finalCategory, repaymentCategories) ||
+          /* Keep a stored split visible/editable even if the category list changed. */
+          txn?.interestLkr != null ||
+          txn?.principalLkr != null)))
+  const amountValue = parseNumberInput(amountInput)
+  const interestValue = interestInput.trim() === '' ? null : parseNumberInput(interestInput)
+  const principalPreview =
+    isRepayment &&
+    amountValue !== null &&
+    amountValue > 0 &&
+    interestValue !== null &&
+    interestValue >= 0 &&
+    interestValue <= amountValue
+      ? round2(amountValue - interestValue)
+      : null
 
   function chooseType(next: TxnType) {
     setType(next)
@@ -140,13 +197,20 @@ function TransactionForm({
     setSaveError(null)
 
     const amount = parseNumberInput(amountInput)
-    const finalCategory = addCategory ? newCategory.trim() : category
+    const interest = interestInput.trim() === '' ? null : parseNumberInput(interestInput)
     const candidate = {
       businessDate,
       accountId: effectiveAccountId,
       type,
       category: finalCategory,
       amountLkr: amount ?? Number.NaN,
+      /* Split only for repayments with a known interest; otherwise cleared. */
+      principalLkr:
+        isRepayment && interest !== null && amount !== null
+          ? round2(amount - interest)
+          : null,
+      interestLkr: isRepayment ? interest : null,
+      loanId: type === 'expense' && loanId !== '' ? loanId : null,
       notes,
       proofUrl: proof.url,
       proofStoragePath: proof.path,
@@ -157,6 +221,13 @@ function TransactionForm({
     if (amount === null || (amount !== null && amount <= 0)) {
       nextErrors.amountLkr = t('txn.amountPositive')
     }
+    if (
+      isRepayment &&
+      interestInput.trim() !== '' &&
+      (interest === null || interest < 0 || (amount !== null && interest > amount))
+    ) {
+      nextErrors.interestLkr = t('txn.interestInvalid')
+    }
     if (!parsed.success) {
       const raw = fieldErrors(parsed.error)
       const map: Record<string, string> = {
@@ -164,6 +235,8 @@ function TransactionForm({
         accountId: t('txn.accountRequired'),
         category: t('txn.categoryRequired'),
         amountLkr: t('txn.amountPositive'),
+        interestLkr: t('txn.interestInvalid'),
+        principalLkr: t('txn.interestInvalid'),
         notes: t('error.invalid'),
         proofUrl: t('entry.proofUrlInvalid'),
       }
@@ -254,7 +327,7 @@ function TransactionForm({
               disabled={disabled}
               onClick={() => chooseType('expense')}
               className={`flex min-h-11 items-center justify-center gap-2 rounded-md px-3 text-sm font-medium transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 disabled:opacity-60 ${
-                type === 'expense' ? 'bg-white text-danger shadow-sm' : 'text-ink-500 hover:text-ink-900'
+                type === 'expense' ? 'bg-surface text-danger shadow-sm' : 'text-ink-500 hover:text-ink-900'
               }`}
             >
               <Icon name="receipt" className="h-5 w-5" />
@@ -266,7 +339,7 @@ function TransactionForm({
               disabled={disabled}
               onClick={() => chooseType('income')}
               className={`flex min-h-11 items-center justify-center gap-2 rounded-md px-3 text-sm font-medium transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 disabled:opacity-60 ${
-                type === 'income' ? 'bg-white text-success shadow-sm' : 'text-ink-500 hover:text-ink-900'
+                type === 'income' ? 'bg-surface text-success shadow-sm' : 'text-ink-500 hover:text-ink-900'
               }`}
             >
               <Icon name="wallet" className="h-5 w-5" />
@@ -403,6 +476,81 @@ function TransactionForm({
           </div>
         </div>
 
+        {isRepayment && (
+          <div className="space-y-4 rounded-xl border border-line bg-subtle p-4">
+            <div>
+              <label className="label" htmlFor="txn-loan">
+                {t('loans.whichLoan')}
+              </label>
+              <select
+                id="txn-loan"
+                className="input"
+                value={loanId}
+                disabled={disabled}
+                aria-describedby="txn-loan-help"
+                onChange={(event) => {
+                  const nextLoanId = event.target.value
+                  setLoanId(nextLoanId)
+                  /* Picking a loan fills its repayment category when the
+                     current category is not already a repayment category. */
+                  const loan = loans.find((item) => item.id === nextLoanId)
+                  if (
+                    loan?.category &&
+                    !addCategory &&
+                    !isRepaymentCategory(category, repaymentCategories)
+                  ) {
+                    setCategory(loan.category)
+                  }
+                }}
+              >
+                <option value="">{t('loans.noLoan')}</option>
+                {loans.map((loan) => (
+                  <option key={loan.id} value={loan.id}>
+                    {loan.name}
+                    {loan.lender ? ` · ${loan.lender}` : ''}
+                    {loan.isActive === false ? ` (${t('settings.inactive')})` : ''}
+                  </option>
+                ))}
+                {loanId !== '' && !loans.some((loan) => loan.id === loanId) && (
+                  <option value={loanId}>{loanId}</option>
+                )}
+              </select>
+              <p id="txn-loan-help" className="mt-1.5 text-xs text-ink-500">
+                {t('loans.whichLoanHelp')}
+              </p>
+            </div>
+            <div>
+            <label className="label" htmlFor="txn-interest">
+              {t('txn.interestQuestion')}
+            </label>
+            <input
+              id="txn-interest"
+              type="text"
+              inputMode="decimal"
+              autoComplete="off"
+              className="input tnum min-h-12 text-lg font-semibold"
+              placeholder="0.00"
+              value={interestInput}
+              disabled={disabled}
+              aria-describedby="txn-interest-help"
+              onChange={(event) => {
+                setInterestInput(event.target.value)
+                setErrors((prev) => ({ ...prev, interestLkr: '' }))
+              }}
+            />
+            <p id="txn-interest-help" className="mt-1.5 text-xs text-ink-500">
+              {t('txn.interestHelp')}
+            </p>
+            {principalPreview !== null && (
+              <p className="tnum mt-1 text-sm font-medium text-ink-900">
+                {t('txn.principalPreview', { amount: formatLkr(principalPreview) })}
+              </p>
+            )}
+            <FieldError message={errors.interestLkr} />
+            </div>
+          </div>
+        )}
+
         <div>
           <label className="label" htmlFor="txn-notes">
             {t('txn.notes')}
@@ -471,6 +619,37 @@ export function TransactionFormPage({ presetType }: { presetType?: TxnType }) {
       return EMPTY_USED_CATEGORIES
     }
   }, [])
+  const repaymentCategoriesQuery = useAsyncData(async () => {
+    try {
+      return await getRepaymentCategories()
+    } catch {
+      return [...DEFAULT_REPAYMENT_CATEGORIES]
+    }
+  }, [])
+  const loansQuery = useAsyncData(async () => {
+    try {
+      return await listLoans()
+    } catch {
+      return EMPTY_LOANS
+    }
+  }, [])
+
+  /* Pay-installment prefill (Loans page): loan + category + amount. */
+  const presetLoanId =
+    !isEdit && presetType === 'expense'
+      ? (searchParams.get('loanId') ?? undefined)
+      : undefined
+  const presetCategory =
+    !isEdit && presetType === 'expense'
+      ? (searchParams.get('category')?.slice(0, 80) ?? undefined)
+      : undefined
+  const presetAmountRaw =
+    !isEdit && presetType === 'expense' ? searchParams.get('amount') : null
+  const presetAmountValue = presetAmountRaw ? parseNumberInput(presetAmountRaw) : null
+  const presetAmount =
+    presetAmountValue !== null && presetAmountValue > 0
+      ? String(presetAmountValue)
+      : undefined
   const txnQuery = useAsyncData(
     async () => (txnId ? getTransaction(txnId) : null),
     [txnId],
@@ -508,7 +687,7 @@ export function TransactionFormPage({ presetType }: { presetType?: TxnType }) {
 
   return (
     <TransactionForm
-      key={`${txnId ?? 'new'}:${txn?.id ?? ''}:${presetType ?? ''}`}
+      key={`${txnId ?? 'new'}:${txn?.id ?? ''}:${presetType ?? ''}:${presetLoanId ?? ''}`}
       txnId={txnId}
       txn={txn}
       presetType={presetType}
@@ -517,6 +696,13 @@ export function TransactionFormPage({ presetType }: { presetType?: TxnType }) {
       accountsError={accountsError}
       onRetryAccounts={accountsQuery.reload}
       usedCategories={usedCategories}
+      repaymentCategories={
+        repaymentCategoriesQuery.data ?? [...DEFAULT_REPAYMENT_CATEGORIES]
+      }
+      loans={loansQuery.data ?? EMPTY_LOANS}
+      presetLoanId={presetLoanId}
+      presetCategory={presetCategory}
+      presetAmount={presetAmount}
     />
   )
 }

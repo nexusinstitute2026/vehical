@@ -14,7 +14,14 @@ import {
 } from 'firebase/firestore'
 import { getDb } from '@/lib/firebase'
 import { DEFAULT_RATES, round2 } from '@/domain/calc'
-import type { AppPreferences, FleetRates, RateHistoryEntry } from '@/types/models'
+import { sanitizeRepaymentCategories } from '@/domain/ledger'
+import {
+  DEFAULT_REPAYMENT_CATEGORIES,
+  type AppPreferences,
+  type FleetRates,
+  type RateHistoryEntry,
+  type RepaymentCategoriesSetting,
+} from '@/types/models'
 import type { RatesInput } from '@/domain/schemas'
 import { serverNow } from '@/services/users'
 import { writeAudit } from '@/services/audit'
@@ -22,6 +29,7 @@ import { writeAudit } from '@/services/audit'
 const SETTINGS = 'settings'
 const RATES_DOC = 'fleetRates'
 const PREFS_DOC = 'preferences'
+const REPAYMENT_CATEGORIES_DOC = 'repaymentCategories'
 
 const DEFAULT_PREFERENCES: AppPreferences = {
   defaultLanguage: 'en',
@@ -167,6 +175,41 @@ export async function savePreferences(
     before,
     after: { defaultLanguage },
   })
+}
+
+/**
+ * Phase 7: which expense categories count as loan repayments for true
+ * profit. Defaults to Finance Lolc + Loan (BOC) until the owner edits the
+ * list in Settings → Categories. An explicitly saved empty list is honoured.
+ */
+export async function getRepaymentCategories(): Promise<string[]> {
+  const snap = await getDoc(doc(getDb(), SETTINGS, REPAYMENT_CATEGORIES_DOC))
+  if (!snap.exists()) return [...DEFAULT_REPAYMENT_CATEGORIES]
+  const data = snap.data() as Partial<RepaymentCategoriesSetting>
+  if (!Array.isArray(data.categories)) return [...DEFAULT_REPAYMENT_CATEGORIES]
+  return sanitizeRepaymentCategories(data.categories)
+}
+
+export async function saveRepaymentCategories(
+  categories: string[],
+  actorUid: string,
+): Promise<string[]> {
+  const cleaned = sanitizeRepaymentCategories(categories)
+  const before = await getRepaymentCategories()
+  await setDoc(doc(getDb(), SETTINGS, REPAYMENT_CATEGORIES_DOC), {
+    categories: cleaned,
+    updatedAt: serverTimestamp(),
+    updatedBy: actorUid,
+  })
+  await writeAudit({
+    actorUid,
+    action: 'repaymentCategories.update',
+    collection: SETTINGS,
+    docId: REPAYMENT_CATEGORIES_DOC,
+    before: { categories: before },
+    after: { categories: cleaned },
+  })
+  return cleaned
 }
 
 export { serverNow }

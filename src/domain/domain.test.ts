@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { normalizeAccountId, normalizeCategory, normalizePlate } from '@/domain/normalize'
 import {
   fieldErrors,
+  loanInputSchema,
   parseNumberInput,
   transactionInputSchema,
   vehicleLogInputSchema,
@@ -114,10 +115,94 @@ describe('Zod schemas & parseNumberInput', () => {
       includeInAccountsLedger: true,
     })
     expect(bad.success).toBe(false)
+
+    // Phase 7 repayment split: principal + interest must equal the amount,
+    // interest within 0..amount, and income never carries a split.
+    const repayment = {
+      businessDate: '2026-11-24',
+      accountId: 'KE0595',
+      type: 'expense' as const,
+      category: 'Finance Lolc',
+      amountLkr: 45_000,
+      notes: '',
+      proofUrl: null,
+      proofStoragePath: null,
+      includeInAccountsLedger: true,
+    }
+    expect(
+      transactionInputSchema.safeParse({ ...repayment, principalLkr: 35_000, interestLkr: 10_000 })
+        .success,
+    ).toBe(true)
+    expect(
+      transactionInputSchema.safeParse({ ...repayment, principalLkr: null, interestLkr: null })
+        .success,
+    ).toBe(true)
+    expect(
+      transactionInputSchema.safeParse({ ...repayment, principalLkr: 30_000, interestLkr: 10_000 })
+        .success,
+    ).toBe(false)
+    expect(
+      transactionInputSchema.safeParse({ ...repayment, principalLkr: -5_000, interestLkr: 50_000 })
+        .success,
+    ).toBe(false)
+    expect(
+      transactionInputSchema.safeParse({
+        ...repayment,
+        type: 'income',
+        principalLkr: 35_000,
+        interestLkr: 10_000,
+      }).success,
+    ).toBe(false)
+
+    // Phase 8: expense may link to a loan; income may not.
+    expect(
+      transactionInputSchema.safeParse({
+        ...repayment,
+        principalLkr: 35_000,
+        interestLkr: 10_000,
+        loanId: 'loan-1',
+      }).success,
+    ).toBe(true)
+    expect(
+      transactionInputSchema.safeParse({ ...repayment, type: 'income', loanId: 'loan-1' })
+        .success,
+    ).toBe(false)
+
     expect(parseNumberInput('LKR 12,500.50')).toBe(12500.5)
     expect(parseNumberInput('')).toBeNull()
     expect(parseNumberInput('-')).toBeNull()
     expect(parseNumberInput('abc')).toBeNull()
+  })
+})
+
+describe('loan input schema (Phase 8)', () => {
+  const validLoan = {
+    name: 'Vehicle finance',
+    lender: 'LOLC',
+    amountBorrowedLkr: 1_000_000,
+    startDate: '2026-01-15',
+    monthlyInstallmentLkr: 45_000,
+    dueDayOfMonth: 15,
+    termMonths: 36,
+    paidBeforeAppLkr: 100_000,
+    category: 'Finance Lolc',
+    notes: '',
+    isActive: true,
+  }
+
+  it('accepts a complete loan and rejects invalid fields', () => {
+    expect(loanInputSchema.safeParse(validLoan).success).toBe(true)
+    expect(loanInputSchema.safeParse({ ...validLoan, name: '  ' }).success).toBe(false)
+    expect(loanInputSchema.safeParse({ ...validLoan, amountBorrowedLkr: 0 }).success).toBe(false)
+    expect(loanInputSchema.safeParse({ ...validLoan, dueDayOfMonth: 32 }).success).toBe(false)
+    expect(loanInputSchema.safeParse({ ...validLoan, dueDayOfMonth: 15.5 }).success).toBe(false)
+    expect(loanInputSchema.safeParse({ ...validLoan, termMonths: 0 }).success).toBe(false)
+    expect(
+      loanInputSchema.safeParse({ ...validLoan, paidBeforeAppLkr: 1_000_001 }).success,
+    ).toBe(false)
+    expect(loanInputSchema.safeParse({ ...validLoan, startDate: '15/01/2026' }).success).toBe(
+      false,
+    )
   })
 })
 
@@ -148,7 +233,9 @@ describe('backup CSV export helpers', () => {
     const txnCsv = transactionsToCsv(txns)
     expect(txnCsv.startsWith('\uFEFFid,businessDate,accountId')).toBe(true)
     expect(txnCsv).toContain('\r\n')
-    expect(txnCsv).toContain(',5500,5500,true,l1,"Line 1, ""quoted""\nLine 2",,import')
+    // principalLkr/interestLkr columns are empty for a non-repayment row.
+    expect(txnCsv).toContain('principalLkr,interestLkr,loanId')
+    expect(txnCsv).toContain(',5500,5500,,,,true,l1,"Line 1, ""quoted""\nLine 2",,import')
 
     const logs: VehicleLog[] = [
       {

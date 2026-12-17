@@ -205,6 +205,68 @@ function txnData(overrides = {}) {
   }
 }
 
+function loanData(overrides = {}) {
+  return {
+    name: 'Vehicle finance',
+    lender: 'LOLC',
+    amountBorrowedLkr: 1000000,
+    startDate: '2026-01-15',
+    monthlyInstallmentLkr: 45000,
+    dueDayOfMonth: 15,
+    termMonths: 36,
+    paidBeforeAppLkr: 100000,
+    category: 'Finance Lolc',
+    notes: '',
+    isActive: true,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    createdBy: 'unset',
+    deletedAt: null,
+    ...overrides,
+  }
+}
+
+function reminderData(overrides = {}) {
+  return {
+    type: 'insurance',
+    title: 'Insurance renewal',
+    vehicleId: 'KE0595',
+    dueDate: '2026-12-20',
+    dueOdometerKm: null,
+    repeatEvery: 1,
+    repeatUnit: 'years',
+    remindDaysBefore: 7,
+    remindKmBefore: 500,
+    notes: '',
+    snoozedUntil: null,
+    lastCompletedDate: null,
+    completedAt: null,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    createdBy: 'unset',
+    deletedAt: null,
+    ...overrides,
+  }
+}
+
+function dataCheckData(overrides = {}) {
+  return {
+    kind: 'warning',
+    warningId: 'rent-zero:log1',
+    month: null,
+    sheetIncomeLkr: null,
+    sheetExpensesLkr: null,
+    appIncomeLkr: null,
+    appExpensesLkr: null,
+    checkedDate: null,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    createdBy: 'unset',
+    deletedAt: null,
+    ...overrides,
+  }
+}
+
 /** A driver's log + its linked rent transaction, written in one batch. */
 function linkedPairBatch(client, logId, logOverrides = {}, txnOverrides = {}) {
   const txId = `${logId}_tx`
@@ -397,6 +459,19 @@ async function main() {
   )
   await denied('driver cannot create accounts', () =>
     setDoc(doc(driver.db, 'accounts', `HACK_${RUN}`), { name: 'HACK', type: 'cash', isActive: true }),
+  )
+  // Phase 11: the driver phone on the vehicle is admin-written only.
+  await denied('driver cannot set own vehicle driverPhone', () =>
+    updateDoc(doc(driver.db, 'vehicles', 'KE0595'), { driverPhone: '0771234567' }),
+  )
+  await denied('driver cannot create a vehicle', () =>
+    setDoc(doc(driver.db, 'vehicles', `HACK_${RUN}`), {
+      plateNumber: 'HACK',
+      accountId: 'KE0595',
+      driverName: 'Hack',
+      driverPhone: '0771234567',
+      isActive: true,
+    }),
   )
 
   // ======================================================================
@@ -705,6 +780,14 @@ async function main() {
   await allowed('manager get transactions', () =>
     getDoc(doc(manager.db, 'transactions', 'seed_txn')),
   )
+  // Phase 11: managers read the driver phone (WhatsApp reminder) but the
+  // vehicle document itself stays admin-written.
+  await allowed('manager reads vehicles (driver phone for WhatsApp)', () =>
+    getDoc(doc(manager.db, 'vehicles', 'KE0595')),
+  )
+  await denied('manager cannot set vehicle driverPhone', () =>
+    updateDoc(doc(manager.db, 'vehicles', 'KE0595'), { driverPhone: '0771234567' }),
+  )
   await allowed('manager list transactions', () =>
     getDocs(query(collection(manager.db, 'transactions'))),
   )
@@ -718,6 +801,210 @@ async function main() {
   await allowed('manager create log + linked income (batch)', () => managerPair.batch.commit())
   await allowed('manager soft-delete a log', () =>
     updateDoc(doc(manager.db, 'vehicleLogs', managerLogId), { deletedAt: new Date() }),
+  )
+  // Phase 7: repayment expense with a principal/interest split, and one
+  // with the interest still unknown (null/null), are both valid shapes.
+  await allowed('manager create repayment expense with principal/interest split', () =>
+    setDoc(
+      doc(manager.db, 'transactions', `repayment_split_${RUN}`),
+      txnData({
+        createdBy: managerUid,
+        type: 'expense',
+        category: 'Finance Lolc',
+        amountLkr: 45000,
+        netImpactLkr: -45000,
+        principalLkr: 35000,
+        interestLkr: 10000,
+      }),
+    ),
+  )
+  await allowed('manager create repayment expense with unknown interest (null split)', () =>
+    setDoc(
+      doc(manager.db, 'transactions', `repayment_unknown_${RUN}`),
+      txnData({
+        createdBy: managerUid,
+        type: 'expense',
+        category: 'Loan (BOC)',
+        amountLkr: 45000,
+        netImpactLkr: -45000,
+        principalLkr: null,
+        interestLkr: null,
+      }),
+    ),
+  )
+  await allowed('manager read repayment categories setting', () =>
+    getDoc(doc(manager.db, 'settings', 'repaymentCategories')),
+  )
+  await denied('manager cannot write repayment categories setting', () =>
+    setDoc(doc(manager.db, 'settings', 'repaymentCategories'), {
+      categories: ['Fuel'],
+      updatedBy: managerUid,
+    }),
+  )
+  await denied('driver cannot write repayment categories setting', () =>
+    setDoc(doc(driver.db, 'settings', 'repaymentCategories'), {
+      categories: ['Fuel'],
+      updatedBy: driverUid,
+    }),
+  )
+
+  // Phase 8: loans are admin/manager only; drivers never see them.
+  const loanId = `loan_${RUN}`
+  await allowed('manager create loan', () =>
+    setDoc(doc(manager.db, 'loans', loanId), loanData({ createdBy: managerUid })),
+  )
+  await allowed('manager get loan', () => getDoc(doc(manager.db, 'loans', loanId)))
+  await allowed('manager list loans', () => getDocs(query(collection(manager.db, 'loans'))))
+  await allowed('manager update loan', () =>
+    updateDoc(doc(manager.db, 'loans', loanId), { monthlyInstallmentLkr: 46000 }),
+  )
+  await allowed('manager create repayment linked to a loan', () =>
+    setDoc(
+      doc(manager.db, 'transactions', `repayment_linked_${RUN}`),
+      txnData({
+        createdBy: managerUid,
+        type: 'expense',
+        category: 'Finance Lolc',
+        amountLkr: 45000,
+        netImpactLkr: -45000,
+        principalLkr: 35000,
+        interestLkr: 10000,
+        loanId,
+      }),
+    ),
+  )
+  await allowed('manager link an old repayment to a loan (loanId only update)', () =>
+    updateDoc(doc(manager.db, 'transactions', `repayment_unknown_${RUN}`), { loanId }),
+  )
+  await denied('manager cannot hard-delete a loan', () =>
+    deleteDoc(doc(manager.db, 'loans', loanId)),
+  )
+  await allowed('manager soft-delete a loan', () =>
+    updateDoc(doc(manager.db, 'loans', loanId), { deletedAt: new Date() }),
+  )
+  await denied('driver get a loan', () => getDoc(doc(driver.db, 'loans', loanId)))
+  await denied('driver list loans', () => getDocs(query(collection(driver.db, 'loans'))))
+  await denied('driver create a loan', () =>
+    setDoc(doc(driver.db, 'loans', `driver_loan_${RUN}`), loanData({ createdBy: driverUid })),
+  )
+  await denied('driver update a loan', () =>
+    updateDoc(doc(driver.db, 'loans', loanId), { name: 'Hacked' }),
+  )
+  await denied('anon get a loan', () => getDoc(doc(anon.db, 'loans', loanId)))
+
+  // Phase 9: reminders are admin/manager only; drivers never see them.
+  const reminderId = `reminder_${RUN}`
+  await allowed('manager create reminder', () =>
+    setDoc(doc(manager.db, 'reminders', reminderId), reminderData({ createdBy: managerUid })),
+  )
+  await allowed('manager get reminder', () => getDoc(doc(manager.db, 'reminders', reminderId)))
+  await allowed('manager list reminders', () =>
+    getDocs(query(collection(manager.db, 'reminders'))),
+  )
+  await allowed('manager snooze a reminder', () =>
+    updateDoc(doc(manager.db, 'reminders', reminderId), { snoozedUntil: '2026-12-25' }),
+  )
+  await allowed('manager complete a reminder (Done)', () =>
+    updateDoc(doc(manager.db, 'reminders', reminderId), {
+      snoozedUntil: null,
+      lastCompletedDate: '2026-12-17',
+      completedAt: new Date(),
+    }),
+  )
+  await allowed('manager create a service-by-km reminder', () =>
+    setDoc(
+      doc(manager.db, 'reminders', `reminder_km_${RUN}`),
+      reminderData({
+        createdBy: managerUid,
+        type: 'service',
+        title: 'Service',
+        dueDate: null,
+        dueOdometerKm: 120000,
+        repeatEvery: 5000,
+        repeatUnit: 'km',
+      }),
+    ),
+  )
+  await denied('manager cannot hard-delete a reminder', () =>
+    deleteDoc(doc(manager.db, 'reminders', reminderId)),
+  )
+  await allowed('manager soft-delete a reminder', () =>
+    updateDoc(doc(manager.db, 'reminders', reminderId), { deletedAt: new Date() }),
+  )
+  await denied('driver get a reminder', () => getDoc(doc(driver.db, 'reminders', reminderId)))
+  await denied('driver list reminders', () =>
+    getDocs(query(collection(driver.db, 'reminders'))),
+  )
+  await denied('driver create a reminder', () =>
+    setDoc(
+      doc(driver.db, 'reminders', `driver_reminder_${RUN}`),
+      reminderData({ createdBy: driverUid }),
+    ),
+  )
+  await denied('driver update a reminder', () =>
+    updateDoc(doc(driver.db, 'reminders', reminderId), { title: 'Hacked' }),
+  )
+  await denied('anon get a reminder', () => getDoc(doc(anon.db, 'reminders', reminderId)))
+
+  // Phase 10: dataChecks are admin/manager only; drivers never see them.
+  const warningCheckId = `w_rent-zero:log_${RUN}`
+  await allowed('manager dismiss a warning (This is correct)', () =>
+    setDoc(
+      doc(manager.db, 'dataChecks', warningCheckId),
+      dataCheckData({ createdBy: managerUid, warningId: `rent-zero:log_${RUN}` }),
+    ),
+  )
+  await allowed('manager get a data check', () =>
+    getDoc(doc(manager.db, 'dataChecks', warningCheckId)),
+  )
+  await allowed('manager list data checks', () =>
+    getDocs(query(collection(manager.db, 'dataChecks'))),
+  )
+  await allowed('manager mark a month checked', () =>
+    setDoc(
+      doc(manager.db, 'dataChecks', 'month_2026-12'),
+      dataCheckData({
+        createdBy: managerUid,
+        kind: 'month',
+        warningId: null,
+        month: '2026-12',
+        sheetIncomeLkr: 165500,
+        sheetExpensesLkr: 137600,
+        appIncomeLkr: 165500,
+        appExpensesLkr: 137600,
+        checkedDate: '2026-12-17',
+      }),
+    ),
+  )
+  await denied('manager cannot hard-delete a data check', () =>
+    deleteDoc(doc(manager.db, 'dataChecks', warningCheckId)),
+  )
+  await allowed('manager undo a dismissal (soft delete)', () =>
+    updateDoc(doc(manager.db, 'dataChecks', warningCheckId), { deletedAt: new Date() }),
+  )
+  await allowed('manager re-dismiss the same warning id', () =>
+    setDoc(
+      doc(manager.db, 'dataChecks', warningCheckId),
+      dataCheckData({ createdBy: managerUid, warningId: `rent-zero:log_${RUN}` }),
+    ),
+  )
+  await denied('driver get a data check', () =>
+    getDoc(doc(driver.db, 'dataChecks', warningCheckId)),
+  )
+  await denied('driver list data checks', () =>
+    getDocs(query(collection(driver.db, 'dataChecks'))),
+  )
+  await denied('driver create a data check', () =>
+    setDoc(
+      doc(driver.db, 'dataChecks', `w_driver_${RUN}`),
+      dataCheckData({ createdBy: driverUid }),
+    ),
+  )
+  await denied('driver update a data check', () =>
+    updateDoc(doc(driver.db, 'dataChecks', warningCheckId), { warningId: 'hacked' }),
+  )
+  await denied('anon get a data check', () =>
+    getDoc(doc(anon.db, 'dataChecks', warningCheckId)),
   )
   await denied('manager cannot write rates', () =>
     updateDoc(doc(manager.db, 'settings', 'fleetRates'), { fuelPricePerLiterLkr: 1 }),
@@ -774,6 +1061,77 @@ async function main() {
     ['bad type enum', { type: 'transfer' }],
     ['empty category', { category: '' }],
     ['import source with driver creator', { source: 'other' }],
+    // Phase 7 repayment split shapes.
+    [
+      'repayment split does not add up',
+      {
+        type: 'expense',
+        category: 'Finance Lolc',
+        amountLkr: 45000,
+        netImpactLkr: -45000,
+        principalLkr: 30000,
+        interestLkr: 10000,
+      },
+    ],
+    [
+      'interest more than amount',
+      {
+        type: 'expense',
+        category: 'Finance Lolc',
+        amountLkr: 45000,
+        netImpactLkr: -45000,
+        principalLkr: null,
+        interestLkr: 50000,
+      },
+    ],
+    [
+      'negative principal',
+      {
+        type: 'expense',
+        category: 'Finance Lolc',
+        amountLkr: 45000,
+        netImpactLkr: -45000,
+        principalLkr: -5000,
+        interestLkr: null,
+      },
+    ],
+    [
+      'income with a repayment split',
+      { principalLkr: 5000, interestLkr: 4500 },
+    ],
+    [
+      'string interest',
+      {
+        type: 'expense',
+        category: 'Finance Lolc',
+        amountLkr: 45000,
+        netImpactLkr: -45000,
+        principalLkr: null,
+        interestLkr: '10000',
+      },
+    ],
+    // Phase 8 loan link shapes.
+    ['income linked to a loan', { loanId: 'some-loan' }],
+    [
+      'empty loanId',
+      {
+        type: 'expense',
+        category: 'Finance Lolc',
+        amountLkr: 45000,
+        netImpactLkr: -45000,
+        loanId: '',
+      },
+    ],
+    [
+      'numeric loanId',
+      {
+        type: 'expense',
+        category: 'Finance Lolc',
+        amountLkr: 45000,
+        netImpactLkr: -45000,
+        loanId: 42,
+      },
+    ],
   ]
   for (const [label, overrides] of badTxns) {
     await denied(`manager create txn rejected — ${label}`, () =>
@@ -796,6 +1154,75 @@ async function main() {
       setDoc(
         doc(manager.db, 'vehicleLogs', `bad_log_${RUN}_${label.replace(/\W+/g, '_')}`),
         logData({ createdBy: managerUid, ...overrides }),
+      ),
+    )
+  }
+  const badLoans = [
+    ['empty name', { name: '' }],
+    ['amount borrowed 0', { amountBorrowedLkr: 0 }],
+    ['negative installment', { monthlyInstallmentLkr: -1 }],
+    ['due day 0', { dueDayOfMonth: 0 }],
+    ['due day 32', { dueDayOfMonth: 32 }],
+    ['due day not an integer', { dueDayOfMonth: 15.5 }],
+    ['term months 0', { termMonths: 0 }],
+    ['paid before app more than borrowed', { paidBeforeAppLkr: 2000000 }],
+    ['bad startDate', { startDate: '15/01/2026' }],
+    ['isActive not a bool', { isActive: 'yes' }],
+    ['deletedAt set on create', { deletedAt: new Date() }],
+  ]
+  for (const [label, overrides] of badLoans) {
+    await denied(`manager create loan rejected — ${label}`, () =>
+      setDoc(
+        doc(manager.db, 'loans', `bad_loan_${RUN}_${label.replace(/\W+/g, '_')}`),
+        loanData({ createdBy: managerUid, ...overrides }),
+      ),
+    )
+  }
+
+
+  const badReminders = [
+    ['empty title', { title: '' }],
+    ['bad type enum', { type: 'tax' }],
+    ['no due date and no due km', { dueDate: null, dueOdometerKm: null, repeatEvery: null, repeatUnit: null }],
+    ['bad dueDate', { dueDate: '20/12/2026' }],
+    ['negative due km', { dueDate: null, dueOdometerKm: -5, repeatEvery: null, repeatUnit: null }],
+    ['due km without a vehicle', { vehicleId: null, dueDate: null, dueOdometerKm: 120000, repeatEvery: null, repeatUnit: null }],
+    ['repeat number without unit', { repeatUnit: null }],
+    ['repeat unit without number', { repeatEvery: null }],
+    ['km repeat without due km', { repeatEvery: 5000, repeatUnit: 'km' }],
+    ['date repeat without due date', { dueDate: null, dueOdometerKm: 120000 }],
+    ['remind days negative', { remindDaysBefore: -1 }],
+    ['remind days not an integer', { remindDaysBefore: 1.5 }],
+    ['bad snoozedUntil', { snoozedUntil: 'tomorrow' }],
+    ['completedAt not a timestamp', { completedAt: 'done' }],
+    ['deletedAt set on create', { deletedAt: new Date() }],
+  ]
+  for (const [label, overrides] of badReminders) {
+    await denied(`manager create reminder rejected — ${label}`, () =>
+      setDoc(
+        doc(manager.db, 'reminders', `bad_reminder_${RUN}_${label.replace(/\W+/g, '_')}`),
+        reminderData({ createdBy: managerUid, ...overrides }),
+      ),
+    )
+  }
+
+
+  const badDataChecks = [
+    ['bad kind enum', { kind: 'note' }],
+    ['warning without warningId', { warningId: null }],
+    ['empty warningId', { warningId: '' }],
+    ['month without month', { kind: 'month', warningId: null, month: null }],
+    ['bad month format', { kind: 'month', warningId: null, month: '2026-13' }],
+    ['negative sheet total', { kind: 'month', warningId: null, month: '2026-12', sheetIncomeLkr: -1 }],
+    ['string app total', { kind: 'month', warningId: null, month: '2026-12', appIncomeLkr: '165500' }],
+    ['bad checkedDate', { kind: 'month', warningId: null, month: '2026-12', checkedDate: '17/12/2026' }],
+    ['deletedAt set on create', { deletedAt: new Date() }],
+  ]
+  for (const [label, overrides] of badDataChecks) {
+    await denied(`manager create data check rejected — ${label}`, () =>
+      setDoc(
+        doc(manager.db, 'dataChecks', `bad_check_${RUN}_${label.replace(/\W+/g, '_')}`),
+        dataCheckData({ createdBy: managerUid, ...overrides }),
       ),
     )
   }
@@ -853,6 +1280,13 @@ async function main() {
       updatedBy: adminUid,
     }),
   )
+  await allowed('admin writes settings/repaymentCategories', () =>
+    setDoc(doc(admin.db, 'settings', 'repaymentCategories'), {
+      categories: ['Finance Lolc', 'Loan (BOC)'],
+      updatedAt: new Date(),
+      updatedBy: adminUid,
+    }),
+  )
   await allowed('driver reads settings/preferences', () =>
     getDoc(doc(driver.db, 'settings', 'preferences')),
   )
@@ -872,6 +1306,23 @@ async function main() {
   )
   await allowed('admin hard-deletes a vehicle log', () =>
     deleteDoc(doc(admin.db, 'vehicleLogs', `seed_other_${RUN}`)),
+  )
+  // Phase 11 driver phone: admin sets/clears it; a legacy vehicle without
+  // the field still updates; a non-phone value is rejected by shape.
+  await allowed('admin sets vehicle driverPhone', () =>
+    updateDoc(doc(admin.db, 'vehicles', 'KE0595'), { driverPhone: '077 123 4567' }),
+  )
+  await allowed('admin clears vehicle driverPhone', () =>
+    updateDoc(doc(admin.db, 'vehicles', 'KE0595'), { driverPhone: null }),
+  )
+  await allowed('admin updates a legacy vehicle without driverPhone', () =>
+    updateDoc(doc(admin.db, 'vehicles', 'KE9999'), { isActive: true }),
+  )
+  await denied('admin cannot set a non-phone driverPhone', () =>
+    updateDoc(doc(admin.db, 'vehicles', 'KE0595'), { driverPhone: 'call-me-maybe' }),
+  )
+  await denied('admin cannot set an over-long driverPhone', () =>
+    updateDoc(doc(admin.db, 'vehicles', 'KE0595'), { driverPhone: '0'.repeat(21) }),
   )
 
   console.log('\nDeactivated user: denied everywhere except own profile get')

@@ -157,10 +157,10 @@ export function DriverReportPage() {
           )}
 
           <section aria-label={t('driver.summary')}>
-            <h2 className="mb-3 text-base font-semibold text-ink-900 print:hidden">
+            <h2 className="mb-3 font-display text-xl font-medium text-ink-900 print:hidden">
               {t('driver.summary')}
             </h2>
-            <div className="report-kpis grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="report-kpis grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               <KpiCard
                
                 icon="calendar"
@@ -169,8 +169,13 @@ export function DriverReportPage() {
                 hint={`${t('driver.records', { count: totals.daysRecorded })}`}
               />
               <KpiCard label={t('driver.totalKm')} value={formatKm(totals.distanceKm)} icon="route" />
-              <KpiCard label={t('driver.gross')} value={formatLkr(totals.driverIncome)} icon="driver" />
+              <KpiCard
+                label={t('driver.petrolLiters')}
+                value={formatLiters(totals.petrolLiters)}
+                icon="fuel"
+              />
               <KpiCard label={t('driver.fuel')} value={formatLkr(totals.fuelCost)} icon="fuel" />
+              <KpiCard label={t('driver.gross')} value={formatLkr(totals.driverIncome)} icon="driver" />
               <KpiCard label={t('driver.rent')} value={formatLkr(totals.vehicleRent)} icon="truck" />
               <KpiCard
                 label={t('driver.remain')}
@@ -187,7 +192,7 @@ export function DriverReportPage() {
           ) : (
             <section className="card overflow-hidden">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-4 sm:px-5">
-                <h2 className="text-base font-semibold text-ink-900">{t('driver.logs')}</h2>
+                <h2 className="font-display text-xl font-medium text-ink-900">{t('driver.logs')}</h2>
                 <span className="text-xs text-ink-500">{t('driver.records', { count: logs.length })}</span>
               </div>
 
@@ -197,6 +202,7 @@ export function DriverReportPage() {
                   <thead>
                     <tr>
                       <th className="th">{t('common.date')}</th>
+                      <th className="th">{t('common.vehicle')}</th>
                       <th className="th">{t('common.status')}</th>
                       <th className="th text-right">{t('logs.dayKm')}</th>
                       <th className="th text-right">{t('logs.petrol')}</th>
@@ -210,6 +216,9 @@ export function DriverReportPage() {
                       <tr key={log.id}>
                         <td className="td font-medium text-ink-900 tnum">
                           {formatBusinessDate(log.businessDate, locale)}
+                        </td>
+                        <td className="td font-medium text-ink-900">
+                          {plateById.get(log.vehicleId) ?? log.vehicleId}
                         </td>
                         <td className="td">
                           <StatusBadge status={log.status} />
@@ -234,7 +243,7 @@ export function DriverReportPage() {
                   </tbody>
                   <tfoot className="border-t border-line bg-subtle font-semibold">
                     <tr>
-                      <td className="td" colSpan={2}>
+                      <td className="td" colSpan={3}>
                         {t('ledger.total')}
                       </td>
                       <td className="td tnum text-right">{formatKm(totals.distanceKm)}</td>
@@ -262,6 +271,9 @@ export function DriverReportPage() {
                       <div className="flex items-center justify-between gap-2">
                         <p className="text-sm font-semibold text-ink-900 tnum">
                           {formatBusinessDate(log.businessDate, locale)}
+                          <span className="ml-2 font-medium text-ink-500">
+                            {plateById.get(log.vehicleId) ?? log.vehicleId}
+                          </span>
                         </p>
                         <StatusBadge status={log.status} />
                       </div>

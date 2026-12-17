@@ -55,11 +55,17 @@ describe('month period math', () => {
     expect(parsePeriod(serializePeriod(month))).toEqual(month)
     const custom = { kind: 'custom', range: { from: '2026-11-01', to: '2026-11-30' } } as const
     expect(parsePeriod(serializePeriod(custom))).toEqual(custom)
-    expect(parsePeriod(null)).toEqual({ kind: 'all' })
-    expect(parsePeriod('not json')).toEqual({ kind: 'all' })
-    expect(parsePeriod('{"kind":"month","month":"2026-13"}')).toEqual({ kind: 'all' })
-    expect(parsePeriod('{"kind":"custom","range":{"from":"junk","to":null}}')).toEqual({
-      kind: 'all',
+    // Fresh device / garbage: Home opens on the current month (spec 5.1).
+    expect(parsePeriod(null, '2026-12-17')).toEqual({ kind: 'month', month: '2026-12' })
+    expect(parsePeriod('not json', '2026-12-17')).toEqual({ kind: 'month', month: '2026-12' })
+    expect(parsePeriod('{"kind":"month","month":"2026-13"}', '2026-12-17')).toEqual({
+      kind: 'month',
+      month: '2026-12',
     })
+    expect(
+      parsePeriod('{"kind":"custom","range":{"from":"junk","to":null}}', '2026-12-17'),
+    ).toEqual({ kind: 'month', month: '2026-12' })
+    // A stored All time choice is respected, never forced back to the month.
+    expect(parsePeriod('{"kind":"all"}', '2026-12-17')).toEqual({ kind: 'all' })
   })
 })

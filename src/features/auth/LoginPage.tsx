@@ -45,19 +45,19 @@ export function LoginPage() {
   return (
     <div className="min-h-screen lg:grid lg:grid-cols-2">
       {/* ---------- Brand panel (desktop) ---------- */}
-      <section className="hidden bg-sidebar text-white lg:flex lg:flex-col lg:justify-between lg:p-12">
+      <section className="hidden border-r border-line bg-surface lg:flex lg:flex-col lg:justify-between lg:p-12">
         <div className="flex items-center gap-3">
           <LogoMark size="h-11 w-11 text-base" />
           <div>
-            <p className="text-[15px] font-semibold leading-snug">{t('app.company')}</p>
-            <p className="text-sm text-white/50">{t('app.tagline')}</p>
+            <p className="font-display text-lg font-medium text-ink-900">{t('app.company')}</p>
+            <p className="text-sm text-ink-500">{t('app.tagline')}</p>
           </div>
         </div>
         <div>
-          <h1 className="text-3xl font-semibold leading-snug">{t('app.name')}</h1>
-          <p className="mt-3 max-w-md text-[15px] text-white/60">{t('dashboard.subtitle')}</p>
+          <h1 className="font-display text-4xl font-medium text-ink-900">{t('app.name')}</h1>
+          <p className="mt-3 max-w-md text-[15px] leading-relaxed text-ink-500">{t('dashboard.subtitle')}</p>
         </div>
-        <p className="flex items-center gap-2 text-sm text-white/50">
+        <p className="flex items-center gap-2 text-sm text-ink-500">
           <Icon name={offline ? 'alert' : 'shield'} className="h-4 w-4 shrink-0" />
           {offline ? t('common.offline') : t('auth.offlineReady')}
         </p>
@@ -72,14 +72,14 @@ export function LoginPage() {
           <div className="mb-8 flex items-center gap-3 lg:hidden">
             <LogoMark size="h-11 w-11 text-base" />
             <div>
-              <p className="text-[15px] font-semibold leading-snug text-ink-900">
+              <p className="font-display text-lg font-medium text-ink-900">
                 {t('app.company')}
               </p>
               <p className="text-sm text-ink-500">{t('app.tagline')}</p>
             </div>
           </div>
 
-          <h2 className="text-2xl font-semibold leading-snug text-ink-900">{t('auth.title')}</h2>
+          <h2 className="font-display text-3xl font-medium text-ink-900">{t('auth.title')}</h2>
           <p className="mt-1.5 text-sm text-ink-500">{t('app.company')}</p>
 
           <form onSubmit={handleSubmit} className="mt-8 space-y-4" noValidate>
@@ -128,7 +128,7 @@ export function LoginPage() {
             <button type="submit" className="btn-primary min-h-12 w-full" disabled={submitting}>
               {submitting ? (
                 <>
-                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />
+                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-on-primary/40 border-t-on-primary" />
                   {t('auth.signingIn')}
                 </>
               ) : (
