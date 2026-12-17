@@ -23,7 +23,7 @@ export const AuthContext = createContext<AuthContextValue | null>(null)
 
 /** Where each role lands after sign-in (§1). */
 export function homeFor(role: Role): string {
-  return role === 'driver' ? '/entry' : '/'
+  return role === 'driver' ? '/daily/add' : '/'
 }
 
 export function useAuth(): AuthContextValue {

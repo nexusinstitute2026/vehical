@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { NavLink, Outlet, useLocation } from 'react-router-dom'
+import { Fragment, useEffect, useState } from 'react'
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '@/app/authContext'
 import { LanguageToggle } from '@/app/LanguageToggle'
 import { Icon, type IconName } from '@/components/icons'
@@ -17,29 +17,36 @@ interface NavItem {
   end?: boolean
 }
 
+/** Admin/manager structure (Phase 2). Loans, Reminders and Check my data
+ * appear only when their phases (8-10) are built. */
 const NAV: NavItem[] = [
-  { to: '/', label: 'nav.dashboard', icon: 'dashboard', roles: ['admin', 'manager'], end: true },
-  { to: '/entry', label: 'nav.entry', icon: 'entry', roles: ['admin', 'manager', 'driver'] },
-  { to: '/logs', label: 'nav.logs', icon: 'truck', roles: ['admin', 'manager'] },
-  { to: '/ledger', label: 'nav.ledger', icon: 'ledger', roles: ['admin', 'manager'] },
-  {
-    to: '/transactions/new',
-    label: 'nav.addTransaction',
-    icon: 'plus',
-    roles: ['admin', 'manager'],
-  },
-  {
-    to: '/driver-report',
-    label: 'nav.driverReport',
-    icon: 'driver',
-    roles: ['admin', 'manager', 'driver'],
-  },
-  { to: '/import', label: 'nav.import', icon: 'import', roles: ['admin'] },
+  { to: '/', label: 'nav.home', icon: 'home', roles: ['admin', 'manager'], end: true },
+  { to: '/daily', label: 'nav.dailyIncome', icon: 'truck', roles: ['admin', 'manager'] },
+  { to: '/expenses', label: 'nav.expenses', icon: 'receipt', roles: ['admin', 'manager'] },
+  { to: '/other-income', label: 'nav.otherIncome', icon: 'coins', roles: ['admin', 'manager'] },
+  { to: '/driver-fuel', label: 'nav.driverFuel', icon: 'fuel', roles: ['admin', 'manager'] },
+  { to: '/accounts', label: 'nav.accounts', icon: 'ledger', roles: ['admin', 'manager'] },
   { to: '/settings', label: 'nav.settings', icon: 'settings', roles: ['admin'] },
 ]
 
-/** The four destinations that earn a permanent spot in the phone bottom bar. */
-const MOBILE_PRIMARY = ['/', '/entry', '/ledger', '/logs']
+/** The driver sees only these two, everywhere. */
+const DRIVER_NAV: NavItem[] = [
+  { to: '/daily/add', label: 'nav.addDay', icon: 'entry', roles: ['driver'] },
+  { to: '/driver-fuel', label: 'nav.myEarnings', icon: 'wallet', roles: ['driver'] },
+]
+
+/** Phone bottom bar: Home | Daily | [+] | Expenses | More. */
+const MOBILE_PRIMARY: { to: string; label: MessageKey; icon: IconName; end?: boolean }[] = [
+  { to: '/', label: 'nav.home', icon: 'home', end: true },
+  { to: '/daily', label: 'nav.daily', icon: 'truck' },
+  { to: '/expenses', label: 'nav.expenses', icon: 'receipt' },
+]
+
+const ADD_CHOICES: { to: string; label: MessageKey; icon: IconName }[] = [
+  { to: '/daily/add', label: 'add.addDayRent', icon: 'truck' },
+  { to: '/expenses/new', label: 'add.addExpense', icon: 'receipt' },
+  { to: '/other-income/new', label: 'add.addOtherIncome', icon: 'coins' },
+]
 
 function statusMeta(status: ConnectionStatus): {
   pillClass: string
@@ -83,30 +90,32 @@ export function Shell() {
   const connectionStatus = useConnectionStatus()
   const location = useLocation()
   const [moreOpen, setMoreOpen] = useState(false)
+  const [addOpen, setAddOpen] = useState(false)
 
   useEffect(() => {
-    if (!moreOpen) return
+    if (!moreOpen && !addOpen) return
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setMoreOpen(false)
+      if (event.key === 'Escape') {
+        setMoreOpen(false)
+        setAddOpen(false)
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [moreOpen])
+  }, [moreOpen, addOpen])
 
   if (!profile) return null
 
-  const items = NAV.filter((item) => item.roles.includes(profile.role))
+  const isDriver = profile.role === 'driver'
+  const items = isDriver ? DRIVER_NAV : NAV.filter((item) => item.roles.includes(profile.role))
   const meta = statusMeta(connectionStatus)
   const displayName = profile.displayName || profile.email
-  const home = profile.role === 'driver' ? '/entry' : '/'
+  const home = isDriver ? '/daily/add' : '/'
 
-  const primary =
-    profile.role === 'driver'
-      ? items
-      : MOBILE_PRIMARY.map((to) => items.find((item) => item.to === to)).filter(
-          (item): item is NavItem => Boolean(item),
-        )
-  const overflow = items.filter((item) => !primary.includes(item))
+  const primary = isDriver ? items : MOBILE_PRIMARY
+  const overflow = isDriver
+    ? []
+    : items.filter((item) => !MOBILE_PRIMARY.some((primaryItem) => primaryItem.to === item.to))
   const overflowActive = overflow.some(
     (item) => location.pathname === item.to || location.pathname.startsWith(`${item.to}/`),
   )
@@ -147,6 +156,21 @@ export function Shell() {
             <span className="block truncate text-xs text-white/50">{t('app.company')}</span>
           </span>
         </NavLink>
+
+        {!isDriver && (
+          <div className="px-3 pb-2">
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              aria-expanded={addOpen}
+              onClick={() => setAddOpen(true)}
+              className="flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-brand-600 px-3 text-sm font-semibold text-white transition-colors duration-150 hover:bg-brand-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
+            >
+              <Icon name="plus" className="h-5 w-5" />
+              {t('common.add')}
+            </button>
+          </div>
+        )}
 
         <nav aria-label={t('nav.sections')} className="flex flex-1 flex-col gap-1 overflow-y-auto px-3 py-2">
           {items.map(sidebarLink)}
@@ -240,9 +264,9 @@ export function Shell() {
         style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
       >
         <div className="mx-auto flex max-w-md items-stretch">
-          {primary.map((item) => (
+          {primary.map((item, index) => (
+            <Fragment key={item.to}>
             <NavLink
-              key={item.to}
               to={item.to}
               end={item.end}
               className={({ isActive }) =>
@@ -254,6 +278,21 @@ export function Shell() {
               <Icon name={item.icon} className="h-5 w-5" />
               <span className="w-full truncate text-center">{t(item.label)}</span>
             </NavLink>
+            {!isDriver && index === 1 && (
+              <button
+                type="button"
+                aria-haspopup="dialog"
+                aria-expanded={addOpen}
+                aria-label={t('add.title')}
+                onClick={() => setAddOpen(true)}
+                className="flex min-h-14 flex-1 flex-col items-center justify-center px-1 py-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-600"
+              >
+                <span className="flex h-11 w-11 items-center justify-center rounded-full bg-brand-600 text-white">
+                  <Icon name="plus" className="h-6 w-6" />
+                </span>
+              </button>
+            )}
+            </Fragment>
           ))}
           {overflow.length > 0 && (
             <button
@@ -271,6 +310,52 @@ export function Shell() {
           )}
         </div>
       </nav>
+
+      {/* ---------- Add sheet (+ button) ---------- */}
+      {addOpen && !isDriver && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-ink-900/50 sm:items-center print:hidden"
+          onClick={() => setAddOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={t('add.title')}
+            className="w-full max-w-md rounded-t-xl bg-white p-5 shadow-xl sm:rounded-xl"
+            onClick={(event) => event.stopPropagation()}
+            style={{ paddingBottom: 'calc(1.25rem + env(safe-area-inset-bottom))' }}
+          >
+            <div className="mb-4 flex items-center justify-between gap-3">
+              <h2 className="text-base font-semibold text-ink-900">{t('add.title')}</h2>
+              <button
+                type="button"
+                autoFocus
+                aria-label={t('common.close')}
+                onClick={() => setAddOpen(false)}
+                className="flex h-10 w-10 items-center justify-center rounded-lg text-ink-500 transition-colors duration-150 hover:bg-subtle hover:text-ink-900 focus:outline-none focus-visible:ring-4 focus-visible:ring-brand-600/25"
+              >
+                <Icon name="x" className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="flex flex-col gap-1">
+              {ADD_CHOICES.map((choice) => (
+                <Link
+                  key={choice.to}
+                  to={choice.to}
+                  onClick={() => setAddOpen(false)}
+                  className="flex min-h-14 items-center gap-3 rounded-lg px-3 text-[15px] font-medium text-ink-900 transition-colors duration-150 hover:bg-subtle focus:outline-none focus-visible:ring-4 focus-visible:ring-brand-600/25"
+                >
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-line bg-subtle text-brand-700">
+                    <Icon name={choice.icon} className="h-5 w-5" />
+                  </span>
+                  <span>{t(choice.label)}</span>
+                  <Icon name="chevronRight" className="ml-auto h-5 w-5 text-ink-400" />
+                </Link>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ---------- "More" sheet ---------- */}
       {moreOpen && overflow.length > 0 && (

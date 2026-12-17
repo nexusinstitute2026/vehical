@@ -1,8 +1,10 @@
 import { lazy, Suspense, useEffect, type ReactNode } from 'react'
-import { Navigate, Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { homeFor, useAuth } from '@/app/authContext'
 import { RequireAuth, RequireRole } from '@/app/guards'
 import { Shell } from '@/app/Shell'
+import { PeriodProvider } from '@/app/PeriodProvider'
+import { legacyRedirect } from '@/app/legacyRedirects'
 import { LogoMark } from '@/components/Logo'
 import { isFirebaseConfigured } from '@/lib/firebase'
 import { useI18n } from '@/lib/i18n'
@@ -144,8 +146,15 @@ function PreferencesSync() {
 function HomeRedirect() {
   const { profile } = useAuth()
   if (!profile) return null
-  if (profile.role === 'driver') return <Navigate to="/entry" replace />
+  if (profile.role === 'driver') return <Navigate to="/daily/add" replace />
   return <DashboardPage />
+}
+
+/** Old URLs (/entry, /logs, /ledger, ...) redirect to the new structure. */
+function LegacyRedirect() {
+  const location = useLocation()
+  const target = legacyRedirect(location.pathname, location.search)
+  return <Navigate to={target ?? '/'} replace />
 }
 
 export default function App() {
@@ -171,22 +180,23 @@ export default function App() {
   return (
     <Suspense fallback={<Splash />}>
       <PreferencesSync />
+      <PeriodProvider>
       <Routes>
         <Route path="/login" element={<Navigate to={homeFor(profile!.role)} replace />} />
         <Route element={<RequireAuth />}>
           <Route element={<Shell />}>
             <Route index element={<HomeRedirect />} />
-            <Route path="entry" element={<DailyEntryPage />} />
             <Route
-              path="logs"
+              path="daily"
               element={
                 <RequireRole roles={[...managerRoles]}>
                   <VehicleLogsPage />
                 </RequireRole>
               }
             />
+            <Route path="daily/add" element={<DailyEntryPage />} />
             <Route
-              path="logs/:logId/edit"
+              path="daily/:logId/edit"
               element={
                 <RequireRole roles={[...managerRoles]}>
                   <DailyEntryPage />
@@ -194,18 +204,42 @@ export default function App() {
               }
             />
             <Route
-              path="ledger"
+              path="expenses"
               element={
                 <RequireRole roles={[...managerRoles]}>
-                  <LedgerPage />
+                  <LedgerPage variant="expenses" />
                 </RequireRole>
               }
             />
             <Route
-              path="transactions/new"
+              path="expenses/new"
               element={
                 <RequireRole roles={[...managerRoles]}>
-                  <TransactionFormPage />
+                  <TransactionFormPage presetType="expense" />
+                </RequireRole>
+              }
+            />
+            <Route
+              path="other-income"
+              element={
+                <RequireRole roles={[...managerRoles]}>
+                  <LedgerPage variant="otherIncome" />
+                </RequireRole>
+              }
+            />
+            <Route
+              path="other-income/new"
+              element={
+                <RequireRole roles={[...managerRoles]}>
+                  <TransactionFormPage presetType="income" />
+                </RequireRole>
+              }
+            />
+            <Route
+              path="accounts"
+              element={
+                <RequireRole roles={[...managerRoles]}>
+                  <LedgerPage variant="accounts" />
                 </RequireRole>
               }
             />
@@ -217,9 +251,9 @@ export default function App() {
                 </RequireRole>
               }
             />
-            <Route path="driver-report" element={<DriverReportPage />} />
+            <Route path="driver-fuel" element={<DriverReportPage />} />
             <Route
-              path="import"
+              path="settings/import"
               element={
                 <RequireRole roles={['admin']}>
                   <ImportPage />
@@ -234,10 +268,19 @@ export default function App() {
                 </RequireRole>
               }
             />
+            {/* Legacy URLs redirect to the new structure, query preserved. */}
+            <Route path="entry" element={<LegacyRedirect />} />
+            <Route path="logs" element={<LegacyRedirect />} />
+            <Route path="logs/:logId/edit" element={<LegacyRedirect />} />
+            <Route path="ledger" element={<LegacyRedirect />} />
+            <Route path="transactions/new" element={<LegacyRedirect />} />
+            <Route path="driver-report" element={<LegacyRedirect />} />
+            <Route path="import" element={<LegacyRedirect />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         </Route>
       </Routes>
+      </PeriodProvider>
     </Suspense>
   )
 }

@@ -1186,7 +1186,7 @@ export function SettingsPage() {
         <AuditLogSection />
 
         <SettingsCard id="settings-import" title={t('settings.importHistory')} description={t('settings.importNote')}>
-          <Link to="/import" className="btn-secondary">
+          <Link to="/settings/import" className="btn-secondary">
             {t('settings.openImport')}
           </Link>
         </SettingsCard>

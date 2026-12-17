@@ -10,8 +10,8 @@ import {
   LoadingState,
   PageHeader,
 } from '@/components/ui'
-import { DateRangeFilter } from '@/components/DateRangeFilter'
-import { ALL_TIME_FILTER, type DateFilterValue } from '@/components/dateFilter'
+import { MonthSelector } from '@/components/MonthSelector'
+import { usePeriod } from '@/app/periodContext'
 import { Icon } from '@/components/icons'
 import { Notice } from '@/components/Notice'
 import { ProofLink } from '@/components/ProofLink'
@@ -45,7 +45,7 @@ function csvCell(value: string | number | null | undefined): string {
 export function VehicleLogsPage() {
   const { t, locale } = useI18n()
   const profile = useProfile()
-  const [filter, setFilter] = useState<DateFilterValue>(ALL_TIME_FILTER)
+  const { range } = usePeriod()
   const [vehicleId, setVehicleId] = useState('all')
   const [status, setStatus] = useState<StatusFilter>('all')
   const [search, setSearch] = useState('')
@@ -55,7 +55,7 @@ export function VehicleLogsPage() {
   const [deleteTarget, setDeleteTarget] = useState<VehicleLog | null>(null)
   const [deleting, setDeleting] = useState(false)
 
-  const { from, to } = filter.range
+  const { from, to } = range
 
   const query = useAsyncData(async () => {
     const [logs, vehicles] = await Promise.all([
@@ -171,7 +171,7 @@ export function VehicleLogsPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title={t('logs.title')}
+        title={t('nav.dailyIncome')}
         subtitle={t('logs.subtitle')}
         icon="truck"
         actions={
@@ -180,9 +180,9 @@ export function VehicleLogsPage() {
               <Icon name="download" className="h-4.5 w-4.5" />
               {t('common.export')}
             </button>
-            <Link to="/entry" className="btn-primary">
+            <Link to="/daily/add" className="btn-primary">
               <Icon name="plus" className="h-4.5 w-4.5" />
-              {t('logs.newTitle')}
+              {t('add.addDayRent')}
             </Link>
           </>
         }
@@ -195,7 +195,7 @@ export function VehicleLogsPage() {
       )}
 
       <div className="card space-y-4 p-4 sm:p-5">
-        <DateRangeFilter value={filter} onChange={setFilter} idPrefix="logs-range" />
+        <MonthSelector idPrefix="logs-range" />
         <div className="grid gap-3 sm:grid-cols-3">
           <div>
             <label className="label text-xs" htmlFor="logs-vehicle">
@@ -375,7 +375,7 @@ export function VehicleLogsPage() {
                         <td className="td">
                           <div className="flex justify-end gap-1.5">
                             <Link
-                              to={`/logs/${log.id}/edit`}
+                              to={`/daily/${log.id}/edit`}
                               className="btn-secondary min-h-10 px-3 text-xs"
                             >
                               <Icon name="entry" className="h-4 w-4" />
@@ -467,7 +467,7 @@ export function VehicleLogsPage() {
                     <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
                       <ProofLink url={log.proofUrl} />
                       <div className="flex gap-1.5">
-                        <Link to={`/logs/${log.id}/edit`} className="btn-secondary min-h-10 px-3 text-xs">
+                        <Link to={`/daily/${log.id}/edit`} className="btn-secondary min-h-10 px-3 text-xs">
                           <Icon name="entry" className="h-4 w-4" />
                           {t('common.edit')}
                         </Link>

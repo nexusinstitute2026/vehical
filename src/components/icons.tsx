@@ -6,6 +6,7 @@ import type { ReactNode } from 'react'
  */
 export type IconName =
   | 'dashboard'
+  | 'home'
   | 'entry'
   | 'truck'
   | 'ledger'
@@ -30,6 +31,7 @@ export type IconName =
   | 'download'
   | 'printer'
   | 'chevronRight'
+  | 'chevronLeft'
   | 'shield'
   | 'sparkle'
 
@@ -40,6 +42,13 @@ const PATHS: Record<IconName, ReactNode> = {
       <rect x="14" y="3" width="7" height="5" rx="1.5" />
       <rect x="14" y="12" width="7" height="9" rx="1.5" />
       <rect x="3" y="16" width="7" height="5" rx="1.5" />
+    </>
+  ),
+  home: (
+    <>
+      <path d="m3.5 10.5 8.5-7 8.5 7" />
+      <path d="M5.5 9.5V20a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V9.5" />
+      <path d="M9.5 21v-6h5v6" />
     </>
   ),
   entry: (
@@ -185,6 +194,7 @@ const PATHS: Record<IconName, ReactNode> = {
     </>
   ),
   chevronRight: <path d="m9 5 7 7-7 7" />,
+  chevronLeft: <path d="m15 5-7 7 7 7" />,
   shield: (
     <>
       <path d="M12 3 5 5.8v5.4c0 4.6 3 7.7 7 9.3 4-1.6 7-4.7 7-9.3V5.8Z" />

@@ -815,7 +815,7 @@ export function ImportPage() {
             <Link to="/" className="btn-secondary">
               {t('import.toDashboard')}
             </Link>
-            <Link to="/ledger" className="btn-secondary">
+            <Link to="/accounts" className="btn-secondary">
               {t('import.toLedger')}
             </Link>
             <button

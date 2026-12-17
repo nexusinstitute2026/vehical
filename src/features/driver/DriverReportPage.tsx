@@ -1,14 +1,14 @@
 import { useMemo, useState } from 'react'
 import { useProfile } from '@/app/authContext'
 import { EmptyState, ErrorState, KpiCard, LoadingState, PageHeader } from '@/components/ui'
-import { DateRangeFilter } from '@/components/DateRangeFilter'
-import type { DateFilterValue } from '@/components/dateFilter'
+import { MonthSelector } from '@/components/MonthSelector'
+import { usePeriod } from '@/app/periodContext'
 import { Icon } from '@/components/icons'
 import { StatusBadge } from '@/components/StatusBadge'
 import { errorMessageKey } from '@/components/errorMessage'
 import { useAsyncData } from '@/hooks/useAsync'
 import { vehicleTotals } from '@/domain/ledger'
-import { formatBusinessDate, presetRange, todayBusinessDate } from '@/lib/dates'
+import { formatBusinessDate, todayBusinessDate } from '@/lib/dates'
 import { formatKm, formatLiters, formatLkr, formatNumber } from '@/lib/format'
 import { useI18n } from '@/lib/i18n'
 import { listVehicles } from '@/services/catalog'
@@ -23,14 +23,11 @@ export function DriverReportPage() {
   const { t, locale } = useI18n()
   const profile = useProfile()
   const isDriver = profile.role === 'driver'
-  const [filter, setFilter] = useState<DateFilterValue>({
-    preset: 'month',
-    range: presetRange('month'),
-  })
+  const { range } = usePeriod()
   const [vehicleId, setVehicleId] = useState('all')
 
-  const from = filter.range.from
-  const to = filter.range.to
+  const from = range.from
+  const to = range.to
 
   const vehiclesQuery = useAsyncData(() => listVehicles(true), [])
   const vehicles = vehiclesQuery.data ?? EMPTY_VEHICLES
@@ -67,7 +64,7 @@ export function DriverReportPage() {
   if (isDriver && !profile.vehicleId) {
     return (
       <div>
-        <PageHeader title={t('driver.title')} subtitle={t('driver.subtitle')} icon="driver" />
+        <PageHeader title={t('nav.myEarnings')} subtitle={t('driver.subtitle')} icon="driver" />
         <EmptyState title={t('driver.noVehicle')} />
       </div>
     )
@@ -80,7 +77,7 @@ export function DriverReportPage() {
     <div className="space-y-5">
       <div className="print:hidden">
         <PageHeader
-          title={t('driver.title')}
+          title={isDriver ? t('nav.myEarnings') : t('nav.driverFuel')}
           subtitle={t('driver.subtitle')}
           icon="driver"
           actions={
@@ -120,7 +117,7 @@ export function DriverReportPage() {
 
       {/* Controls */}
       <div className="card space-y-3 p-4 sm:p-5 print:hidden">
-        <DateRangeFilter value={filter} onChange={setFilter} idPrefix="report-range" />
+        <MonthSelector idPrefix="report-range" />
         {!isDriver && (
           <div className="sm:max-w-xs">
             <label className="label text-xs" htmlFor="report-vehicle">
