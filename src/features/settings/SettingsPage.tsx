@@ -1,7 +1,13 @@
 import { lazy, Suspense, useState, type FormEvent, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useProfile } from '@/app/authContext'
-import { EmptyState, ErrorState, LoadingState, PageHeader } from '@/components/ui'
+import {
+  ConfirmDialog,
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  PageHeader,
+} from '@/components/ui'
 import { Notice, type NoticeTone } from '@/components/Notice'
 import { errorMessageKey } from '@/components/errorMessage'
 import { useAsyncData } from '@/hooks/useAsync'
@@ -31,6 +37,14 @@ import {
   saveRepaymentCategories,
 } from '@/services/settings'
 import { listUsedCategories } from '@/services/transactions'
+import {
+  countLiveBusinessData,
+  isResetConfirmation,
+  removeOldBusinessData,
+  ResetPartialError,
+  totalResetCounts,
+  type ResetCollection,
+} from '@/services/dataReset'
 import { listUsers, updateUserFlags } from '@/services/users'
 import {
   SEED_CATEGORIES,
@@ -1187,11 +1201,33 @@ function LanguageDefaultSection() {
 
 /* ----------------------------------------------------------------- Backup */
 
+const RESET_COUNT_LABELS: { collection: ResetCollection; label: MessageKey }[] = [
+  { collection: 'vehicleLogs', label: 'settings.resetCountLogs' },
+  { collection: 'transactions', label: 'settings.resetCountTransactions' },
+  { collection: 'loans', label: 'settings.resetCountLoans' },
+  { collection: 'reminders', label: 'settings.resetCountReminders' },
+  { collection: 'dataChecks', label: 'settings.resetCountDataChecks' },
+]
+
 function BackupSection() {
   const { t } = useI18n()
   const profile = useProfile()
+  const isAdmin = profile.role === 'admin'
   const [busy, setBusy] = useState<'json' | 'txns' | 'logs' | null>(null)
   const [banner, setBanner] = useState<Banner | null>(null)
+  // Backup-first gate: the reset button only opens after a full JSON backup
+  // has been downloaded in this session.
+  const [backupDone, setBackupDone] = useState(false)
+  const [confirmOpen, setConfirmOpen] = useState(false)
+  const [typed, setTyped] = useState('')
+  const [removing, setRemoving] = useState(false)
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
+  const countsQuery = useAsyncData(
+    () => (isAdmin ? countLiveBusinessData() : Promise.resolve(null)),
+    [isAdmin],
+  )
+  const counts = countsQuery.data
+  const totalToRemove = counts ? totalResetCounts(counts) : 0
 
   async function handleJsonBackup() {
     setBusy('json')
@@ -1199,6 +1235,7 @@ function BackupSection() {
     try {
       const backup = await buildBackup(profile.uid)
       downloadBackup(backup)
+      setBackupDone(true)
       setBanner({ tone: 'success', text: t('settings.backupDone') })
     } catch {
       setBanner({ tone: 'error', text: t('settings.backupFailed') })
@@ -1218,6 +1255,41 @@ function BackupSection() {
       setBanner({ tone: 'error', text: t('settings.backupFailed') })
     } finally {
       setBusy(null)
+    }
+  }
+
+  async function handleRemoveOldData() {
+    setRemoving(true)
+    setProgress({ done: 0, total: totalToRemove })
+    try {
+      const result = await removeOldBusinessData(profile.uid, undefined, (p) =>
+        setProgress({ done: p.removed, total: p.total }),
+      )
+      setConfirmOpen(false)
+      setTyped('')
+      // A fresh backup is required before any further removal.
+      setBackupDone(false)
+      setBanner({
+        tone: 'success',
+        text: t(result.auditWritten ? 'settings.resetDone' : 'settings.resetDoneNoAudit', {
+          total: result.totalRemoved,
+        }),
+      })
+    } catch (error) {
+      setConfirmOpen(false)
+      setTyped('')
+      if (error instanceof ResetPartialError) {
+        setBanner({
+          tone: 'error',
+          text: t('settings.resetPartial', { removed: error.totalRemoved }),
+        })
+      } else {
+        setBanner({ tone: 'error', text: t('settings.resetFailed') })
+      }
+    } finally {
+      setRemoving(false)
+      setProgress(null)
+      countsQuery.reload()
     }
   }
 
@@ -1257,7 +1329,114 @@ function BackupSection() {
         </div>
         <p className="text-xs text-ink-500">{t('settings.csvBackupHelp')}</p>
         <p className="text-xs text-ink-500">{t('settings.auditNote')}</p>
+
+        {isAdmin && (
+          <div className="space-y-3 rounded-2xl border border-danger/30 bg-danger-soft/40 p-4">
+            <div>
+              <h3 className="font-display text-lg font-medium text-ink-900">
+                {t('settings.resetTitle')}
+              </h3>
+              <p className="mt-1 text-sm text-ink-700">{t('settings.resetHelp')}</p>
+              <p className="mt-1 text-sm font-medium text-ink-900">{t('settings.resetKeep')}</p>
+            </div>
+
+            {countsQuery.loading && !counts ? (
+              <LoadingState />
+            ) : countsQuery.error && !counts ? (
+              <div className="space-y-2">
+                <p role="alert" className="text-sm text-danger">
+                  {t('settings.resetCountsFailed')}
+                </p>
+                <button
+                  type="button"
+                  className="btn-secondary min-h-9 px-3 text-xs"
+                  onClick={countsQuery.reload}
+                >
+                  {t('common.refresh')}
+                </button>
+              </div>
+            ) : counts ? (
+              <>
+                <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  {RESET_COUNT_LABELS.map(({ collection, label }) => (
+                    <div
+                      key={collection}
+                      className="rounded-xl border border-line bg-surface px-3 py-2"
+                    >
+                      <dt className="text-xs text-ink-500">{t(label)}</dt>
+                      <dd className="tnum text-lg font-semibold text-ink-900">
+                        {counts[collection].toLocaleString()}
+                      </dd>
+                    </div>
+                  ))}
+                  <div className="rounded-xl border border-danger/30 bg-surface px-3 py-2">
+                    <dt className="text-xs text-ink-500">{t('settings.resetCountTotal')}</dt>
+                    <dd className="tnum text-lg font-semibold text-danger">
+                      {totalToRemove.toLocaleString()}
+                    </dd>
+                  </div>
+                </dl>
+
+                {totalToRemove === 0 ? (
+                  <p className="text-sm text-ink-700">{t('settings.resetNothing')}</p>
+                ) : (
+                  <>
+                    <p className="text-sm text-ink-700">
+                      {backupDone ? t('settings.resetBackupReady') : t('settings.resetBackupFirst')}
+                    </p>
+                    <button
+                      type="button"
+                      className="btn-danger w-full sm:w-auto"
+                      disabled={!backupDone || removing}
+                      onClick={() => {
+                        setTyped('')
+                        setConfirmOpen(true)
+                      }}
+                    >
+                      {t('settings.resetButton')}
+                    </button>
+                  </>
+                )}
+              </>
+            ) : null}
+          </div>
+        )}
       </div>
+
+      <ConfirmDialog
+        open={confirmOpen}
+        title={t('settings.resetConfirmTitle', { total: totalToRemove })}
+        body={t('settings.resetConfirmBody')}
+        confirmLabel={
+          removing && progress
+            ? t('settings.resetRemoving', { done: progress.done, total: progress.total })
+            : t('settings.resetButton')
+        }
+        cancelLabel={t('common.cancel')}
+        destructive
+        busy={removing}
+        confirmDisabled={!isResetConfirmation(typed)}
+        onConfirm={() => void handleRemoveOldData()}
+        onCancel={() => {
+          if (!removing) setConfirmOpen(false)
+        }}
+      >
+        <div className="mt-4">
+          <label className="label text-xs" htmlFor="settings-reset-type">
+            {t('settings.resetTypeLabel')}
+          </label>
+          <input
+            id="settings-reset-type"
+            className="input"
+            value={typed}
+            disabled={removing}
+            autoComplete="off"
+            autoCapitalize="characters"
+            placeholder="REMOVE"
+            onChange={(event) => setTyped(event.target.value)}
+          />
+        </div>
+      </ConfirmDialog>
     </SettingsCard>
   )
 }

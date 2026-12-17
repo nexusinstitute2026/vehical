@@ -1050,6 +1050,38 @@ async function main() {
     }),
   )
 
+  // "Remove old business data" reset: admin only. The deletedBy marker and
+  // the data.reset audit action are the reset's fingerprints in rules.
+  await denied('manager cannot set the reset marker (deletedBy) on a transaction', () =>
+    updateDoc(doc(manager.db, 'transactions', 'seed_txn'), {
+      deletedAt: new Date(),
+      deletedBy: managerUid,
+    }),
+  )
+  await denied('manager cannot set the reset marker on a loan', () =>
+    updateDoc(doc(manager.db, 'loans', loanId), { deletedBy: managerUid }),
+  )
+  await denied('manager cannot create a record carrying the reset marker', () =>
+    setDoc(
+      doc(manager.db, 'transactions', `reset_marker_create_${RUN}`),
+      txnData({ createdBy: managerUid, deletedBy: managerUid }),
+    ),
+  )
+  await denied('manager cannot write a data.reset audit entry', () =>
+    setDoc(doc(manager.db, 'auditLogs', `audit_reset_mgr_${RUN}`), {
+      actorUid: managerUid,
+      action: 'data.reset',
+      collection: 'businessData',
+      docId: 'all',
+      before: null,
+      after: { totalRemoved: 1 },
+      at: new Date(),
+    }),
+  )
+  await denied('driver cannot set the reset marker on own log', () =>
+    updateDoc(doc(driver.db, 'vehicleLogs', driverLogId), { deletedBy: driverUid }),
+  )
+
   console.log('\nInvalid shapes are rejected even for managers')
   const badTxns = [
     ['amount 0', { amountLkr: 0, netImpactLkr: 0 }],
@@ -1272,6 +1304,27 @@ async function main() {
   )
   await allowed('admin reads audit logs', () =>
     getDocs(query(collection(admin.db, 'auditLogs'))),
+  )
+  await allowed('admin sets the reset marker (deletedBy) on a transaction', async () => {
+    await setDoc(
+      doc(admin.db, 'transactions', `reset_admin_txn_${RUN}`),
+      txnData({ createdBy: adminUid }),
+    )
+    await updateDoc(doc(admin.db, 'transactions', `reset_admin_txn_${RUN}`), {
+      deletedAt: new Date(),
+      deletedBy: adminUid,
+    })
+  })
+  await allowed('admin writes a data.reset audit entry', () =>
+    setDoc(doc(admin.db, 'auditLogs', `audit_reset_admin_${RUN}`), {
+      actorUid: adminUid,
+      action: 'data.reset',
+      collection: 'businessData',
+      docId: 'all',
+      before: null,
+      after: { totalRemoved: 1 },
+      at: new Date(),
+    }),
   )
   await allowed('admin writes settings/preferences', () =>
     setDoc(doc(admin.db, 'settings', 'preferences'), {

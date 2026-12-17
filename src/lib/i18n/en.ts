@@ -878,6 +878,37 @@ export const en = {
   'settings.driverPhoneInvalid': 'Type a correct phone number, for example 077 123 4567.',
   'settings.driverPhoneSaved': 'Driver phone saved.',
   'settings.savePhone': 'Save phone',
+
+  // Remove old business data / start fresh (admin only)
+  'settings.resetTitle': 'Remove old business data',
+  'settings.resetHelp':
+    'Start fresh before importing the sheet again. This removes every daily entry, income and expense record, loan, reminder and data check. Records are soft-deleted and the removal is written in the audit log.',
+  'settings.resetKeep':
+    'Kept: vehicles, accounts, categories, rates, users, settings and the audit log.',
+  'settings.resetCountLogs': 'Daily entries',
+  'settings.resetCountTransactions': 'Income & expense records',
+  'settings.resetCountLoans': 'Loans',
+  'settings.resetCountReminders': 'Reminders',
+  'settings.resetCountDataChecks': 'Data checks',
+  'settings.resetCountTotal': 'Total to remove',
+  'settings.resetCountsFailed': 'The record counts could not be loaded.',
+  'settings.resetBackupFirst':
+    'First download the full backup above. The remove button opens after the backup is downloaded.',
+  'settings.resetBackupReady': 'Backup downloaded. You can remove the old data now.',
+  'settings.resetButton': 'Remove old data…',
+  'settings.resetNothing': 'There is no old business data to remove.',
+  'settings.resetConfirmTitle': 'Remove {total} records?',
+  'settings.resetConfirmBody':
+    'All daily entries, income and expense records, loans, reminders and data checks will be removed. Vehicles, accounts, categories, rates, users and settings stay. This is recorded in the audit log. After this, import the sheet from Settings → Import data.',
+  'settings.resetTypeLabel': 'Type REMOVE to confirm',
+  'settings.resetRemoving': 'Removing… {done} of {total}',
+  'settings.resetDone':
+    'Old data removed: {total} records. Now import the sheet from Settings → Import data.',
+  'settings.resetDoneNoAudit':
+    'Old data removed: {total} records, but the audit entry could not be written. Now import the sheet from Settings → Import data.',
+  'settings.resetPartial':
+    'Removal stopped part-way: {removed} records were removed. Press remove again to finish — already removed records are skipped.',
+  'settings.resetFailed': 'The old data could not be removed. Nothing was changed; try again.',
 } as const
 
 export type MessageKey = keyof typeof en

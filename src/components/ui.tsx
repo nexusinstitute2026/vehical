@@ -170,6 +170,8 @@ export function ConfirmDialog({
   cancelLabel,
   destructive = false,
   busy = false,
+  confirmDisabled = false,
+  children,
   onConfirm,
   onCancel,
 }: {
@@ -180,6 +182,9 @@ export function ConfirmDialog({
   cancelLabel: string
   destructive?: boolean
   busy?: boolean
+  /** Extra gate on the confirm button (e.g. typed confirmation not yet entered). */
+  confirmDisabled?: boolean
+  children?: ReactNode
   onConfirm: () => void
   onCancel: () => void
 }) {
@@ -203,6 +208,7 @@ export function ConfirmDialog({
       >
         <h2 className="font-display text-xl font-medium text-ink-900">{title}</h2>
         {body && <p className="mt-2 text-sm text-ink-500">{body}</p>}
+        {children}
         <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <button type="button" className="btn-secondary" onClick={onCancel} disabled={busy}>
             {cancelLabel}
@@ -211,7 +217,7 @@ export function ConfirmDialog({
             type="button"
             className={destructive ? 'btn-danger' : 'btn-primary'}
             onClick={onConfirm}
-            disabled={busy}
+            disabled={busy || confirmDisabled}
           >
             {confirmLabel}
           </button>

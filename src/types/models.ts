@@ -26,6 +26,12 @@ export interface BaseDoc {
   updatedAt: Timestamp | null
   createdBy: string
   deletedAt: Timestamp | null
+  /**
+   * Set only by the admin "Remove old business data" reset (Settings →
+   * Backup). Rules require admin for any write that sets it, so it doubles
+   * as the reset marker. Absent on older documents.
+   */
+  deletedBy?: string | null
 }
 
 export interface AppUser {

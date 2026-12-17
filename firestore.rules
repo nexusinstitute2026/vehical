@@ -39,6 +39,21 @@ service cloud.firestore {
       return role() == 'driver';
     }
 
+    // "Remove old business data" reset marker: only an admin may set or
+    // change deletedBy on a business document. Normal edits that leave it
+    // untouched (or clear it on import resurrect, deletedBy == null) are
+    // unaffected, so managers keep their ordinary soft-delete ability but
+    // cannot perform or forge a reset.
+    function resetMarkerAdminOnly() {
+      return request.resource.data.get('deletedBy', null) == null
+        || request.resource.data.get('deletedBy', null) == resource.data.get('deletedBy', null)
+        || isAdmin();
+    }
+
+    function noResetMarkerOnCreate(data) {
+      return data.get('deletedBy', null) == null;
+    }
+
     function driverOwnsVehicle(vehicleId) {
       return isSignedIn()
         && isDriver()
@@ -73,7 +88,7 @@ service cloud.firestore {
     }
 
     function validLogCreate(data) {
-      return logShape(data) && data.deletedAt == null;
+      return logShape(data) && data.deletedAt == null && noResetMarkerOnCreate(data);
     }
 
     function validLogUpdate(data) {
@@ -225,7 +240,7 @@ service cloud.firestore {
     }
 
     function validTxnCreate(data) {
-      return txnShape(data) && data.deletedAt == null;
+      return txnShape(data) && data.deletedAt == null && noResetMarkerOnCreate(data);
     }
 
     function validTxnUpdate(data) {
@@ -389,7 +404,7 @@ service cloud.firestore {
             && request.resource.data.includeInAccountsLedger == true
             && driverLogPairingValid(logId, request.resource.data));
 
-      allow update: if (isManager() && validLogUpdate(request.resource.data))
+      allow update: if resetMarkerAdminOnly() && ((isManager() && validLogUpdate(request.resource.data))
         || (isDriver()
             && validLogUpdate(request.resource.data)
             && driverOwnsVehicle(resource.data.vehicleId)
@@ -407,7 +422,7 @@ service cloud.firestore {
             && (resource.data.linkedTransactionId == null
                 || request.resource.data.linkedTransactionId != null
                 || (existsAfter(/databases/$(database)/documents/transactions/$(resource.data.linkedTransactionId))
-                    && getAfter(/databases/$(database)/documents/transactions/$(resource.data.linkedTransactionId)).data.deletedAt != null)));
+                    && getAfter(/databases/$(database)/documents/transactions/$(resource.data.linkedTransactionId)).data.deletedAt != null))));
 
       // Hard delete is admin only; managers soft-delete through update.
       allow delete: if isAdmin();
@@ -422,9 +437,10 @@ service cloud.firestore {
       allow create: if (isManager() && validTxnCreate(request.resource.data))
         || driverRentTxnCreate(txnId);
 
-      allow update: if (isManager() && validTxnUpdate(request.resource.data))
+      allow update: if resetMarkerAdminOnly()
+        && ((isManager() && validTxnUpdate(request.resource.data))
         || driverRentTxnUpdate(txnId)
-        || driverRentTxnRetire(txnId);
+        || driverRentTxnRetire(txnId));
 
       allow delete: if isAdmin();
     }
@@ -436,10 +452,11 @@ service cloud.firestore {
 
       allow create: if isManager()
         && loanShape(request.resource.data)
-        && request.resource.data.deletedAt == null;
+        && request.resource.data.deletedAt == null
+        && noResetMarkerOnCreate(request.resource.data);
 
       // Soft delete goes through update (deletedAt set, shape still valid).
-      allow update: if isManager() && loanShape(request.resource.data);
+      allow update: if resetMarkerAdminOnly() && isManager() && loanShape(request.resource.data);
 
       allow delete: if isAdmin();
     }
@@ -451,10 +468,11 @@ service cloud.firestore {
 
       allow create: if isManager()
         && reminderShape(request.resource.data)
-        && request.resource.data.deletedAt == null;
+        && request.resource.data.deletedAt == null
+        && noResetMarkerOnCreate(request.resource.data);
 
       // Done, snooze and soft delete all go through update.
-      allow update: if isManager() && reminderShape(request.resource.data);
+      allow update: if resetMarkerAdminOnly() && isManager() && reminderShape(request.resource.data);
 
       allow delete: if isAdmin();
     }
@@ -466,11 +484,12 @@ service cloud.firestore {
 
       allow create: if isManager()
         && dataCheckShape(request.resource.data)
-        && request.resource.data.deletedAt == null;
+        && request.resource.data.deletedAt == null
+        && noResetMarkerOnCreate(request.resource.data);
 
       // Undoing a dismissal / unmarking a month soft-deletes through update;
       // re-marking the same deterministic id also lands here.
-      allow update: if isManager() && dataCheckShape(request.resource.data);
+      allow update: if resetMarkerAdminOnly() && isManager() && dataCheckShape(request.resource.data);
 
       allow delete: if isAdmin();
     }
@@ -486,7 +505,9 @@ service cloud.firestore {
       // Managers may append any entry attributed to themselves; active signed-in users
       // may append vehicleLogs audit entries attributed to themselves.
       allow create: if isAdmin()
-        || (isManager() && request.resource.data.actorUid == request.auth.uid)
+        || (isManager()
+            && request.resource.data.actorUid == request.auth.uid
+            && request.resource.data.action != 'data.reset')
         || (isActive()
             && request.resource.data.actorUid == request.auth.uid
             && request.resource.data.collection == 'vehicleLogs'
