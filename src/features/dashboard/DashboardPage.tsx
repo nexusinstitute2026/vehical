@@ -1,181 +1,85 @@
-import { useId, useMemo, useState, type ReactNode } from 'react'
+import { useMemo, type MouseEventHandler, type ReactNode } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import {
-  Area,
-  AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
-  Cell,
   Legend,
-  Pie,
-  PieChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from 'recharts'
-import { EmptyState, ErrorState, LoadingState, PageHeader } from '@/components/ui'
+import { Badge, EmptyState, ErrorState, KpiCard, LoadingState, PageHeader } from '@/components/ui'
 import { Icon, type IconName } from '@/components/icons'
 import { MonthSelector } from '@/components/MonthSelector'
+import { currentMonthKey, monthRange } from '@/components/monthPeriod'
+import { StatusBadge } from '@/components/StatusBadge'
 import { usePeriod } from '@/app/periodContext'
+import { useProfile } from '@/app/authContext'
 import { errorMessageKey } from '@/components/errorMessage'
 import { useAsyncData } from '@/hooks/useAsync'
-import { dailySeries, expenseByCategory, summarizeLedger, vehicleTotals } from '@/domain/ledger'
+import { earnedSpentSeries, lastRecords, needsAttention } from '@/domain/home'
+import {
+  attentionReminders,
+  autoReminders,
+  evaluateReminders,
+  latestOdometerByVehicle,
+  missingAggregateIsOnlyYesterday,
+} from '@/domain/reminders'
+import { trueProfit, vehicleTotals } from '@/domain/ledger'
+import { whatsappReminderUrl } from '@/domain/driver'
 import { formatKm, formatLiters, formatLkr, formatLkrCompact, formatNumber } from '@/lib/format'
-import { formatBusinessDate } from '@/lib/dates'
+import { addDays, formatBusinessDate, todayBusinessDate } from '@/lib/dates'
 import { useI18n } from '@/lib/i18n'
-import { listLedgerTransactions } from '@/services/transactions'
+import { listAccounts, listVehicles } from '@/services/catalog'
+import { getRepaymentCategories } from '@/services/settings'
+import { listLoans } from '@/services/loans'
+import { listReminders } from '@/services/reminders'
+import { listLedgerTransactions, listTransactionsInRange } from '@/services/transactions'
 import { listVehicleLogs } from '@/services/vehicleLogs'
-import type { Transaction, VehicleLog } from '@/types/models'
+import type { Account, Loan, Reminder, Transaction, Vehicle, VehicleLog } from '@/types/models'
 
-type TrendMetric = 'income' | 'distance' | 'petrol'
-
+const EMPTY_ACCOUNTS: Account[] = []
 const EMPTY_TXNS: Transaction[] = []
 const EMPTY_LOGS: VehicleLog[] = []
+const EMPTY_VEHICLES: Vehicle[] = []
+const EMPTY_LOANS: Loan[] = []
+const EMPTY_REMINDERS: Reminder[] = []
 
 const COLORS = {
-  income: '#0F766E',
-  expense: '#E5484D',
-  fuel: '#F59E0B',
-  remain: '#3B82F6',
-  grid: '#EEF0F4',
-  axis: '#667085',
+  earned: '#1b4a38',
+  spent: '#8f2d2d',
+  grid: '#e6dfd4',
+  axis: '#6f675e',
 }
-
-const TREND_COLORS: Record<TrendMetric, string> = {
-  income: '#0F766E',
-  distance: '#3B82F6',
-  petrol: '#F59E0B',
-}
-
-const CATEGORY_COLORS = ['#0F766E', '#3B82F6', '#F59E0B', '#E5484D', '#8B5CF6', '#98A2B3']
 
 const TOOLTIP_STYLE = {
   borderRadius: 10,
-  border: '1px solid #E4E7EC',
-  boxShadow: '0 8px 24px rgb(16 24 40 / 0.10)',
+  border: '1px solid #e6dfd4',
+  boxShadow: '0 8px 24px rgb(28 25 21 / 0.10)',
   fontSize: 12,
-  color: '#101828',
-}
-
-const PANEL =
-  'min-w-0 rounded-2xl border border-line bg-white p-5 shadow-[0_1px_3px_rgb(16_24_40/0.04),0_8px_24px_-16px_rgb(16_24_40/0.12)] sm:p-6'
-
-function ChartPanel({
-  title,
-  subtitle,
-  actions,
-  isEmpty,
-  className = '',
-  children,
-}: {
-  title: string
-  subtitle?: string
-  actions?: ReactNode
-  isEmpty: boolean
-  className?: string
-  children: ReactNode
-}) {
-  const { t } = useI18n()
-  return (
-    <section className={`${PANEL} ${className}`}>
-      <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h2 className="text-base font-semibold text-ink-900">{title}</h2>
-          {subtitle && <p className="mt-0.5 text-[13px] text-ink-500">{subtitle}</p>}
-        </div>
-        {actions}
-      </div>
-      {isEmpty ? (
-        <p className="flex h-52 items-center justify-center rounded-xl border border-dashed border-line-strong bg-subtle px-4 text-center text-sm text-ink-500">
-          {t('dashboard.chartEmpty')}
-        </p>
-      ) : (
-        children
-      )}
-    </section>
-  )
-}
-
-function Sparkline({ values, color }: { values: number[]; color: string }) {
-  const id = useId()
-  if (values.length < 2) return <div className="h-12" />
-  const max = Math.max(...values, 1)
-  const points = values.map(
-    (value, index) => `${(index / (values.length - 1)) * 100},${38 - (value / max) * 34}`,
-  )
-  const line = `M${points.join(' L')}`
-  return (
-    <svg viewBox="0 0 100 40" preserveAspectRatio="none" className="h-12 w-full" aria-hidden>
-      <defs>
-        <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor={color} stopOpacity={0.2} />
-          <stop offset="100%" stopColor={color} stopOpacity={0} />
-        </linearGradient>
-      </defs>
-      <path d={`${line} L100,40 L0,40 Z`} fill={`url(#${id})`} />
-      <path
-        d={line}
-        fill="none"
-        stroke={color}
-        strokeWidth={2}
-        strokeLinejoin="round"
-        strokeLinecap="round"
-        vectorEffect="non-scaling-stroke"
-      />
-    </svg>
-  )
-}
-
-function MoneyCard({
-  label,
-  value,
-  icon,
-  color,
-  iconClass,
-  values,
-}: {
-  label: string
-  value: number
-  icon: IconName
-  color: string
-  iconClass: string
-  values: number[]
-}) {
-  return (
-    <div className={`${PANEL} flex flex-col`}>
-      <div className="flex items-center gap-3">
-        <span className={`flex h-10 w-10 items-center justify-center rounded-xl ${iconClass}`} aria-hidden>
-          <Icon name={icon} className="h-5 w-5" />
-        </span>
-        <p className="text-[13px] font-medium text-ink-500">{label}</p>
-      </div>
-      <p className="tnum mt-4 break-words text-[26px] font-semibold leading-tight text-ink-900">
-        {formatLkr(value)}
-      </p>
-      <div className="mt-auto pt-3">
-        <Sparkline values={values} color={color} />
-      </div>
-    </div>
-  )
+  color: '#1c1915',
+  backgroundColor: '#fffcf7',
 }
 
 function StatRow({
   icon,
-  iconClass,
   label,
   value,
   valueClass = 'text-ink-900',
 }: {
   icon: IconName
-  iconClass: string
   label: string
   value: string
   valueClass?: string
 }) {
   return (
     <div className="flex items-center gap-3 py-3">
-      <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${iconClass}`} aria-hidden>
+      <span
+        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary"
+        aria-hidden
+      >
         <Icon name={icon} className="h-[18px] w-[18px]" />
       </span>
       <dt className="min-w-0 flex-1 text-[13px] text-ink-500">{label}</dt>
@@ -184,85 +88,242 @@ function StatRow({
   )
 }
 
+function AttentionLine({
+  icon,
+  label,
+  to,
+  onClick,
+  tone = 'warning',
+  bare = false,
+}: {
+  icon: IconName
+  label: string
+  to: string
+  onClick?: MouseEventHandler<HTMLAnchorElement>
+  /** Overdue reminders are red, upcoming ones amber (Phase 9). */
+  tone?: 'warning' | 'danger'
+  /** Render without the <li> when the caller provides one (WhatsApp row). */
+  bare?: boolean
+}) {
+  const line = (
+      <Link
+        to={to}
+        onClick={onClick}
+        className="flex min-h-12 items-center gap-3 rounded-xl px-3 py-2 text-[15px] font-medium text-ink-900 transition-colors duration-150 hover:bg-page focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/25"
+      >
+        <span
+          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
+            tone === 'danger' ? 'bg-danger-soft text-danger' : 'bg-warning-soft text-warning'
+          }`}
+          aria-hidden
+        >
+          <Icon name={icon} className="h-[18px] w-[18px]" />
+        </span>
+        <span className="min-w-0 flex-1">{label}</span>
+        <Icon name="chevronRight" className="h-5 w-5 shrink-0 text-ink-400" aria-hidden />
+      </Link>
+  )
+  return bare ? line : <li>{line}</li>
+}
+
+function Panel({
+  title,
+  subtitle,
+  children,
+}: {
+  title: string
+  subtitle?: string
+  children: ReactNode
+}) {
+  return (
+    <section className="card min-w-0 p-5 sm:p-6">
+      <h2 className="font-display text-xl font-medium text-ink-900">{title}</h2>
+      {subtitle && <p className="mt-0.5 text-[13px] text-ink-500">{subtitle}</p>}
+      <div className="mt-4">{children}</div>
+    </section>
+  )
+}
+
+/**
+ * Home (Phase 5, spec 5.1; Phase 7 true profit). Order: Earned / Spent /
+ * Borrowed-in, then the two profit numbers (Business profit and Cash left,
+ * replacing the single Profit), Needs attention, one chart (earned vs spent
+ * per day), last 5 records. The vehicle/driver summary from the owner's
+ * dashboard redesign is kept after those, where it does not conflict. The
+ * shared period defaults to the current month on a fresh device and
+ * otherwise keeps the owner's stored selection.
+ */
 export function DashboardPage() {
   const { t, locale } = useI18n()
-  const { range } = usePeriod()
-  const [metric, setMetric] = useState<TrendMetric>('income')
+  const profile = useProfile()
+  const { range, setPeriod } = usePeriod()
+  const navigate = useNavigate()
+  const today = todayBusinessDate()
+  const currentMonth = currentMonthKey(today)
+  const currentMonthRange = useMemo(() => monthRange(currentMonth), [currentMonth])
+  const periodIsCurrentMonth = range.from === currentMonthRange.from && range.to === currentMonthRange.to
 
   const query = useAsyncData(async () => {
-    const [transactions, logs] = await Promise.all([
+    const [
+      accounts,
+      transactions,
+      logs,
+      vehicles,
+      currentMonthLogs,
+      repaymentCategories,
+      reminders,
+      loans,
+      allTransactions,
+      allLogs,
+    ] = await Promise.all([
+      listAccounts(true),
       listLedgerTransactions(range),
       listVehicleLogs(range),
+      listVehicles(true),
+      periodIsCurrentMonth
+        ? Promise.resolve<VehicleLog[] | null>(null)
+        : listVehicleLogs(currentMonthRange),
+      getRepaymentCategories(),
+      // Phase 9: reminders, loan next-due, old pending rent, missing
+      // yesterday and the latest odometer all need records beyond the
+      // selected period, so they load alongside it.
+      listReminders(),
+      listLoans(),
+      listTransactionsInRange({ from: null, to: null }),
+      listVehicleLogs({ from: null, to: null }),
     ])
-    return { transactions, logs }
-  }, [range.from, range.to])
+    return {
+      accounts,
+      transactions,
+      logs,
+      vehicles,
+      currentMonthLogs,
+      repaymentCategories,
+      reminders,
+      loans,
+      allTransactions,
+      allLogs,
+    }
+    // range/currentMonthRange are recreated each render; their fields are the inputs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [range.from, range.to, currentMonthRange.from, currentMonthRange.to, periodIsCurrentMonth])
 
+  const accounts = query.data?.accounts ?? EMPTY_ACCOUNTS
   const transactions = query.data?.transactions ?? EMPTY_TXNS
   const logs = query.data?.logs ?? EMPTY_LOGS
+  const vehicles = query.data?.vehicles ?? EMPTY_VEHICLES
+  const currentMonthLogs = query.data?.currentMonthLogs ?? logs
 
-  const ledger = useMemo(() => summarizeLedger(transactions), [transactions])
+  const repaymentCategories = query.data?.repaymentCategories
+  const split = useMemo(
+    () => trueProfit(accounts, transactions, repaymentCategories),
+    [accounts, transactions, repaymentCategories],
+  )
   const fleet = useMemo(() => vehicleTotals(logs), [logs])
   const series = useMemo(
-    () => dailySeries(logs, transactions, range),
-    // range is recreated each render; its fields are the real inputs.
+    () => earnedSpentSeries(accounts, transactions, range),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [logs, transactions, range.from, range.to],
+    [accounts, transactions, range.from, range.to],
   )
-  const categories = useMemo(() => expenseByCategory(transactions), [transactions])
-
-  const trendData = useMemo(
+  const attention = useMemo(
     () =>
-      series.map((point) => ({
-        date: point.date,
-        value:
-          metric === 'income'
-            ? point.income
-            : metric === 'distance'
-              ? point.distanceKm
-              : point.petrolLiters,
-      })),
-    [series, metric],
+      needsAttention({
+        logs,
+        currentMonthLogs,
+        transactions,
+        activeVehicleIds: vehicles.filter((v) => v.isActive !== false).map((v) => v.id),
+        currentMonthRange,
+        today,
+      }),
+    [logs, currentMonthLogs, transactions, vehicles, currentMonthRange, today],
   )
-
-  const formatTrend = (value: number) =>
-    metric === 'income'
-      ? formatLkr(value)
-      : metric === 'distance'
-        ? formatKm(value)
-        : formatLiters(value)
-
-  const formatTrendTick = (value: number) =>
-    metric === 'income'
-      ? formatLkrCompact(value)
-      : metric === 'distance'
-        ? formatNumber(value, 0)
-        : formatNumber(value, 1)
+  const reminders = query.data?.reminders ?? EMPTY_REMINDERS
+  const loans = query.data?.loans ?? EMPTY_LOANS
+  const allTransactions = query.data?.allTransactions ?? EMPTY_TXNS
+  const allLogs = query.data?.allLogs ?? EMPTY_LOGS
+  const storedAttention = useMemo(
+    () =>
+      attentionReminders(
+        evaluateReminders(reminders, today, latestOdometerByVehicle(allLogs)),
+      ),
+    [reminders, today, allLogs],
+  )
+  const autos = useMemo(
+    () =>
+      autoReminders({
+        loans,
+        transactions: allTransactions,
+        logs: allLogs,
+        activeVehicleIds: vehicles.filter((v) => v.isActive !== false).map((v) => v.id),
+        today,
+      }),
+    [loans, allTransactions, allLogs, vehicles, today],
+  )
+  const loanAutos = autos.filter((item) => item.kind === 'loan')
+  const missingYesterday = autos.filter((item) => item.kind === 'missing-yesterday')
+  const oldPending = autos.filter((item) => item.kind === 'pending-rent')
+  const oldPendingIds = new Set(oldPending.map((item) => item.logId))
+  const pendingOther = Math.max(
+    0,
+    attention.pendingDays -
+      logs.filter((log) => log.status === 'pending' && oldPendingIds.has(log.id)).length,
+  )
+  const showMissingAggregate =
+    attention.missingThisMonth > 0 &&
+    !missingAggregateIsOnlyYesterday({
+      missingThisMonth: attention.missingThisMonth,
+      missingYesterdayCount: missingYesterday.length,
+      yesterday: addDays(today, -1),
+      currentMonthRange,
+    })
+  const reminderWhen = (item: (typeof storedAttention)[number]): string => {
+    const { daysUntil, kmRemaining } = item.evaluation
+    if (kmRemaining !== null && kmRemaining <= 0) {
+      return t('reminders.kmOverdue', { km: formatNumber(-kmRemaining, 0) })
+    }
+    if (daysUntil !== null && daysUntil < 0) {
+      return t('reminders.overdueByDays', { count: -daysUntil })
+    }
+    if (daysUntil !== null && daysUntil <= item.reminder.remindDaysBefore) {
+      return daysUntil === 0
+        ? t('reminders.dueToday')
+        : t('reminders.dueInDays', { count: daysUntil })
+    }
+    if (kmRemaining !== null) {
+      return t('reminders.kmLeft', { km: formatNumber(kmRemaining, 0) })
+    }
+    return daysUntil === 0
+      ? t('reminders.dueToday')
+      : t('reminders.dueInDays', { count: daysUntil ?? 0 })
+  }
+  const records = useMemo(
+    () => lastRecords(accounts, logs, transactions, 5),
+    [accounts, logs, transactions],
+  )
+  const plateById = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const vehicle of vehicles) map.set(vehicle.id, vehicle.plateNumber)
+    return map
+  }, [vehicles])
 
   const shortDate = (value: string) =>
     formatBusinessDate(value, locale, { day: '2-digit', month: 'short' })
-
+  const chartHasMoney = series.some((point) => point.earned > 0 || point.spent > 0)
   const hasAnyData = transactions.length > 0 || logs.length > 0
 
-  const metricButton = (key: TrendMetric, label: string) => (
-    <button
-      key={key}
-      type="button"
-      aria-pressed={metric === key}
-      onClick={() => setMetric(key)}
-      className={`min-h-9 rounded-lg px-3 text-[13px] font-medium transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 ${
-        metric === key ? 'bg-white text-ink-900 shadow-sm' : 'text-ink-500 hover:text-ink-900'
-      }`}
-    >
-      {label}
-    </button>
-  )
+  // The not-entered line counts this month, so its link first puts the
+  // shared period on this month, then opens Daily Income filtered to them.
+  const openMissingDays = () => {
+    setPeriod({ kind: 'month', month: currentMonth })
+    navigate('/daily?status=missing')
+  }
 
   return (
     <div className="space-y-5">
       <PageHeader title={t('nav.home')} subtitle={t('dashboard.subtitle')} />
 
       <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
-        <MonthSelector idPrefix="dash-range" />
+        <MonthSelector idPrefix="home-range" />
         <p className="text-xs text-ink-500 sm:pt-4">{t('dashboard.preLedgerNote')}</p>
       </div>
 
@@ -270,8 +331,6 @@ export function DashboardPage() {
         <LoadingState />
       ) : query.error && !query.data ? (
         <ErrorState message={t(errorMessageKey(query.error))} onRetry={query.reload} />
-      ) : !hasAnyData ? (
-        <EmptyState title={t('common.noData')} hint={t('dashboard.preLedgerNote')} />
       ) : (
         <div
           className={`space-y-5 transition-opacity ${query.loading ? 'opacity-60' : ''}`}
@@ -281,207 +340,215 @@ export function DashboardPage() {
             <ErrorState message={t(errorMessageKey(query.error))} onRetry={query.reload} />
           )}
 
-          <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-[1.25fr_1fr_1fr]">
-            <section className="relative min-w-0 overflow-hidden rounded-2xl bg-linear-to-br from-[#0B1220] via-[#0C2B33] to-[#0F5E58] p-6 text-white shadow-[0_16px_32px_-16px_rgb(11_18_32/0.55)] md:col-span-2 xl:col-span-1">
-              <span aria-hidden className="absolute -right-16 -top-16 h-48 w-48 rounded-full border border-white/10" />
-              <span aria-hidden className="absolute -right-6 -top-24 h-48 w-48 rounded-full border border-white/10" />
-              <div className="relative flex h-full flex-col">
-                <div className="flex items-center justify-between gap-3">
-                  <p className="text-[13px] font-medium text-white/70">{t('dashboard.netBalance')}</p>
-                  <span className="rounded-full bg-white/10 px-2.5 py-1 text-xs font-medium text-white/85">
-                    KE0595
-                  </span>
-                </div>
-                <p
-                  className={`tnum mt-4 break-words text-[32px] font-semibold leading-tight ${
-                    ledger.net < 0 ? 'text-[#FDA29B]' : 'text-white'
-                  }`}
-                >
-                  {formatLkr(ledger.net)}
-                </p>
-                <div className="mt-auto pt-6">
-                  <div className="flex h-2 overflow-hidden rounded-full bg-white/10" aria-hidden>
-                    {ledger.income + ledger.expenses > 0 && (
-                      <>
-                        <span
-                          className="bg-[#2DD4BF]"
-                          style={{ width: `${(ledger.income / (ledger.income + ledger.expenses)) * 100}%` }}
-                        />
-                        <span className="flex-1 bg-[#F97066]" />
-                      </>
-                    )}
-                  </div>
-                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-white/70">
-                    <span className="flex items-center gap-3">
-                      <span className="flex items-center gap-1.5">
-                        <span className="h-2 w-2 rounded-full bg-[#2DD4BF]" aria-hidden />
-                        {t('common.income')}
-                      </span>
-                      <span className="flex items-center gap-1.5">
-                        <span className="h-2 w-2 rounded-full bg-[#F97066]" aria-hidden />
-                        {t('common.expenses')}
-                      </span>
-                    </span>
-                    <span>
-                      {formatNumber(ledger.count, 0)} {t('ledger.transactions')}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </section>
-
-            <MoneyCard
-              label={t('dashboard.totalIncome')}
-              value={ledger.income}
+          {/* 1. Earned / Spent / Borrowed-in */}
+          <section
+            aria-label={t('nav.home')}
+            className="grid grid-cols-1 gap-4 min-[480px]:grid-cols-2 xl:grid-cols-3"
+          >
+            <KpiCard
+              label={t('home.earned')}
+              value={formatLkr(split.earned)}
+              hint={t('home.earnedHint')}
               icon="wallet"
-              color={COLORS.income}
-              iconClass="bg-success-soft text-success"
-              values={series.map((point) => point.income)}
             />
-            <MoneyCard
-              label={t('dashboard.totalExpenses')}
-              value={ledger.expenses}
+            <KpiCard
+              label={t('home.spent')}
+              value={formatLkr(split.spent)}
+              hint={t('home.spentHint', {
+                running: formatLkr(split.runningExpenses),
+                repayments: formatLkr(split.repayments),
+              })}
               icon="receipt"
-              color={COLORS.expense}
-              iconClass="bg-danger-soft text-danger"
-              values={series.map((point) => point.expenses)}
             />
-          </div>
+            <KpiCard
+              label={t('home.borrowedIn')}
+              value={formatLkr(split.borrowed)}
+              hint={t('home.borrowedHint')}
+              icon="ledger"
+            />
+          </section>
 
-          <div className="grid gap-5 xl:grid-cols-3">
-            <ChartPanel
-              className="xl:col-span-2"
-              title={t('dashboard.trend')}
-              subtitle={t('dashboard.trendSubtitle')}
-              isEmpty={trendData.length === 0}
-              actions={
-                <div className="flex flex-wrap gap-0.5 rounded-xl bg-subtle p-1 ring-1 ring-line" role="group" aria-label={t('dashboard.trend')}>
-                  {metricButton('income', t('dashboard.trendIncome'))}
-                  {metricButton('distance', t('dashboard.trendDistance'))}
-                  {metricButton('petrol', t('dashboard.trendPetrol'))}
-                </div>
-              }
-            >
-              <div
-                className="h-64 w-full sm:h-80"
-                role="img"
-                aria-label={`${t('dashboard.trend')}: ${formatTrend(Number(trendData[trendData.length - 1]?.value ?? 0))}`}
-              >
-                <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart data={trendData} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
-                    <defs>
-                      <linearGradient id="dash-trend-fill" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor={TREND_COLORS[metric]} stopOpacity={0.22} />
-                        <stop offset="100%" stopColor={TREND_COLORS[metric]} stopOpacity={0} />
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid stroke={COLORS.grid} vertical={false} />
-                    <XAxis
-                      dataKey="date"
-                      tickFormatter={(value) => shortDate(String(value))}
-                      tick={{ fontSize: 11, fill: COLORS.axis }}
-                      tickLine={false}
-                      axisLine={false}
-                      minTickGap={28}
-                    />
-                    <YAxis
-                      width={64}
-                      tickFormatter={(value) => formatTrendTick(Number(value))}
-                      tick={{ fontSize: 11, fill: COLORS.axis }}
-                      tickLine={false}
-                      axisLine={false}
-                    />
-                    <Tooltip
-                      formatter={(value) => formatTrend(Number(value))}
-                      labelFormatter={(label) => formatBusinessDate(String(label), locale)}
-                      contentStyle={TOOLTIP_STYLE}
-                    />
-                    <Area
-                      type="monotone"
-                      dataKey="value"
-                      name={t(
-                        metric === 'income'
-                          ? 'dashboard.trendIncome'
-                          : metric === 'distance'
-                            ? 'dashboard.trendDistance'
-                            : 'dashboard.trendPetrol',
-                      )}
-                      stroke={TREND_COLORS[metric]}
-                      strokeWidth={2.5}
-                      fill="url(#dash-trend-fill)"
-                      activeDot={{ r: 5 }}
-                    />
-                  </AreaChart>
-                </ResponsiveContainer>
-              </div>
-            </ChartPanel>
+          {/* 2. True profit: two numbers instead of one Profit (Phase 7) */}
+          <section
+            aria-label={t('home.businessProfit')}
+            className="grid grid-cols-1 gap-4 sm:grid-cols-2"
+          >
+            <KpiCard
+              label={t('home.businessProfit')}
+              value={formatLkr(split.businessProfit)}
+              hint={t('home.businessProfitHint')}
+              tone={split.businessProfit < 0 ? 'negative' : 'positive'}
+              icon="coins"
+            />
+            <KpiCard
+              label={t('home.cashLeft')}
+              value={formatLkr(split.cashLeft)}
+              hint={t('home.cashLeftHint')}
+              tone={split.cashLeft < 0 ? 'negative' : 'positive'}
+              icon="scale"
+            />
+          </section>
 
-            <ChartPanel
-              title={t('dashboard.expenseBreakdown')}
-              subtitle={t('dashboard.expenseSubtitle')}
-              isEmpty={categories.length === 0}
-            >
-              <div className="relative h-48" role="img" aria-label={t('dashboard.expenseBreakdown')}>
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie
-                      data={categories}
-                      dataKey="amount"
-                      nameKey="category"
-                      innerRadius="68%"
-                      outerRadius="100%"
-                      paddingAngle={categories.length > 1 ? 2 : 0}
-                      stroke="none"
-                    >
-                      {categories.map((entry, index) => (
-                        <Cell key={entry.category} fill={CATEGORY_COLORS[index % CATEGORY_COLORS.length]} />
-                      ))}
-                    </Pie>
-                    <Tooltip formatter={(value) => formatLkr(Number(value))} contentStyle={TOOLTIP_STYLE} />
-                  </PieChart>
-                </ResponsiveContainer>
-                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-                  <span className="text-xs text-ink-500">{t('ledger.total')}</span>
-                  <span className="tnum text-base font-semibold text-ink-900">
-                    {formatLkrCompact(ledger.expenses)}
-                  </span>
-                </div>
-              </div>
-              <ul className="mt-5 space-y-3">
-                {categories.map((row, index) => (
-                  <li key={row.category} className="flex items-center gap-2.5 text-[13px]">
-                    <span
-                      className="h-2.5 w-2.5 shrink-0 rounded-full"
-                      style={{ backgroundColor: CATEGORY_COLORS[index % CATEGORY_COLORS.length] }}
-                      aria-hidden
-                    />
-                    <span className="min-w-0 flex-1 truncate text-ink-700" title={row.category}>
-                      {row.category}
-                    </span>
-                    <span className="tnum font-medium text-ink-900">{formatLkr(row.amount)}</span>
-                    <span className="tnum w-12 text-right text-ink-500">
-                      {ledger.expenses > 0
-                        ? `${formatNumber((row.amount / ledger.expenses) * 100, 1)}%`
-                        : '—'}
-                    </span>
-                  </li>
+          {/* 3. Needs attention (hidden when there is nothing). Phase 9:
+              stored + automatic reminders join the Phase 5 lines — overdue
+              red, upcoming amber, each clickable. The missing-days aggregate
+              is hidden when yesterday is its only day, and old pending rent
+              replaces its share of the pending aggregate, so nothing is
+              counted twice. */}
+          {attention.total +
+            split.incompleteRepayments +
+            storedAttention.length +
+            autos.length >
+            0 && (
+            <section className="card p-4 sm:p-5" aria-label={t('home.needsAttention')}>
+              <h2 className="flex items-center gap-2 px-1 font-display text-xl font-medium text-ink-900">
+                <Icon name="alert" className="h-5 w-5 text-warning" aria-hidden />
+                {t('home.needsAttention')}
+              </h2>
+              <ul className="mt-2 divide-y divide-line">
+                {missingYesterday.map((item) => {
+                  const vehicle = vehicles.find((v) => v.id === item.vehicleId)
+                  const whatsappUrl = whatsappReminderUrl(
+                    vehicle?.driverPhone,
+                    item.businessDate,
+                  )
+                  return (
+                    <li key={item.id} className="py-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div className="min-w-0 flex-1">
+                          <AttentionLine
+                            bare
+                            icon="calendar"
+                            tone="danger"
+                            label={`${t('home.missingYesterday', {
+                              date: formatBusinessDate(item.businessDate, locale),
+                            })}${
+                              vehicles.filter((v) => v.isActive !== false).length > 1
+                                ? ` · ${plateById.get(item.vehicleId) ?? item.vehicleId}`
+                                : ''
+                            }`}
+                            to={`/daily/add?date=${item.businessDate}&vehicleId=${encodeURIComponent(item.vehicleId)}`}
+                          />
+                        </div>
+                        {whatsappUrl ? (
+                          <a
+                            href={whatsappUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="btn-secondary min-h-11 shrink-0"
+                          >
+                            <Icon name="bell" className="h-4 w-4" aria-hidden />
+                            {t('home.remindWhatsApp')}
+                          </a>
+                        ) : profile.role === 'admin' ? (
+                          <Link
+                            to="/settings"
+                            className="w-full px-3 pb-1 text-xs font-medium text-primary hover:underline focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/25"
+                          >
+                            {t('home.driverPhoneMissing')}
+                          </Link>
+                        ) : (
+                          <p className="w-full px-3 pb-1 text-xs text-ink-500">
+                            {t('home.driverPhoneMissing')}
+                          </p>
+                        )}
+                      </div>
+                    </li>
+                  )
+                })}
+                {loanAutos.map((item) => (
+                  <AttentionLine
+                    key={item.id}
+                    icon="scale"
+                    tone={item.severity === 'overdue' ? 'danger' : 'warning'}
+                    label={t(
+                      item.severity === 'overdue' ? 'home.loanOverdue' : 'home.loanDueSoon',
+                      {
+                        name: item.loanName,
+                        amount: formatLkr(item.installmentLkr),
+                        date: formatBusinessDate(item.dueDate, locale),
+                      },
+                    )}
+                    to="/loans"
+                  />
                 ))}
+                {storedAttention.map((item) => (
+                  <AttentionLine
+                    key={item.reminder.id}
+                    icon="bell"
+                    tone={item.evaluation.severity === 'overdue' ? 'danger' : 'warning'}
+                    label={t('home.reminderLine', {
+                      title: item.reminder.title,
+                      when: reminderWhen(item),
+                    })}
+                    to="/reminders"
+                  />
+                ))}
+                {oldPending.length > 0 && (
+                  <AttentionLine
+                    icon="coins"
+                    tone="danger"
+                    label={t('home.pendingOld', { count: oldPending.length })}
+                    to="/daily?status=pending"
+                  />
+                )}
+                {showMissingAggregate && (
+                  <AttentionLine
+                    icon="calendar"
+                    label={t('home.missingThisMonth', { count: attention.missingThisMonth })}
+                    to="/daily?status=missing"
+                    onClick={(event) => {
+                      event.preventDefault()
+                      openMissingDays()
+                    }}
+                  />
+                )}
+                {oldPending.length === 0 && attention.pendingDays > 0 && (
+                  <AttentionLine
+                    icon="coins"
+                    label={t('home.pendingDays', { count: attention.pendingDays })}
+                    to="/daily?status=pending"
+                  />
+                )}
+                {oldPending.length > 0 && pendingOther > 0 && (
+                  <AttentionLine
+                    icon="coins"
+                    label={t('home.pendingOther', { count: pendingOther })}
+                    to="/daily?status=pending"
+                  />
+                )}
+                {attention.withoutProof > 0 && (
+                  <AttentionLine
+                    icon="receipt"
+                    label={t('home.withoutProof', { count: attention.withoutProof })}
+                    to={
+                      attention.withoutProofLogs > 0
+                        ? '/daily?proof=missing'
+                        : '/accounts?proof=missing'
+                    }
+                  />
+                )}
+                {split.incompleteRepayments > 0 && (
+                  <AttentionLine
+                    icon="scale"
+                    label={t('home.profitIncomplete', {
+                      count: split.incompleteRepayments,
+                    })}
+                    to="/expenses?filter=needs-interest"
+                  />
+                )}
               </ul>
-            </ChartPanel>
-          </div>
+            </section>
+          )}
 
-          <div className="grid gap-5 xl:grid-cols-3">
-            <ChartPanel
-              className="xl:col-span-2"
-              title={t('dashboard.dailyEconomics')}
-              subtitle={t('dashboard.economicsSubtitle')}
-              isEmpty={series.length === 0}
-            >
-              <div
-                className="h-64 w-full sm:h-80"
-                role="img"
-                aria-label={t('dashboard.dailyEconomics')}
-              >
+          {/* 4. One chart: earned vs spent per day */}
+          <Panel title={t('home.chartTitle')} subtitle={t('home.chartSubtitle')}>
+            {!chartHasMoney ? (
+              <p className="flex h-52 items-center justify-center rounded-xl border border-dashed border-line-strong bg-subtle px-4 text-center text-sm text-ink-500">
+                {t('dashboard.chartEmpty')}
+              </p>
+            ) : (
+              <div className="h-64 w-full sm:h-80" role="img" aria-label={t('home.chartTitle')}>
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={series} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
                     <CartesianGrid stroke={COLORS.grid} vertical={false} />
@@ -494,8 +561,8 @@ export function DashboardPage() {
                       minTickGap={28}
                     />
                     <YAxis
-                      width={56}
-                      tickFormatter={(value) => formatLkrCompact(Number(value)).replace('LKR ', '')}
+                      width={64}
+                      tickFormatter={(value) => formatLkrCompact(Number(value))}
                       tick={{ fontSize: 11, fill: COLORS.axis }}
                       tickLine={false}
                       axisLine={false}
@@ -504,40 +571,98 @@ export function DashboardPage() {
                       formatter={(value) => formatLkr(Number(value))}
                       labelFormatter={(label) => formatBusinessDate(String(label), locale)}
                       contentStyle={TOOLTIP_STYLE}
-                      cursor={{ fill: '#F5F7FA' }}
+                      cursor={{ fill: '#f7f2e9' }}
                     />
-                    <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12, paddingTop: 8 }} />
-                    <Bar dataKey="driverIncome" name={t('common.driverIncome')} fill={COLORS.income} radius={[5, 5, 0, 0]} maxBarSize={18} />
-                    <Bar dataKey="fuelCost" name={t('common.fuelCost')} fill={COLORS.fuel} radius={[5, 5, 0, 0]} maxBarSize={18} />
-                    <Bar dataKey="driverRemain" name={t('common.driverRemain')} fill={COLORS.remain} radius={[5, 5, 0, 0]} maxBarSize={18} />
+                    <Legend
+                      iconType="circle"
+                      iconSize={8}
+                      wrapperStyle={{ fontSize: 12, paddingTop: 8 }}
+                    />
+                    <Bar
+                      dataKey="earned"
+                      name={t('home.earned')}
+                      fill={COLORS.earned}
+                      radius={[5, 5, 0, 0]}
+                      maxBarSize={18}
+                    />
+                    <Bar
+                      dataKey="spent"
+                      name={t('home.spent')}
+                      fill={COLORS.spent}
+                      radius={[5, 5, 0, 0]}
+                      maxBarSize={18}
+                    />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
-            </ChartPanel>
+            )}
+          </Panel>
 
-            <section className={PANEL}>
-              <h2 className="text-base font-semibold text-ink-900">
-                {t('common.vehicle')} · {t('common.driver')}
-              </h2>
-              <p className="mt-0.5 text-[13px] text-ink-500">
-                {formatNumber(fleet.daysRecorded, 0)} {t('common.days')}
-              </p>
-              <dl className="mt-3 divide-y divide-line">
-                <StatRow icon="route" iconClass="bg-info-soft text-info" label={t('dashboard.totalDistance')} value={formatKm(fleet.distanceKm)} />
-                <StatRow icon="truck" iconClass="bg-brand-50 text-brand-600" label={t('dashboard.totalRent')} value={formatLkr(fleet.vehicleRent)} />
-                <StatRow icon="fuel" iconClass="bg-warning-soft text-warning" label={t('dashboard.totalPetrol')} value={formatLiters(fleet.petrolLiters)} />
-                <StatRow icon="fuel" iconClass="bg-warning-soft text-warning" label={t('dashboard.totalFuelCost')} value={formatLkr(fleet.fuelCost)} />
-                <StatRow icon="driver" iconClass="bg-[#F4F3FF] text-[#6941C6]" label={t('dashboard.totalDriverIncome')} value={formatLkr(fleet.driverIncome)} />
-                <StatRow
-                  icon="coins"
-                  iconClass={fleet.driverRemain < 0 ? 'bg-danger-soft text-danger' : 'bg-success-soft text-success'}
-                  label={t('dashboard.totalRemain')}
-                  value={formatLkr(fleet.driverRemain)}
-                  valueClass={fleet.driverRemain < 0 ? 'text-danger' : 'text-success'}
-                />
-              </dl>
-            </section>
-          </div>
+          {/* 5. Last 5 records */}
+          <Panel title={t('home.lastRecords')}>
+            {records.length === 0 ? (
+              <p className="text-sm text-ink-500">{t('home.noRecords')}</p>
+            ) : (
+              <ul className="divide-y divide-line">
+                {records.map((record) => (
+                  <li key={`${record.kind}-${record.id}`}>
+                    <Link
+                      to={
+                        record.kind === 'log'
+                          ? `/daily/${record.id}/edit`
+                          : `/transactions/${record.id}/edit?returnTo=/`
+                      }
+                      className="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1 rounded-lg px-2 py-2.5 transition-colors duration-150 hover:bg-page focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/25"
+                    >
+                      <span className="tnum w-28 shrink-0 text-sm text-ink-500">
+                        {formatBusinessDate(record.businessDate, locale)}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate text-[15px] font-medium text-ink-900">
+                        {record.kind === 'log'
+                          ? `${t('home.dailyRent')} · ${plateById.get(record.vehicleId) ?? record.vehicleId}`
+                          : record.category}
+                      </span>
+                      {record.kind === 'log' && <StatusBadge status={record.status} />}
+                      {record.kind === 'txn' && record.financing && (
+                        <Badge tone="warning">{t('common.borrowed')}</Badge>
+                      )}
+                      <span
+                        className={`tnum text-[15px] font-semibold ${
+                          record.amountLkr < 0 ? 'text-danger' : 'text-ink-900'
+                        }`}
+                      >
+                        {formatLkr(record.amountLkr)}
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Panel>
+
+          {!hasAnyData && attention.total === 0 && autos.length === 0 && storedAttention.length === 0 && (
+            <EmptyState title={t('common.noData')} hint={t('dashboard.preLedgerNote')} />
+          )}
+
+          {/* Kept from the owner's dashboard redesign: vehicle & driver totals. */}
+          <Panel
+            title={`${t('common.vehicle')} · ${t('common.driver')}`}
+            subtitle={`${formatNumber(fleet.daysRecorded, 0)} ${t('common.days')}`}
+          >
+            <dl className="divide-y divide-line">
+              <StatRow icon="route" label={t('dashboard.totalDistance')} value={formatKm(fleet.distanceKm)} />
+              <StatRow icon="truck" label={t('dashboard.totalRent')} value={formatLkr(fleet.vehicleRent)} />
+              <StatRow icon="fuel" label={t('dashboard.totalPetrol')} value={formatLiters(fleet.petrolLiters)} />
+              <StatRow icon="fuel" label={t('dashboard.totalFuelCost')} value={formatLkr(fleet.fuelCost)} />
+              <StatRow icon="driver" label={t('dashboard.totalDriverIncome')} value={formatLkr(fleet.driverIncome)} />
+              <StatRow
+                icon="coins"
+                label={t('dashboard.totalRemain')}
+                value={formatLkr(fleet.driverRemain)}
+                valueClass={fleet.driverRemain < 0 ? 'text-danger' : 'text-success'}
+              />
+            </dl>
+          </Panel>
         </div>
       )}
     </div>

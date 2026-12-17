@@ -80,6 +80,29 @@ service cloud.firestore {
       return logShape(data);
     }
 
+    // Phase 7 repayment split: optional principalLkr / interestLkr on expense
+    // transactions. Absent or null means "interest unknown" (old and imported
+    // records); when present each part is 0..amount and they add up to the
+    // amount. Income never carries a split.
+    function validRepaymentSplit(data) {
+      let principal = data.get('principalLkr', null);
+      let interest = data.get('interestLkr', null);
+      return (principal == null
+          || (principal is number && principal >= 0 && principal <= data.amountLkr))
+        && (interest == null
+          || (interest is number && interest >= 0 && interest <= data.amountLkr))
+        && (principal == null || interest == null
+          || math.abs(principal + interest - data.amountLkr) < 0.01)
+        && (data.type == 'expense' || (principal == null && interest == null));
+    }
+
+    // Phase 8 loan link: optional loanId on expense transactions only.
+    function validLoanLink(data) {
+      let loanId = data.get('loanId', null);
+      return (loanId == null || (loanId is string && loanId.size() > 0 && loanId.size() <= 128))
+        && (data.type == 'expense' || loanId == null);
+    }
+
     function txnShape(data) {
       return data.businessDate is string
         && isBusinessDate(data.businessDate)
@@ -96,7 +119,109 @@ service cloud.firestore {
         && data.source in ['app', 'import']
         && data.createdBy is string
         && data.createdBy.size() > 0
-        && (data.linkedVehicleLogId == null || data.linkedVehicleLogId is string);
+        && (data.linkedVehicleLogId == null || data.linkedVehicleLogId is string)
+        && validRepaymentSplit(data)
+        && validLoanLink(data);
+    }
+
+    // Phase 8 loan shape. Remaining is calculated in the app, never stored.
+    function loanShape(data) {
+      return data.name is string
+        && data.name.size() > 0
+        && data.name.size() <= 80
+        && data.lender is string
+        && data.lender.size() <= 80
+        && data.amountBorrowedLkr is number
+        && data.amountBorrowedLkr > 0
+        && data.amountBorrowedLkr < 100000000
+        && isBusinessDate(data.startDate)
+        && data.monthlyInstallmentLkr is number
+        && data.monthlyInstallmentLkr >= 0
+        && data.monthlyInstallmentLkr < 100000000
+        && data.dueDayOfMonth is int
+        && data.dueDayOfMonth >= 1
+        && data.dueDayOfMonth <= 31
+        && data.termMonths is int
+        && data.termMonths >= 1
+        && data.termMonths <= 600
+        && data.paidBeforeAppLkr is number
+        && data.paidBeforeAppLkr >= 0
+        && data.paidBeforeAppLkr <= data.amountBorrowedLkr
+        && data.get('category', '') is string
+        && data.get('category', '').size() <= 80
+        && data.notes is string
+        && data.notes.size() <= 2000
+        && data.isActive is bool
+        && data.createdBy is string
+        && data.createdBy.size() > 0;
+    }
+
+    // Phase 9 reminder shape. Due by date and/or odometer km; a repeat unit
+    // must match the dimension it advances. Snooze/completion are fields on
+    // the same document, so Done and Snooze are ordinary manager updates.
+    function reminderShape(data) {
+      let dueDate = data.get('dueDate', null);
+      let dueKm = data.get('dueOdometerKm', null);
+      let repeatEvery = data.get('repeatEvery', null);
+      let repeatUnit = data.get('repeatUnit', null);
+      let snoozedUntil = data.get('snoozedUntil', null);
+      let lastCompletedDate = data.get('lastCompletedDate', null);
+      let completedAt = data.get('completedAt', null);
+      return data.type in ['insurance', 'revenue_license', 'emission_test', 'service', 'custom']
+        && data.title is string
+        && data.title.size() > 0
+        && data.title.size() <= 120
+        && (data.get('vehicleId', null) == null
+            || (data.vehicleId is string && data.vehicleId.size() > 0 && data.vehicleId.size() <= 128))
+        && (dueDate == null || isBusinessDate(dueDate))
+        && (dueKm == null || (dueKm is number && dueKm >= 0 && dueKm <= 10000000))
+        && (dueDate != null || dueKm != null)
+        && (dueKm == null || data.get('vehicleId', null) != null)
+        && (repeatEvery == null
+            || (repeatEvery is int && repeatEvery >= 1 && repeatEvery <= 100000))
+        && (repeatUnit == null || repeatUnit in ['days', 'months', 'years', 'km'])
+        && ((repeatEvery == null) == (repeatUnit == null))
+        && (repeatUnit != 'km' || dueKm != null)
+        && (repeatUnit == null || repeatUnit == 'km' || dueDate != null)
+        && data.remindDaysBefore is int
+        && data.remindDaysBefore >= 0
+        && data.remindDaysBefore <= 365
+        && data.get('remindKmBefore', 500) is int
+        && data.get('remindKmBefore', 500) >= 0
+        && data.get('remindKmBefore', 500) <= 100000
+        && data.notes is string
+        && data.notes.size() <= 2000
+        && (snoozedUntil == null || isBusinessDate(snoozedUntil))
+        && (lastCompletedDate == null || isBusinessDate(lastCompletedDate))
+        && (completedAt == null || completedAt is timestamp)
+        && data.createdBy is string
+        && data.createdBy.size() > 0;
+    }
+
+    // Phase 10 check-my-data state: a dismissed warning ("This is correct")
+    // or a month marked "Checked" with the totals that were compared.
+    function validCheckTotal(value) {
+      return value == null || (value is number && value >= 0 && value < 1000000000);
+    }
+
+    function dataCheckShape(data) {
+      let warningId = data.get('warningId', null);
+      let month = data.get('month', null);
+      let checkedDate = data.get('checkedDate', null);
+      return data.kind in ['warning', 'month']
+        && (warningId == null
+            || (warningId is string && warningId.size() > 0 && warningId.size() <= 500))
+        && (month == null
+            || (month is string && month.matches('^[0-9]{4}-(0[1-9]|1[0-2])$')))
+        && (data.kind != 'warning' || warningId != null)
+        && (data.kind != 'month' || month != null)
+        && validCheckTotal(data.get('sheetIncomeLkr', null))
+        && validCheckTotal(data.get('sheetExpensesLkr', null))
+        && validCheckTotal(data.get('appIncomeLkr', null))
+        && validCheckTotal(data.get('appExpensesLkr', null))
+        && (checkedDate == null || isBusinessDate(checkedDate))
+        && data.createdBy is string
+        && data.createdBy.size() > 0;
     }
 
     function validTxnCreate(data) {
@@ -205,9 +330,29 @@ service cloud.firestore {
     }
 
     // --------------------------------------------------------- catalog documents
+    // Phase 11 vehicle shape: driverPhone (WhatsApp number) is optional so
+    // vehicles created before Phase 11 keep validating; when present it is a
+    // short phone-shaped string. Writing a vehicle stays admin-only, so a
+    // driver (or manager) can never change the phone number.
+    function vehicleShape(data) {
+      let phone = data.get('driverPhone', null);
+      return data.plateNumber is string
+        && data.plateNumber.size() > 0
+        && data.plateNumber.size() <= 20
+        && data.accountId is string
+        && data.accountId.size() > 0
+        && data.get('driverName', '') is string
+        && data.get('driverName', '').size() <= 80
+        && (phone == null
+            || (phone is string && phone.size() <= 20
+                && phone.matches('^[+0-9 ()-]*$')))
+        && data.get('isActive', true) is bool;
+    }
+
     match /vehicles/{vehicleId} {
       allow read: if isActive();
-      allow write: if isAdmin();
+      allow create, update: if isAdmin() && vehicleShape(request.resource.data);
+      allow delete: if isAdmin();
     }
 
     match /accounts/{accountId} {
@@ -280,6 +425,52 @@ service cloud.firestore {
       allow update: if (isManager() && validTxnUpdate(request.resource.data))
         || driverRentTxnUpdate(txnId)
         || driverRentTxnRetire(txnId);
+
+      allow delete: if isAdmin();
+    }
+
+    // -------------------------------------------------------------------- loans
+    // Admin/manager only. Drivers never see loans or how much is owed.
+    match /loans/{loanId} {
+      allow get, list: if isManager();
+
+      allow create: if isManager()
+        && loanShape(request.resource.data)
+        && request.resource.data.deletedAt == null;
+
+      // Soft delete goes through update (deletedAt set, shape still valid).
+      allow update: if isManager() && loanShape(request.resource.data);
+
+      allow delete: if isAdmin();
+    }
+
+    // ---------------------------------------------------------------- reminders
+    // Admin/manager only. Drivers never see reminders.
+    match /reminders/{reminderId} {
+      allow get, list: if isManager();
+
+      allow create: if isManager()
+        && reminderShape(request.resource.data)
+        && request.resource.data.deletedAt == null;
+
+      // Done, snooze and soft delete all go through update.
+      allow update: if isManager() && reminderShape(request.resource.data);
+
+      allow delete: if isAdmin();
+    }
+
+    // --------------------------------------------------------------- dataChecks
+    // Admin/manager only. Drivers never see check-my-data state.
+    match /dataChecks/{checkId} {
+      allow get, list: if isManager();
+
+      allow create: if isManager()
+        && dataCheckShape(request.resource.data)
+        && request.resource.data.deletedAt == null;
+
+      // Undoing a dismissal / unmarking a month soft-deletes through update;
+      // re-marking the same deterministic id also lands here.
+      allow update: if isManager() && dataCheckShape(request.resource.data);
 
       allow delete: if isAdmin();
     }

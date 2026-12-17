@@ -17,8 +17,9 @@ interface NavItem {
   end?: boolean
 }
 
-/** Admin/manager structure (Phase 2). Loans, Reminders and Check my data
- * appear only when their phases (8-10) are built. */
+/** Admin/manager structure (Phase 2; Loans Phase 8, Reminders Phase 9).
+ * Check my data added in Phase 10. The driver nav below never includes
+ * Loans, Reminders or Check my data. */
 const NAV: NavItem[] = [
   { to: '/', label: 'nav.home', icon: 'home', roles: ['admin', 'manager'], end: true },
   { to: '/daily', label: 'nav.dailyIncome', icon: 'truck', roles: ['admin', 'manager'] },
@@ -26,6 +27,9 @@ const NAV: NavItem[] = [
   { to: '/other-income', label: 'nav.otherIncome', icon: 'coins', roles: ['admin', 'manager'] },
   { to: '/driver-fuel', label: 'nav.driverFuel', icon: 'fuel', roles: ['admin', 'manager'] },
   { to: '/accounts', label: 'nav.accounts', icon: 'ledger', roles: ['admin', 'manager'] },
+  { to: '/loans', label: 'nav.loans', icon: 'scale', roles: ['admin', 'manager'] },
+  { to: '/reminders', label: 'nav.reminders', icon: 'bell', roles: ['admin', 'manager'] },
+  { to: '/check-data', label: 'nav.checkData', icon: 'shield', roles: ['admin', 'manager'] },
   { to: '/settings', label: 'nav.settings', icon: 'settings', roles: ['admin'] },
 ]
 
@@ -126,34 +130,27 @@ export function Shell() {
       to={item.to}
       end={item.end}
       className={({ isActive }) =>
-        `relative flex min-h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 ${
-          isActive ? 'bg-sidebar-hover text-white' : 'text-white/65 hover:bg-sidebar-hover hover:text-white'
+        `flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+          isActive ? 'bg-primary text-on-primary' : 'text-ink-500 hover:bg-page hover:text-ink-900'
         }`
       }
     >
-      {({ isActive }) => (
-        <>
-          {isActive && (
-            <span aria-hidden className="absolute left-0 top-1/2 h-5 w-0.5 -translate-y-1/2 rounded-full bg-brand-400" />
-          )}
-          <Icon name={item.icon} className="h-5 w-5 shrink-0" />
-          <span className="min-w-0 truncate">{t(item.label)}</span>
-        </>
-      )}
+      <Icon name={item.icon} className="h-5 w-5 shrink-0" />
+      <span className="min-w-0 truncate">{t(item.label)}</span>
     </NavLink>
   )
 
   return (
     <div className="flex min-h-screen">
       {/* ---------- Desktop sidebar ---------- */}
-      <aside className="sticky top-0 hidden h-screen w-[248px] shrink-0 flex-col bg-sidebar text-white lg:flex print:hidden">
+      <aside className="sticky top-0 hidden h-screen w-[248px] shrink-0 flex-col border-r border-line bg-surface px-2 py-2 lg:flex print:hidden">
         <NavLink to={home} className="flex items-center gap-3 px-5 py-5">
           <LogoMark />
           <span className="min-w-0">
-            <span className="block truncate text-[15px] font-semibold leading-snug">
+            <span className="block truncate font-display text-lg font-medium text-ink-900">
               {t('app.name')}
             </span>
-            <span className="block truncate text-xs text-white/50">{t('app.company')}</span>
+            <span className="block truncate text-xs text-ink-500">{t('app.company')}</span>
           </span>
         </NavLink>
 
@@ -164,7 +161,7 @@ export function Shell() {
               aria-haspopup="dialog"
               aria-expanded={addOpen}
               onClick={() => setAddOpen(true)}
-              className="flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-brand-600 px-3 text-sm font-semibold text-white transition-colors duration-150 hover:bg-brand-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
+              className="flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-primary px-3 text-sm font-semibold text-on-primary transition-colors duration-150 hover:bg-brand-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               <Icon name="plus" className="h-5 w-5" />
               {t('common.add')}
@@ -176,36 +173,44 @@ export function Shell() {
           {items.map(sidebarLink)}
         </nav>
 
-        <div className="border-t border-white/10 p-4">
-          <div className="flex items-center gap-3 px-1">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/10 text-xs font-semibold text-white">
-              {initials(displayName)}
-            </span>
-            <div className="min-w-0">
-              <p className="truncate text-sm font-medium">{displayName}</p>
-              <p className="truncate text-xs text-white/50">
-                {t(`settings.role.${profile.role}`)}
-              </p>
+        <div className="p-3">
+          <div className="rounded-2xl border border-line bg-page px-4 py-3">
+            <p className="text-xs font-medium uppercase tracking-wider text-ink-400">
+              {t('common.vehicle')}
+            </p>
+            <p className="tnum mt-1 font-display text-2xl font-medium tracking-tight text-ink-900">
+              KE 0595
+            </p>
+            <div className="mt-3 flex items-center gap-3 border-t border-line pt-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary-soft text-xs font-semibold text-primary">
+                {initials(displayName)}
+              </span>
+              <div className="min-w-0">
+                <p className="truncate text-sm font-medium text-ink-900">{displayName}</p>
+                <p className="truncate text-xs text-ink-500">
+                  {t(`settings.role.${profile.role}`)}
+                </p>
+              </div>
             </div>
+            <button
+              type="button"
+              onClick={() => void signOut()}
+              className="mt-3 flex min-h-10 w-full items-center gap-2.5 rounded-lg px-3 text-sm font-medium text-ink-500 transition-colors duration-150 hover:bg-surface hover:text-ink-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              <Icon name="logout" className="h-5 w-5" />
+              {t('common.logout')}
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => void signOut()}
-            className="mt-3 flex min-h-10 w-full items-center gap-2.5 rounded-lg px-3 text-sm font-medium text-white/65 transition-colors duration-150 hover:bg-sidebar-hover hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
-          >
-            <Icon name="logout" className="h-5 w-5" />
-            {t('common.logout')}
-          </button>
         </div>
       </aside>
 
       {/* ---------- Main column ---------- */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex min-h-14 items-center gap-2 border-b border-line bg-white px-4 py-2 sm:gap-3 sm:px-6 print:hidden">
+        <header className="sticky top-0 z-30 flex min-h-14 items-center gap-2 border-b border-line bg-bg/90 px-4 backdrop-blur py-2 sm:gap-3 sm:px-6 print:hidden">
           <NavLink to={home} className="flex shrink-0 items-center gap-2.5 lg:hidden">
             <LogoMark size="h-9 w-9 text-[13px]" />
             <span className="hidden min-[420px]:block">
-              <span className="block text-sm font-semibold leading-snug text-ink-900">
+              <span className="block font-display text-base font-medium text-ink-900">
                 {t('app.name')}
               </span>
               <span className="block text-xs leading-snug text-ink-500">{t('app.company')}</span>
@@ -213,7 +218,7 @@ export function Shell() {
           </NavLink>
           <p className="hidden items-center gap-2.5 text-sm text-ink-500 lg:flex">
             {t('app.tagline')}
-            <span className="rounded-md border border-line bg-subtle px-2 py-0.5 text-xs font-medium text-ink-700">
+            <span className="rounded-md border border-line bg-surface px-2 py-0.5 text-xs font-medium text-ink-700">
               KE0595
             </span>
           </p>
@@ -229,12 +234,12 @@ export function Shell() {
               <span className="hidden md:inline">{t(meta.fullKey)}</span>
               <span className="md:hidden">{t(meta.shortKey)}</span>
             </span>
-            <span className="rounded-md border border-line bg-subtle px-2 py-0.5 text-xs font-medium text-ink-700 lg:hidden">
+            <span className="rounded-md border border-line bg-surface px-2 py-0.5 text-xs font-medium text-ink-700 lg:hidden">
               KE0595
             </span>
             <LanguageToggle />
             <span
-              className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-full bg-subtle text-xs font-semibold text-ink-700 ring-1 ring-line sm:flex"
+              className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary-soft text-xs font-semibold text-primary ring-1 ring-line sm:flex"
               title={`${displayName} · ${t(`settings.role.${profile.role}`)}`}
               aria-hidden
             >
@@ -245,7 +250,7 @@ export function Shell() {
               onClick={() => void signOut()}
               aria-label={t('common.logout')}
               title={t('common.logout')}
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-ink-500 transition-colors duration-150 hover:bg-subtle hover:text-ink-900 focus:outline-none focus-visible:ring-4 focus-visible:ring-brand-600/25 lg:hidden"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-ink-500 transition-colors duration-150 hover:bg-surface hover:text-ink-900 focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/25 lg:hidden"
             >
               <Icon name="logout" className="h-5 w-5" />
             </button>
@@ -260,7 +265,7 @@ export function Shell() {
       {/* ---------- Phone bottom navigation ---------- */}
       <nav
         aria-label={t('nav.sections')}
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-white lg:hidden print:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface lg:hidden print:hidden"
         style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
       >
         <div className="mx-auto flex max-w-md items-stretch">
@@ -270,8 +275,8 @@ export function Shell() {
               to={item.to}
               end={item.end}
               className={({ isActive }) =>
-                `flex min-h-14 flex-1 flex-col items-center justify-center gap-1 px-1 py-1.5 text-[11px] font-medium leading-snug transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-600 ${
-                  isActive ? 'text-brand-700' : 'text-ink-500 hover:text-ink-900'
+                `flex min-h-14 flex-1 flex-col items-center justify-center gap-1 px-1 py-1.5 text-[11px] font-medium leading-snug transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary ${
+                  isActive ? 'text-primary' : 'text-ink-500 hover:text-ink-900'
                 }`
               }
             >
@@ -285,9 +290,9 @@ export function Shell() {
                 aria-expanded={addOpen}
                 aria-label={t('add.title')}
                 onClick={() => setAddOpen(true)}
-                className="flex min-h-14 flex-1 flex-col items-center justify-center px-1 py-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-600"
+                className="flex min-h-14 flex-1 flex-col items-center justify-center px-1 py-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
               >
-                <span className="flex h-11 w-11 items-center justify-center rounded-full bg-brand-600 text-white">
+                <span className="flex h-11 w-11 items-center justify-center rounded-full bg-primary text-on-primary">
                   <Icon name="plus" className="h-6 w-6" />
                 </span>
               </button>
@@ -300,7 +305,7 @@ export function Shell() {
               aria-haspopup="dialog"
               aria-expanded={moreOpen}
               onClick={() => setMoreOpen(true)}
-              className={`flex min-h-14 flex-1 flex-col items-center justify-center gap-1 px-1 py-1.5 text-[11px] font-medium leading-snug transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-600 ${
+              className={`flex min-h-14 flex-1 flex-col items-center justify-center gap-1 px-1 py-1.5 text-[11px] font-medium leading-snug transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary ${
                 overflowActive ? 'text-brand-700' : 'text-ink-500 hover:text-ink-900'
               }`}
             >
@@ -314,25 +319,25 @@ export function Shell() {
       {/* ---------- Add sheet (+ button) ---------- */}
       {addOpen && !isDriver && (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-ink-900/50 sm:items-center print:hidden"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-overlay sm:items-center print:hidden"
           onClick={() => setAddOpen(false)}
         >
           <div
             role="dialog"
             aria-modal="true"
             aria-label={t('add.title')}
-            className="w-full max-w-md rounded-t-xl bg-white p-5 shadow-xl sm:rounded-xl"
+            className="w-full max-w-md rounded-t-2xl bg-surface p-5 shadow-xl sm:rounded-2xl"
             onClick={(event) => event.stopPropagation()}
             style={{ paddingBottom: 'calc(1.25rem + env(safe-area-inset-bottom))' }}
           >
             <div className="mb-4 flex items-center justify-between gap-3">
-              <h2 className="text-base font-semibold text-ink-900">{t('add.title')}</h2>
+              <h2 className="font-display text-xl font-medium text-ink-900">{t('add.title')}</h2>
               <button
                 type="button"
                 autoFocus
                 aria-label={t('common.close')}
                 onClick={() => setAddOpen(false)}
-                className="flex h-10 w-10 items-center justify-center rounded-lg text-ink-500 transition-colors duration-150 hover:bg-subtle hover:text-ink-900 focus:outline-none focus-visible:ring-4 focus-visible:ring-brand-600/25"
+                className="flex h-10 w-10 items-center justify-center rounded-lg text-ink-500 transition-colors duration-150 hover:bg-subtle hover:text-ink-900 focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/25"
               >
                 <Icon name="x" className="h-5 w-5" />
               </button>
@@ -343,9 +348,9 @@ export function Shell() {
                   key={choice.to}
                   to={choice.to}
                   onClick={() => setAddOpen(false)}
-                  className="flex min-h-14 items-center gap-3 rounded-lg px-3 text-[15px] font-medium text-ink-900 transition-colors duration-150 hover:bg-subtle focus:outline-none focus-visible:ring-4 focus-visible:ring-brand-600/25"
+                  className="flex min-h-14 items-center gap-3 rounded-lg px-3 text-[15px] font-medium text-ink-900 transition-colors duration-150 hover:bg-subtle focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/25"
                 >
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-line bg-subtle text-brand-700">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-line bg-primary-soft text-primary">
                     <Icon name={choice.icon} className="h-5 w-5" />
                   </span>
                   <span>{t(choice.label)}</span>
@@ -360,19 +365,19 @@ export function Shell() {
       {/* ---------- "More" sheet ---------- */}
       {moreOpen && overflow.length > 0 && (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-ink-900/50 lg:hidden print:hidden"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-overlay lg:hidden print:hidden"
           onClick={() => setMoreOpen(false)}
         >
           <div
             role="dialog"
             aria-modal="true"
             aria-label={t('nav.more')}
-            className="w-full max-w-md rounded-t-xl bg-white p-5 shadow-xl"
+            className="w-full max-w-md rounded-t-2xl bg-surface p-5 shadow-xl"
             onClick={(event) => event.stopPropagation()}
             style={{ paddingBottom: 'calc(1.25rem + env(safe-area-inset-bottom))' }}
           >
             <div className="mb-4 flex items-center gap-3">
-              <span className="flex h-10 w-10 items-center justify-center rounded-full bg-subtle text-sm font-semibold text-ink-700 ring-1 ring-line">
+              <span className="flex h-10 w-10 items-center justify-center rounded-full bg-primary-soft text-sm font-semibold text-primary ring-1 ring-line">
                 {initials(displayName)}
               </span>
               <div className="min-w-0 flex-1">
@@ -383,7 +388,7 @@ export function Shell() {
                 type="button"
                 aria-label={t('common.close')}
                 onClick={() => setMoreOpen(false)}
-                className="flex h-10 w-10 items-center justify-center rounded-lg text-ink-500 transition-colors duration-150 hover:bg-subtle hover:text-ink-900 focus:outline-none focus-visible:ring-4 focus-visible:ring-brand-600/25"
+                className="flex h-10 w-10 items-center justify-center rounded-lg text-ink-500 transition-colors duration-150 hover:bg-subtle hover:text-ink-900 focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/25"
               >
                 <Icon name="x" className="h-5 w-5" />
               </button>
@@ -396,8 +401,8 @@ export function Shell() {
                   end={item.end}
                   onClick={() => setMoreOpen(false)}
                   className={({ isActive }) =>
-                    `flex min-h-12 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors duration-150 focus:outline-none focus-visible:ring-4 focus-visible:ring-brand-600/25 ${
-                      isActive ? 'bg-brand-50 text-brand-700' : 'text-ink-700 hover:bg-subtle'
+                    `flex min-h-12 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors duration-150 focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/25 ${
+                      isActive ? 'bg-primary text-on-primary' : 'text-ink-700 hover:bg-page'
                     }`
                   }
                 >

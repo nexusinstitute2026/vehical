@@ -10,9 +10,10 @@ import {
  * The shared period every list page filters by (Phase 2). One selection is
  * kept for the whole app, so moving between pages keeps the same month.
  *
- * Default is All time, preserving the dashboard/ledger totals the owner
- * already trusts; Home switches its own default to the current month in
- * Phase 5.
+ * Default (fresh device, nothing stored) is the current month, so Home
+ * opens on this month per spec 5.1 and every list page shares that same
+ * selection. A stored choice — including All time — is always respected;
+ * Home never forces the month back over a period the owner picked.
  */
 export type MonthPeriod =
   | { kind: 'month'; month: string } // YYYY-MM
@@ -76,13 +77,18 @@ export function serializePeriod(period: MonthPeriod): string {
   return JSON.stringify(period)
 }
 
-export function parsePeriod(raw: string | null): MonthPeriod {
-  if (!raw) return ALL_TIME_PERIOD
+export function parsePeriod(
+  raw: string | null,
+  today: string = todayBusinessDate(),
+): MonthPeriod {
+  const fallback: MonthPeriod = { kind: 'month', month: currentMonthKey(today) }
+  if (!raw) return fallback
   try {
     const value = JSON.parse(raw) as Partial<MonthPeriod> & {
       month?: unknown
       range?: { from?: unknown; to?: unknown }
     }
+    if (value.kind === 'all') return ALL_TIME_PERIOD
     if (value.kind === 'month' && isMonthKey(value.month)) {
       return { kind: 'month', month: value.month }
     }
@@ -91,8 +97,8 @@ export function parsePeriod(raw: string | null): MonthPeriod {
       const to = isBusinessDate(value.range.to) ? value.range.to : null
       if (from || to) return { kind: 'custom', range: { from, to } }
     }
-    return ALL_TIME_PERIOD
+    return fallback
   } catch {
-    return ALL_TIME_PERIOD
+    return fallback
   }
 }

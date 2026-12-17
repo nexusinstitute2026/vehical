@@ -24,7 +24,7 @@ export interface MissingDay {
  */
 export const MAX_MISSING_RANGE_DAYS = 92
 
-type LogLike = Pick<VehicleLog, 'businessDate' | 'vehicleId' | 'deletedAt'>
+type LogLike = Pick<VehicleLog, 'businessDate' | 'vehicleId'> & { deletedAt?: unknown }
 
 /**
  * Dates in [from, min(to, today)] with no live log, per vehicle. Future days

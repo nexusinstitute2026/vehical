@@ -1,59 +1,108 @@
 @import 'tailwindcss';
 
+/*
+ * Warm cream ledger-book design system (imported visual design, reimplemented
+ * in the existing app). Existing token names (page, surface, ink, brand) are
+ * kept and remapped to the warm palette so every screen restyles through the
+ * tokens; the new names (bg, ink, muted, primary) are added as aliases.
+ * Serif display uses a local stack only — no external CDN fonts.
+ */
 @theme {
-  --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans Sinhala',
-    'Iskoola Pota', sans-serif;
+  --font-sans: 'Noto Sans', 'Noto Sans Sinhala', ui-sans-serif, system-ui, -apple-system,
+    'Segoe UI', Roboto, 'Iskoola Pota', sans-serif;
+  --font-display: ui-serif, Georgia, 'Noto Serif Sinhala', 'Noto Sans Sinhala', serif;
 
-  /* Professional neutral palette — color is used for meaning only. */
-  --color-page: #f7f8fa;
-  --color-surface: #ffffff;
-  --color-subtle: #f9fafb;
-  --color-line: #e4e7ec;
-  --color-line-strong: #d0d5dd;
+  /* Ledger-book surfaces */
+  --color-bg: #f3efe7;
+  --color-page: #f3efe7;
+  --color-surface: #fffcf7;
+  --color-subtle: #f7f2e9;
+  --color-line: #e6dfd4;
+  --color-line-strong: #d4cdc1;
 
-  --color-ink-900: #101828;
-  --color-ink-700: #475467;
-  --color-ink-500: #667085;
-  --color-ink-400: #98a2b3;
+  /* Ink */
+  --color-ink: #1c1915;
+  --color-ink-900: #1c1915;
+  --color-ink-700: #45403a;
+  --color-muted: #6f675e;
+  --color-ink-500: #6f675e;
+  --color-faint: #978f85;
+  --color-ink-400: #978f85;
 
-  --color-brand-50: #f0fdfa;
-  --color-brand-100: #ccfbf1;
-  --color-brand-400: #14b8a6;
-  --color-brand-600: #0f766e;
-  --color-brand-700: #115e59;
+  /* Deep green primary (brand-* kept as aliases for existing screens) */
+  --color-primary: #1b4a38;
+  --color-primary-soft: #e6f1eb;
+  --color-on-primary: #f7f4ee;
+  --color-brand-50: #e6f1eb;
+  --color-brand-100: #d3e6da;
+  --color-brand-400: #3d7a5f;
+  --color-brand-500: #265c47;
+  --color-brand-600: #1b4a38;
+  --color-brand-700: #143a2c;
 
-  --color-sidebar: #0b1220;
-  --color-sidebar-hover: #16213a;
+  /* Light cream sidebar */
+  --color-sidebar: #fffcf7;
+  --color-sidebar-hover: #f3efe7;
 
-  --color-success: #067647;
-  --color-success-soft: #ecfdf3;
-  --color-danger: #b42318;
-  --color-danger-soft: #fef3f2;
-  --color-danger-solid: #d92d20;
-  --color-warning: #b54708;
-  --color-warning-soft: #fffaeb;
-  --color-info: #175cd3;
-  --color-info-soft: #eff8ff;
+  /* Semantic, harmonised with the warm palette */
+  --color-success: #1b4a38;
+  --color-success-soft: #e6f1eb;
+  --color-danger: #8f2d2d;
+  --color-danger-soft: #f8eceb;
+  --color-danger-solid: #8f2d2d;
+  --color-warning: #8a5a12;
+  --color-warning-soft: #f7ecd4;
+  --color-info: #33566b;
+  --color-info-soft: #e8eef0;
+  --color-overlay: #1c1915b8;
+
+  --radius-lg: 0.875rem;
+  --radius-xl: 1.125rem;
 }
 
-html {
-  -webkit-text-size-adjust: 100%;
-}
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
 
-body {
-  margin: 0;
-  min-height: 100vh;
-  background-color: var(--color-page);
-  color: var(--color-ink-900);
-  font-family: var(--font-sans);
-  font-size: 14px;
-  line-height: 1.55;
-  -webkit-font-smoothing: antialiased;
-}
+  body {
+    margin: 0;
+    min-height: 100vh;
+    overflow-x: clip;
+    background-color: var(--color-bg);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
 
-::selection {
-  background: var(--color-brand-100);
-  color: var(--color-ink-900);
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  /* Serif display: generous line-height so Sinhala never clips; no fixed heights. */
+  .font-display {
+    line-height: 1.3;
+  }
+
+  button:not(:disabled),
+  [role='button']:not(:disabled) {
+    cursor: pointer;
+  }
+
+  ::selection {
+    background: var(--color-primary-soft);
+    color: var(--color-ink);
+  }
 }
 
 /* Tabular numbers everywhere money, km or litres are compared. */
@@ -73,8 +122,8 @@ body {
 
 @layer components {
   .card {
-    @apply rounded-xl border border-line bg-white;
-    box-shadow: 0 1px 2px rgb(16 24 40 / 0.05);
+    @apply rounded-2xl border border-line bg-surface;
+    box-shadow: 0 1px 2px rgb(28 25 21 / 0.04);
   }
 
   .label {
@@ -82,7 +131,7 @@ body {
   }
 
   .input {
-    @apply block min-h-12 w-full rounded-lg border border-line-strong bg-white px-3 py-2.5 text-base text-ink-900 outline-none transition-colors duration-150 placeholder:text-ink-400 hover:border-ink-400 focus:border-brand-600 focus:ring-4 focus:ring-brand-600/15 disabled:cursor-not-allowed disabled:bg-subtle disabled:text-ink-500 sm:min-h-11 sm:text-sm;
+    @apply block min-h-12 w-full rounded-lg border border-line-strong bg-surface px-3 py-2.5 text-base text-ink-900 outline-none transition-colors duration-150 placeholder:text-ink-400 hover:border-ink-400 focus:border-primary focus:ring-4 focus:ring-primary/15 disabled:cursor-not-allowed disabled:bg-subtle disabled:text-ink-500 sm:min-h-11 sm:text-sm;
   }
 
   .btn,
@@ -90,20 +139,20 @@ body {
   .btn-secondary,
   .btn-danger,
   .btn-ghost {
-    @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold transition-colors duration-150 focus:outline-none focus-visible:ring-4 focus-visible:ring-brand-600/25 disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-10;
+    @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold transition-colors duration-150 focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/25 disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-10;
   }
 
   .btn-primary {
-    @apply bg-brand-600 text-white hover:bg-brand-700;
+    @apply bg-primary text-on-primary hover:bg-brand-500;
   }
 
   .btn-secondary {
-    @apply border border-line-strong bg-white text-ink-700 hover:bg-subtle hover:text-ink-900;
-    box-shadow: 0 1px 2px rgb(16 24 40 / 0.05);
+    @apply border border-line-strong bg-surface text-ink-700 hover:bg-subtle hover:text-ink-900;
+    box-shadow: 0 1px 2px rgb(28 25 21 / 0.04);
   }
 
   .btn-danger {
-    @apply bg-danger-solid text-white hover:bg-danger;
+    @apply bg-danger-solid text-on-primary hover:bg-danger;
   }
 
   .btn-ghost {
@@ -123,7 +172,7 @@ body {
   }
 }
 
-/* Professional tables everywhere, including pages that use plain <table>. */
+/* Warm ledger tables everywhere, including pages that use plain <table>. */
 .card table thead,
 section table thead {
   background-color: var(--color-subtle);
@@ -161,6 +210,10 @@ section table tbody tr:hover {
     display: none !important;
   }
 
+  .no-print {
+    display: none !important;
+  }
+
   main {
     padding: 0 !important;
   }
@@ -173,7 +226,7 @@ section table tbody tr:hover {
 
   .card table thead,
   section table thead {
-    background: #f9fafb;
+    background: #f7f2e9;
   }
 
   a[href]::after {

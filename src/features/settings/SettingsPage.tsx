@@ -1,11 +1,12 @@
-import { useState, type FormEvent, type ReactNode } from 'react'
-import { Link } from 'react-router-dom'
+import { lazy, Suspense, useState, type FormEvent, type ReactNode } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useProfile } from '@/app/authContext'
 import { EmptyState, ErrorState, LoadingState, PageHeader } from '@/components/ui'
 import { Notice, type NoticeTone } from '@/components/Notice'
 import { errorMessageKey } from '@/components/errorMessage'
 import { useAsyncData } from '@/hooks/useAsync'
 import { fieldErrors, parseNumberInput } from '@/domain/schemas'
+import { isValidDriverPhone } from '@/domain/driver'
 import { accountInputSchema, ratesInputSchema, vehicleInputSchema } from '@/domain/schemas'
 import { formatBusinessDate } from '@/lib/dates'
 import { formatLkr, formatNumber } from '@/lib/format'
@@ -18,13 +19,16 @@ import {
   listVehicles,
   setAccountActive,
   setVehicleActive,
+  updateVehicleDriverPhone,
 } from '@/services/catalog'
 import {
   getPreferences,
   getRates,
+  getRepaymentCategories,
   listRateHistory,
   savePreferences,
   saveRates,
+  saveRepaymentCategories,
 } from '@/services/settings'
 import { listUsedCategories } from '@/services/transactions'
 import { listUsers, updateUserFlags } from '@/services/users'
@@ -118,7 +122,7 @@ function SettingsCard({
   return (
     <section id={id} className="card scroll-mt-24 overflow-hidden">
       <div className="border-b border-line px-4 py-3 sm:px-5">
-        <h2 className="text-base font-semibold  text-ink-900">{title}</h2>
+        <h2 className="font-display text-xl font-medium text-ink-900">{title}</h2>
         {description && <p className="mt-0.5 text-xs text-ink-500">{description}</p>}
       </div>
       <div className="p-4 sm:p-5">{children}</div>
@@ -145,11 +149,11 @@ function ActiveToggle({
       className={`pill min-h-9 px-3 transition focus:outline-none focus-visible:ring-4 focus-visible:ring-brand-600/25 disabled:opacity-50 ${
         active
           ? 'bg-success-soft text-success ring-1 ring-success/20 hover:bg-success-soft'
-          : 'bg-brand-50 text-ink-700 hover:bg-zinc-200'
+          : 'bg-subtle text-ink-700 hover:bg-page'
       }`}
     >
       <span
-        className={`h-2 w-2 rounded-full ${active ? '  ' : 'bg-zinc-400'}`}
+        className={`h-2 w-2 rounded-full ${active ? 'bg-success' : 'bg-ink-400'}`}
         aria-hidden
       />
       {active ? t('settings.active') : t('settings.inactive')}
@@ -556,6 +560,10 @@ function VehiclesSection() {
   const [plateNumber, setPlateNumber] = useState('')
   const [accountId, setAccountId] = useState('')
   const [driverName, setDriverName] = useState('')
+  const [driverPhone, setDriverPhone] = useState('')
+  // Per-vehicle phone edits (Phase 11); unset means "show the saved value".
+  const [phoneEdits, setPhoneEdits] = useState<Record<string, string>>({})
+  const [phoneErrorId, setPhoneErrorId] = useState<string | null>(null)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [banner, setBanner] = useState<Banner | null>(null)
   const [saving, setSaving] = useState(false)
@@ -570,14 +578,24 @@ function VehiclesSection() {
       plateNumber: plateNumber.trim(),
       accountId: selectedAccountId,
       driverName: driverName.trim(),
+      driverPhone: driverPhone.trim(),
     })
     if (!parsed.success) {
       const raw = fieldErrors(parsed.error)
       const next: Record<string, string> = {}
       for (const key of Object.keys(raw)) {
-        next[key] = key === 'plateNumber' ? t('settings.plateRequired') : t('common.required')
+        next[key] =
+          key === 'plateNumber'
+            ? t('settings.plateRequired')
+            : key === 'driverPhone'
+              ? t('settings.driverPhoneInvalid')
+              : t('common.required')
       }
       setErrors(next)
+      return
+    }
+    if (!isValidDriverPhone(driverPhone)) {
+      setErrors({ driverPhone: t('settings.driverPhoneInvalid') })
       return
     }
     setErrors({})
@@ -586,6 +604,7 @@ function VehiclesSection() {
       await createVehicle({ ...parsed.data, actorUid: profile.uid })
       setPlateNumber('')
       setDriverName('')
+      setDriverPhone('')
       setBanner({ tone: 'success', text: t('settings.vehicleAdded') })
       query.reload()
     } catch (reason) {
@@ -600,6 +619,31 @@ function VehiclesSection() {
     setBusyId(vehicle.id)
     try {
       await setVehicleActive(vehicle.id, vehicle.isActive === false)
+      query.reload()
+    } catch (reason) {
+      setBanner({ tone: 'error', text: errorText(t, reason, 'settings.vehicleError') })
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  async function savePhone(vehicle: Vehicle) {
+    const value = phoneEdits[vehicle.id] ?? vehicle.driverPhone ?? ''
+    setBanner(null)
+    if (!isValidDriverPhone(value)) {
+      setPhoneErrorId(vehicle.id)
+      return
+    }
+    setPhoneErrorId(null)
+    setBusyId(vehicle.id)
+    try {
+      await updateVehicleDriverPhone(vehicle.id, value)
+      setPhoneEdits((prev) => {
+        const next = { ...prev }
+        delete next[vehicle.id]
+        return next
+      })
+      setBanner({ tone: 'success', text: t('settings.driverPhoneSaved') })
       query.reload()
     } catch (reason) {
       setBanner({ tone: 'error', text: errorText(t, reason, 'settings.vehicleError') })
@@ -628,19 +672,53 @@ function VehiclesSection() {
         ) : (
           <ul className="divide-y divide-line rounded-xl border border-line">
             {vehicles.map((vehicle) => (
-              <li key={vehicle.id} className="flex flex-wrap items-center justify-between gap-3 p-3">
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-ink-900">{vehicle.plateNumber}</p>
-                  <p className="text-xs text-ink-500">
-                    {vehicle.driverName || '—'} · {t('settings.vehicleAccount')}:{' '}
-                    {accountNames.get(vehicle.accountId) ?? vehicle.accountId}
-                  </p>
+              <li key={vehicle.id} className="p-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-ink-900">{vehicle.plateNumber}</p>
+                    <p className="text-xs text-ink-500">
+                      {vehicle.driverName || '—'} · {t('settings.vehicleAccount')}:{' '}
+                      {accountNames.get(vehicle.accountId) ?? vehicle.accountId}
+                    </p>
+                  </div>
+                  <ActiveToggle
+                    active={vehicle.isActive !== false}
+                    busy={busyId === vehicle.id}
+                    onClick={() => void toggle(vehicle)}
+                  />
                 </div>
-                <ActiveToggle
-                  active={vehicle.isActive !== false}
-                  busy={busyId === vehicle.id}
-                  onClick={() => void toggle(vehicle)}
-                />
+                <div className="mt-3 flex flex-wrap items-end gap-2">
+                  <div className="min-w-0 flex-1 basis-52">
+                    <label className="label text-xs" htmlFor={`vehicle-phone-${vehicle.id}`}>
+                      {t('settings.driverPhone')}
+                    </label>
+                    <input
+                      id={`vehicle-phone-${vehicle.id}`}
+                      type="tel"
+                      inputMode="tel"
+                      autoComplete="tel"
+                      className="input tnum"
+                      placeholder="077 123 4567"
+                      value={phoneEdits[vehicle.id] ?? vehicle.driverPhone ?? ''}
+                      onChange={(event) => {
+                        setPhoneEdits((prev) => ({ ...prev, [vehicle.id]: event.target.value }))
+                        if (phoneErrorId === vehicle.id) setPhoneErrorId(null)
+                      }}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    className="btn-secondary min-h-11"
+                    disabled={busyId === vehicle.id}
+                    onClick={() => void savePhone(vehicle)}
+                  >
+                    {t('settings.savePhone')}
+                  </button>
+                </div>
+                {phoneErrorId === vehicle.id && (
+                  <FieldError message={t('settings.driverPhoneInvalid')} />
+                )}
+                <p className="mt-1 text-xs text-ink-500">{t('settings.driverPhoneHelp')}</p>
               </li>
             ))}
           </ul>
@@ -698,6 +776,25 @@ function VehiclesSection() {
               />
               <FieldError message={errors.driverName} />
             </div>
+            <div>
+              <label className="label text-xs" htmlFor="vehicle-driver-phone">
+                {t('settings.driverPhone')}
+              </label>
+              <input
+                id="vehicle-driver-phone"
+                type="tel"
+                inputMode="tel"
+                autoComplete="tel"
+                className="input tnum"
+                placeholder="077 123 4567"
+                value={driverPhone}
+                onChange={(event) => {
+                  setDriverPhone(event.target.value)
+                  setErrors((prev) => ({ ...prev, driverPhone: '' }))
+                }}
+              />
+              <FieldError message={errors.driverPhone} />
+            </div>
           </div>
           <button type="submit" className="btn-primary mt-3 w-full sm:w-auto" disabled={saving}>
             {saving ? t('common.saving') : t('settings.addVehicle')}
@@ -710,22 +807,98 @@ function VehiclesSection() {
 
 /* ------------------------------------------------------------- Categories */
 
+function RepaymentCategoriesForm({
+  expenseCategories,
+  savedCategories,
+  onSaved,
+  onError,
+}: {
+  expenseCategories: string[]
+  savedCategories: string[]
+  onSaved: (message: string) => void
+  onError: (message: string) => void
+}) {
+  const { t } = useI18n()
+  const profile = useProfile()
+  const [selected, setSelected] = useState<string[]>(() => [...savedCategories])
+  const [saving, setSaving] = useState(false)
+
+  function toggle(category: string, checked: boolean) {
+    setSelected((prev) =>
+      checked ? [...prev, category] : prev.filter((item) => item !== category),
+    )
+  }
+
+  async function onSubmit(event: FormEvent) {
+    event.preventDefault()
+    setSaving(true)
+    try {
+      await saveRepaymentCategories(selected, profile.uid)
+      onSaved(t('settings.repaymentSaved'))
+    } catch (reason) {
+      onError(errorText(t, reason, 'settings.repaymentSaveError'))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <form onSubmit={onSubmit} className="space-y-3">
+      <div>
+        <h3 className="font-display text-lg font-medium text-ink-900">
+          {t('settings.repaymentCategories')}
+        </h3>
+        <p className="mt-0.5 text-sm text-ink-500">{t('settings.repaymentCategoriesHelp')}</p>
+      </div>
+      <ul className="divide-y divide-line rounded-xl border border-line">
+        {expenseCategories.map((category) => {
+          const checked = selected.includes(category)
+          return (
+            <li key={category}>
+              <label className="flex min-h-12 cursor-pointer items-center gap-3 px-4 py-2 text-sm font-medium text-ink-900">
+                <input
+                  type="checkbox"
+                  className="h-4 w-4 shrink-0 rounded border-line accent-[#1b4a38]"
+                  checked={checked}
+                  aria-label={t('settings.repaymentFor', { category })}
+                  onChange={(event) => toggle(category, event.target.checked)}
+                />
+                <span className="min-w-0 flex-1">{category}</span>
+                {checked && (
+                  <span className="pill bg-brand-50 text-brand-700">
+                    {t('txn.repaymentBadge')}
+                  </span>
+                )}
+              </label>
+            </li>
+          )
+        })}
+      </ul>
+      <button type="submit" className="btn-primary w-full sm:w-auto" disabled={saving}>
+        {saving ? t('common.saving') : t('common.save')}
+      </button>
+    </form>
+  )
+}
+
 function CategoriesSection() {
   const { t } = useI18n()
-  const usedQuery = useAsyncData(async () => {
-    try {
-      return await listUsedCategories()
-    } catch {
-      return EMPTY_USED_CATEGORIES
-    }
+  const query = useAsyncData(async () => {
+    const [used, repaymentCategories] = await Promise.all([
+      listUsedCategories().catch(() => EMPTY_USED_CATEGORIES),
+      getRepaymentCategories(),
+    ])
+    return { used, repaymentCategories }
   }, [])
-  const used = usedQuery.data ?? EMPTY_USED_CATEGORIES
+  const [banner, setBanner] = useState<Banner | null>(null)
+  const used = query.data?.used ?? EMPTY_USED_CATEGORIES
+  const repaymentCategories = query.data?.repaymentCategories ?? []
   const incomeCategories = [...new Set([...SEED_CATEGORIES.income, ...used.income])].sort((a, b) =>
     a.localeCompare(b),
   )
-  const expenseCategories = [...new Set([...SEED_CATEGORIES.expense, ...used.expense])].sort((a, b) =>
-    a.localeCompare(b),
-  )
+  const expenseCategories = [
+    ...new Set([...SEED_CATEGORIES.expense, ...used.expense, ...repaymentCategories]),
+  ].sort((a, b) => a.localeCompare(b))
 
   return (
     <SettingsCard
@@ -733,7 +906,12 @@ function CategoriesSection() {
       title={t('settings.categories')}
       description={t('settings.categoriesHelp')}
     >
-      <div className="space-y-4">
+      <div className="space-y-5">
+        {banner && (
+          <Notice tone={banner.tone} onDismiss={() => setBanner(null)}>
+            {banner.text}
+          </Notice>
+        )}
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
             <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-500">
@@ -761,6 +939,23 @@ function CategoriesSection() {
           </div>
         </div>
         <p className="text-xs text-ink-500">{t('settings.categoriesCustom')}</p>
+
+        {query.loading && !query.data ? (
+          <LoadingState />
+        ) : query.error && !query.data ? (
+          <ErrorState message={t(errorMessageKey(query.error))} onRetry={query.reload} />
+        ) : (
+          <RepaymentCategoriesForm
+            key={repaymentCategories.join('|')}
+            expenseCategories={expenseCategories}
+            savedCategories={repaymentCategories}
+            onSaved={(text) => {
+              setBanner({ tone: 'success', text })
+              query.reload()
+            }}
+            onError={(text) => setBanner({ tone: 'error', text })}
+          />
+        )}
       </div>
     </SettingsCard>
   )
@@ -1141,56 +1336,98 @@ function AuditLogSection() {
 
 /* -------------------------------------------------------------- Page shell */
 
-const NAV_ITEMS: { href: string; label: MessageKey }[] = [
-  { href: '#settings-rates', label: 'settings.rates' },
-  { href: '#settings-accounts', label: 'settings.accounts' },
-  { href: '#settings-vehicles', label: 'settings.vehicles' },
-  { href: '#settings-categories', label: 'settings.categories' },
-  { href: '#settings-users', label: 'settings.users' },
-  { href: '#settings-language', label: 'settings.languageDefault' },
-  { href: '#settings-backup', label: 'settings.backup' },
-  { href: '#settings-audit', label: 'settings.audit' },
-  { href: '#settings-import', label: 'settings.importHistory' },
+const ImportPage = lazy(() =>
+  import('@/features/import/ImportPage').then((m) => ({ default: m.ImportPage })),
+)
+
+type SettingsTab =
+  | 'vehicles'
+  | 'accounts'
+  | 'categories'
+  | 'rates'
+  | 'users'
+  | 'import'
+  | 'backup'
+
+/** Settings tabs (Phase 6, spec 5.7). Import lives inside Settings (admin). */
+const TABS: { id: SettingsTab; label: MessageKey }[] = [
+  { id: 'vehicles', label: 'settings.vehicles' },
+  { id: 'accounts', label: 'settings.accounts' },
+  { id: 'categories', label: 'settings.categories' },
+  { id: 'rates', label: 'settings.rates' },
+  { id: 'users', label: 'settings.users' },
+  { id: 'import', label: 'settings.importData' },
+  { id: 'backup', label: 'settings.backup' },
 ]
+
+function isSettingsTab(value: string | null): value is SettingsTab {
+  return TABS.some((tab) => tab.id === value)
+}
 
 export function SettingsPage() {
   const { t } = useI18n()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const tabParam = searchParams.get('tab')
+  const tab: SettingsTab = isSettingsTab(tabParam) ? tabParam : 'vehicles'
+
+  const selectTab = (next: SettingsTab) => {
+    setSearchParams(next === 'vehicles' ? {} : { tab: next }, { replace: true })
+  }
+
   return (
     <div className="space-y-5">
       <PageHeader title={t('settings.title')} subtitle={t('app.tagline')} icon="settings" />
 
-      <div className="grid items-start gap-5 lg:grid-cols-[220px_minmax(0,1fr)]">
-      <nav aria-label={t('settings.title')} className="card p-2 lg:sticky lg:top-20">
-        <ul className="flex gap-1 overflow-x-auto lg:flex-col lg:overflow-visible">
-          {NAV_ITEMS.map((item) => (
-            <li key={item.href} className="shrink-0">
-              <a
-                href={item.href}
-                className="inline-flex min-h-10 items-center whitespace-nowrap rounded-lg px-3 text-sm font-medium text-ink-700 transition-colors duration-150 hover:bg-subtle hover:text-ink-900 focus:outline-none focus-visible:ring-4 focus-visible:ring-brand-600/25 lg:flex"
-              >
-                {t(item.label)}
-              </a>
-            </li>
-          ))}
-        </ul>
-      </nav>
-
-      <div className="min-w-0 space-y-5">
-        <RatesSection />
-        <AccountsSection />
-        <VehiclesSection />
-        <CategoriesSection />
-        <UsersSection />
-        <LanguageDefaultSection />
-        <BackupSection />
-        <AuditLogSection />
-
-        <SettingsCard id="settings-import" title={t('settings.importHistory')} description={t('settings.importNote')}>
-          <Link to="/settings/import" className="btn-secondary">
-            {t('settings.openImport')}
-          </Link>
-        </SettingsCard>
+      <div
+        role="tablist"
+        aria-label={t('settings.title')}
+        className="flex gap-1 overflow-x-auto rounded-2xl border border-line bg-surface p-1"
+      >
+        {TABS.map((item) => {
+          const active = tab === item.id
+          return (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              id={`settings-tab-${item.id}`}
+              aria-selected={active}
+              aria-controls={`settings-panel-${item.id}`}
+              onClick={() => selectTab(item.id)}
+              className={`min-h-11 shrink-0 whitespace-nowrap rounded-xl px-4 text-sm font-medium transition-colors duration-150 focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/25 ${
+                active ? 'bg-primary text-on-primary' : 'text-ink-500 hover:bg-page hover:text-ink-900'
+              }`}
+            >
+              {t(item.label)}
+            </button>
+          )
+        })}
       </div>
+
+      <div
+        role="tabpanel"
+        id={`settings-panel-${tab}`}
+        aria-labelledby={`settings-tab-${tab}`}
+        className="min-w-0 space-y-5"
+      >
+        {tab === 'vehicles' && <VehiclesSection />}
+        {tab === 'accounts' && <AccountsSection />}
+        {tab === 'categories' && <CategoriesSection />}
+        {tab === 'rates' && <RatesSection />}
+        {tab === 'users' && <UsersSection />}
+        {tab === 'import' && (
+          <Suspense fallback={<LoadingState />}>
+            <ImportPage embedded />
+          </Suspense>
+        )}
+        {tab === 'backup' && (
+          <>
+            <BackupSection />
+            {/* Existing functions kept with Backup: default language and audit log. */}
+            <LanguageDefaultSection />
+            <AuditLogSection />
+          </>
+        )}
       </div>
     </div>
   )

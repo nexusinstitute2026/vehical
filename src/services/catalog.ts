@@ -87,6 +87,7 @@ export async function createVehicle(input: {
   plateNumber: string
   accountId: string
   driverName: string
+  driverPhone?: string
   actorUid: string
 }): Promise<void> {
   const id = input.plateNumber.replace(/\s+/g, '').toUpperCase()
@@ -94,6 +95,7 @@ export async function createVehicle(input: {
     plateNumber: input.plateNumber.trim().toUpperCase(),
     accountId: input.accountId,
     driverName: input.driverName.trim(),
+    driverPhone: input.driverPhone?.trim() ? input.driverPhone.trim() : null,
     isActive: true,
     createdAt: serverNow(),
     updatedAt: serverNow(),
@@ -104,4 +106,15 @@ export async function createVehicle(input: {
 
 export async function setVehicleActive(vehicleId: string, isActive: boolean): Promise<void> {
   await updateDoc(doc(getDb(), VEHICLES, vehicleId), { isActive, updatedAt: serverNow() })
+}
+
+/** Phase 11: set/clear the driver's WhatsApp number on an existing vehicle. */
+export async function updateVehicleDriverPhone(
+  vehicleId: string,
+  driverPhone: string,
+): Promise<void> {
+  await updateDoc(doc(getDb(), VEHICLES, vehicleId), {
+    driverPhone: driverPhone.trim() ? driverPhone.trim() : null,
+    updatedAt: serverNow(),
+  })
 }

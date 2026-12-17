@@ -38,8 +38,14 @@ const TransactionListPage = lazy(() =>
 const DriverReportPage = lazy(() =>
   import('@/features/driver/DriverReportPage').then((m) => ({ default: m.DriverReportPage })),
 )
-const ImportPage = lazy(() =>
-  import('@/features/import/ImportPage').then((m) => ({ default: m.ImportPage })),
+const LoansPage = lazy(() =>
+  import('@/features/loans/LoansPage').then((m) => ({ default: m.LoansPage })),
+)
+const RemindersPage = lazy(() =>
+  import('@/features/reminders/RemindersPage').then((m) => ({ default: m.RemindersPage })),
+)
+const CheckDataPage = lazy(() =>
+  import('@/features/check/CheckDataPage').then((m) => ({ default: m.CheckDataPage })),
 )
 const SettingsPage = lazy(() =>
   import('@/features/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })),
@@ -51,7 +57,7 @@ function Splash() {
     <div className="flex min-h-screen items-center justify-center px-4">
       <div className="card flex items-center gap-4 px-6 py-5 text-sm font-medium text-ink-700">
         <LogoMark />
-        <span className="h-5 w-5 animate-spin rounded-full border-2 border-line border-t-brand-600" />
+        <span className="h-5 w-5 animate-spin rounded-full border-2 border-line border-t-primary" />
         {t('common.loading')}
       </div>
     </div>
@@ -71,7 +77,7 @@ function MessageScreen({
     <div className="flex min-h-screen items-center justify-center px-4 py-8">
       <div className="card w-full max-w-md p-6 sm:p-8">
         <LogoMark size="h-12 w-12 text-base" />
-        <h1 className="mt-5 text-xl font-semibold leading-snug text-ink-900">{title}</h1>
+        <h1 className="mt-5 font-display text-2xl font-medium text-ink-900">{title}</h1>
         {body && <p className="mt-2 break-words text-sm text-ink-500">{body}</p>}
         {children && <div className="mt-4 space-y-3 text-sm text-ink-500">{children}</div>}
       </div>
@@ -130,11 +136,14 @@ function GateScreens() {
 
 /** Subscribes to Firestore default language only when Firebase is configured & user is signed in. */
 function PreferencesSync() {
-  const { status } = useAuth()
+  const { status, profile } = useAuth()
   const { applyDefaultLang } = useI18n()
 
   useEffect(() => {
     if (!isFirebaseConfigured || status !== 'signedIn') return
+    // Phase 11: a driver defaults to Sinhala (DriverLanguageDefault below),
+    // not to the owner's stored default language.
+    if (profile?.role === 'driver') return
     try {
       return watchPreferences(
         (prefs) => applyDefaultLang(prefs.defaultLanguage),
@@ -143,7 +152,25 @@ function PreferencesSync() {
     } catch {
       return undefined
     }
-  }, [status, applyDefaultLang])
+  }, [status, profile?.role, applyDefaultLang])
+
+  return null
+}
+
+/**
+ * Phase 11: a driver login opens in Sinhala by default. applyDefaultLang
+ * does not save a preference, so an explicit EN/සිං toggle by the driver
+ * (which does save) always wins on later visits.
+ */
+function DriverLanguageDefault() {
+  const { status, profile } = useAuth()
+  const { applyDefaultLang } = useI18n()
+
+  useEffect(() => {
+    if (status === 'signedIn' && profile?.role === 'driver') {
+      applyDefaultLang('si')
+    }
+  }, [status, profile?.role, applyDefaultLang])
 
   return null
 }
@@ -185,6 +212,7 @@ export default function App() {
   return (
     <Suspense fallback={<Splash />}>
       <PreferencesSync />
+      <DriverLanguageDefault />
       <PeriodProvider>
       <Routes>
         <Route path="/login" element={<Navigate to={homeFor(profile!.role)} replace />} />
@@ -244,7 +272,7 @@ export default function App() {
               path="accounts"
               element={
                 <RequireRole roles={[...managerRoles]}>
-                  <LedgerPage variant="accounts" />
+                  <LedgerPage />
                 </RequireRole>
               }
             />
@@ -258,12 +286,33 @@ export default function App() {
             />
             <Route path="driver-fuel" element={<DriverReportPage />} />
             <Route
-              path="settings/import"
+              path="loans"
               element={
-                <RequireRole roles={['admin']}>
-                  <ImportPage />
+                <RequireRole roles={[...managerRoles]}>
+                  <LoansPage />
                 </RequireRole>
               }
+            />
+            <Route
+              path="reminders"
+              element={
+                <RequireRole roles={[...managerRoles]}>
+                  <RemindersPage />
+                </RequireRole>
+              }
+            />
+            <Route
+              path="check-data"
+              element={
+                <RequireRole roles={[...managerRoles]}>
+                  <CheckDataPage />
+                </RequireRole>
+              }
+            />
+            {/* Import lives inside Settings (Phase 6); old URL lands on its tab. */}
+            <Route
+              path="settings/import"
+              element={<Navigate to="/settings?tab=import" replace />}
             />
             <Route
               path="settings"

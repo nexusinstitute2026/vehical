@@ -20,11 +20,11 @@ export function MonthSelector({ idPrefix = 'period' }: { idPrefix?: string }) {
         : t('common.custom')
 
   const stepButton =
-    'flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-ink-500 transition-colors duration-150 hover:bg-white hover:text-ink-900 focus:outline-none focus-visible:ring-4 focus-visible:ring-brand-600/25 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent'
+    'flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-ink-500 transition-colors duration-150 hover:bg-subtle hover:text-ink-900 focus:outline-none focus-visible:ring-4 focus-visible:ring-brand-600/25 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent'
 
   const chip = (active: boolean) =>
     `min-h-10 shrink-0 rounded-md px-3.5 text-sm font-medium transition-colors duration-150 focus:outline-none focus-visible:ring-4 focus-visible:ring-brand-600/25 ${
-      active ? 'bg-white text-ink-900 shadow-sm' : 'text-ink-500 hover:text-ink-900'
+      active ? 'bg-primary text-on-primary' : 'text-ink-500 hover:text-ink-900'
     }`
 
   return (
@@ -33,7 +33,7 @@ export function MonthSelector({ idPrefix = 'period' }: { idPrefix?: string }) {
         <div
           role="group"
           aria-label={t('period.label')}
-          className="flex items-center gap-1 rounded-lg bg-subtle p-1 ring-1 ring-line"
+          className="flex items-center gap-1 rounded-lg border border-line bg-surface p-1"
         >
           <button
             type="button"
@@ -45,7 +45,7 @@ export function MonthSelector({ idPrefix = 'period' }: { idPrefix?: string }) {
           </button>
           <span
             aria-live="polite"
-            className="min-w-36 px-1 text-center text-sm font-semibold text-ink-900"
+            className="min-w-36 px-1 text-center font-display text-base font-medium text-ink-900"
           >
             {label}
           </span>
@@ -60,7 +60,7 @@ export function MonthSelector({ idPrefix = 'period' }: { idPrefix?: string }) {
           </button>
         </div>
 
-        <div role="group" aria-label={t('period.label')} className="flex gap-1 rounded-lg bg-subtle p-1 ring-1 ring-line">
+        <div role="group" aria-label={t('period.label')} className="flex gap-1 rounded-lg border border-line bg-surface p-1">
           <button
             type="button"
             aria-pressed={period.kind === 'month' && period.month === currentMonthKey()}

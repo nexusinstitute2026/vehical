@@ -95,10 +95,10 @@ function CutoffToggle({
   t: Translate
 }) {
   return (
-    <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border border-line bg-white p-3 text-sm text-ink-700">
+    <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border border-line bg-surface p-3 text-sm text-ink-700">
       <input
         type="checkbox"
-        className="mt-0.5 h-4 w-4 shrink-0 accent-[#0F766E]"
+        className="mt-0.5 h-4 w-4 shrink-0 accent-[#1b4a38]"
         checked={checked}
         disabled={disabled}
         onChange={(event) => onChange(event.target.checked)}
@@ -125,7 +125,7 @@ function Stepper({ step, t }: { step: Step; t: Translate }) {
             <span
               className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-semibold ${
                 active
-                  ? 'bg-brand-600 text-white'
+                  ? 'bg-primary text-on-primary'
                   : done
                     ? 'bg-success-soft text-success ring-1 ring-success/25'
                     : 'bg-subtle text-ink-500 ring-1 ring-line'
@@ -232,7 +232,8 @@ function ConflictsTable({ conflicts, t }: { conflicts: ImportConflict[]; t: Tran
   )
 }
 
-export function ImportPage() {
+/** Embedded inside Settings → Import data (Phase 6); the page header is then Settings'. */
+export function ImportPage({ embedded = false }: { embedded?: boolean }) {
   const profile = useProfile()
   const { t, locale } = useI18n()
   const isAdmin = profile.role === 'admin'
@@ -432,7 +433,9 @@ export function ImportPage() {
   if (!isAdmin) {
     return (
       <div>
-        <PageHeader title={t('import.title')} subtitle={t('import.subtitle')} icon="import" />
+        {!embedded && (
+          <PageHeader title={t('import.title')} subtitle={t('import.subtitle')} icon="import" />
+        )}
         <Notice tone="warning">{t('import.adminOnly')}</Notice>
       </div>
     )
@@ -440,7 +443,9 @@ export function ImportPage() {
 
   return (
     <div>
-      <PageHeader title={t('import.title')} subtitle={t('import.subtitle')} icon="import" />
+      {!embedded && (
+        <PageHeader title={t('import.title')} subtitle={t('import.subtitle')} icon="import" />
+      )}
       <Stepper step={step} t={t} />
 
       {notice && (

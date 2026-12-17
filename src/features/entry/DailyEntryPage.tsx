@@ -16,6 +16,7 @@ import { formatKm, formatLiters, formatLkr, formatNumber } from '@/lib/format'
 import { toAppError } from '@/lib/errors'
 import { useI18n } from '@/lib/i18n'
 import { listVehicles } from '@/services/catalog'
+import { DriverEntryPage } from '@/features/driver/DriverEntryPage'
 import { getRates } from '@/services/settings'
 import {
   findLogForDate,
@@ -434,7 +435,7 @@ function DailyEntryForm({
 
       <form onSubmit={onSubmit} noValidate className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
         <section className="card p-4 sm:p-6">
-          <h2 className="mb-5 flex items-center gap-3 text-lg font-semibold  text-ink-900">
+          <h2 className="mb-5 flex items-center gap-3 font-display text-xl font-medium text-ink-900">
             <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-subtle text-[13px] font-semibold text-ink-700 ring-1 ring-line">1</span>
             {t('entry.stepDetails')}
           </h2>
@@ -604,7 +605,7 @@ function DailyEntryForm({
               <label className="flex min-h-9 cursor-pointer items-center gap-2.5 text-sm font-medium text-ink-900">
                 <input
                   type="checkbox"
-                  className="h-4 w-4 rounded border-line accent-[#0F766E]"
+                  className="h-4 w-4 rounded border-line accent-[#1b4a38]"
                   checked={manualEnabled}
                   disabled={formDisabled}
                   onChange={(event) => {
@@ -639,7 +640,7 @@ function DailyEntryForm({
             </div>
           )}
 
-          <h2 className="mb-4 mt-8 flex items-center gap-3 text-lg font-semibold  text-ink-900">
+          <h2 className="mb-4 mt-8 flex items-center gap-3 font-display text-xl font-medium text-ink-900">
             <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-subtle text-[13px] font-semibold text-ink-700 ring-1 ring-line">2</span>
             {t('entry.stepProof')}
           </h2>
@@ -682,7 +683,7 @@ function DailyEntryForm({
             <FieldError message={errors.proofUrl} />
           </div>
 
-          <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-10 mt-6 rounded-xl border border-line bg-white p-2 shadow-lg lg:static lg:border-0 lg:p-0 lg:shadow-none">
+          <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-10 mt-6 rounded-2xl border border-line bg-surface p-2 shadow-lg lg:static lg:border-0 lg:p-0 lg:shadow-none">
             <button type="submit" className="btn-primary min-h-12 w-full lg:w-auto lg:min-w-44" disabled={formDisabled}>
               <Icon name="check" className="h-5 w-5" />
               {saving ? t('common.saving') : t('common.save')}
@@ -691,8 +692,8 @@ function DailyEntryForm({
         </section>
 
         <aside className="card overflow-hidden lg:sticky lg:top-20">
-          <div className="relative overflow-hidden     px-5 py-4">
-            <h2 className="flex items-center gap-2 text-base font-semibold  text-white"><Icon name="coins" className="h-5 w-5" />{t('entry.calc')}</h2>
+          <div className="relative overflow-hidden bg-primary px-5 py-4">
+            <h2 className="flex items-center gap-2 font-display text-lg font-medium text-on-primary"><Icon name="coins" className="h-5 w-5" />{t('entry.calc')}</h2>
           </div>
           <dl className="divide-y divide-line">
             <div className="flex items-center justify-between gap-3 px-5 py-3.5">
@@ -719,11 +720,11 @@ function DailyEntryForm({
                 {formatLkr(economics.fuelCostLkr)}
               </dd>
             </div>
-            <div className="    px-5 py-4">
+            <div className="bg-primary-soft px-5 py-4">
               <div className="flex items-center justify-between gap-3">
                 <dt className="text-sm font-semibold text-ink-900">{t('entry.remain')}</dt>
                 <dd
-                  className={`tnum text-2xl font-semibold  ${
+                  className={`tnum font-display text-2xl font-medium ${
                     remainNegative ? 'text-danger' : 'text-success'
                   }`}
                 >
@@ -757,7 +758,18 @@ function DailyEntryForm({
   )
 }
 
+/**
+ * /daily/add and /daily/:logId/edit. A driver always gets the simple
+ * Phase 11 screen (Sinhala-first, one phone screen); admin/manager get
+ * the full form below. Both save through saveVehicleLog.
+ */
 export function DailyEntryPage() {
+  const profile = useProfile()
+  if (profile.role === 'driver') return <DriverEntryPage />
+  return <AdminDailyEntryPage />
+}
+
+function AdminDailyEntryPage() {
   const { t } = useI18n()
   const profile = useProfile()
   const params = useParams<{ logId?: string }>()

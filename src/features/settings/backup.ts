@@ -2,7 +2,15 @@ import { listImportBatches } from '@/features/import/engine/commit'
 import { todayBusinessDate } from '@/lib/dates'
 import { listRecentAudit } from '@/services/audit'
 import { listAccounts, listVehicles } from '@/services/catalog'
-import { getRates, listRateHistory } from '@/services/settings'
+import { listLoans } from '@/services/loans'
+import { listReminders } from '@/services/reminders'
+import { listDataChecks } from '@/services/dataChecks'
+import {
+  getPreferences,
+  getRates,
+  getRepaymentCategories,
+  listRateHistory,
+} from '@/services/settings'
 import { listTransactionsInRange } from '@/services/transactions'
 import { listUsers } from '@/services/users'
 import { listVehicleLogs } from '@/services/vehicleLogs'
@@ -25,8 +33,13 @@ export interface FleetBackup {
     users: unknown
     transactions: unknown
     vehicleLogs: unknown
+    loans: unknown
+    reminders: unknown
+    dataChecks: unknown
     rates: unknown
     rateHistory: unknown
+    repaymentCategories: string[]
+    preferences: unknown
     importBatches: ImportBatch[]
     auditLogs: unknown
   }
@@ -39,8 +52,13 @@ export async function buildBackup(uid: string): Promise<FleetBackup> {
     users,
     transactions,
     vehicleLogs,
+    loans,
+    reminders,
+    dataChecks,
     rates,
     rateHistory,
+    repaymentCategories,
+    preferences,
     auditLogs,
     importBatches,
   ] = await Promise.all([
@@ -49,8 +67,13 @@ export async function buildBackup(uid: string): Promise<FleetBackup> {
     listUsers(),
     listTransactionsInRange({ from: null, to: null }),
     listVehicleLogs({ from: null, to: null }),
+    listLoans(),
+    listReminders(),
+    listDataChecks(),
     getRates(),
     listRateHistory(100),
+    getRepaymentCategories(),
+    getPreferences(),
     listRecentAudit(200),
     loadImportBatches(),
   ])
@@ -64,8 +87,13 @@ export async function buildBackup(uid: string): Promise<FleetBackup> {
       users,
       transactions,
       vehicleLogs,
+      loans,
+      reminders,
+      dataChecks,
       rates,
       rateHistory,
+      repaymentCategories,
+      preferences,
       importBatches,
       auditLogs,
     },
@@ -102,6 +130,9 @@ const TXN_CSV_COLUMNS = [
   'category',
   'amountLkr',
   'netImpactLkr',
+  'principalLkr',
+  'interestLkr',
+  'loanId',
   'includeInAccountsLedger',
   'linkedVehicleLogId',
   'notes',

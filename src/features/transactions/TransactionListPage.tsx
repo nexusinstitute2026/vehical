@@ -18,13 +18,27 @@ import { Notice } from '@/components/Notice'
 import { ProofLink } from '@/components/ProofLink'
 import { errorMessageKey } from '@/components/errorMessage'
 import { useAsyncData } from '@/hooks/useAsync'
-import { categoryTotals, otherIncomeSplit } from '@/domain/ledger'
+import {
+  categoryTotals,
+  isIncompleteRepayment,
+  isRepaymentTxn,
+  otherIncomeSplit,
+} from '@/domain/ledger'
 import { formatBusinessDate } from '@/lib/dates'
 import { formatLkr, formatNumber, formatPercent } from '@/lib/format'
 import { useI18n } from '@/lib/i18n'
 import { listAccounts } from '@/services/catalog'
+import { listLoans } from '@/services/loans'
+import { getRepaymentCategories } from '@/services/settings'
 import { listTransactionsInRange, softDeleteTransaction } from '@/services/transactions'
-import { SEED_CATEGORIES, type Account, type Transaction, type TxnType } from '@/types/models'
+import {
+  DEFAULT_REPAYMENT_CATEGORIES,
+  SEED_CATEGORIES,
+  type Account,
+  type Loan,
+  type Transaction,
+  type TxnType,
+} from '@/types/models'
 
 export type TransactionListKind = 'expenses' | 'otherIncome'
 
@@ -32,6 +46,8 @@ type Banner = { tone: 'success' | 'info' | 'error'; text: string }
 
 const EMPTY_ACCOUNTS: Account[] = []
 const EMPTY_TXNS: Transaction[] = []
+const DEFAULT_REPAYMENT_LIST: string[] = [...DEFAULT_REPAYMENT_CATEGORIES]
+const EMPTY_LOANS: Loan[] = []
 const PAGE_SIZE = 50
 
 /**
@@ -55,6 +71,10 @@ export function TransactionListPage({ kind }: { kind: TransactionListKind }) {
   const [category, setCategory] = useState('all')
   const [search, setSearch] = useState('')
   const [includePreLedger, setIncludePreLedger] = useState(false)
+  /* Deep link from Home: /expenses?filter=needs-interest (Phase 7). */
+  const [needsInterestOnly, setNeedsInterestOnly] = useState(
+    () => isExpenses && searchParams.get('filter') === 'needs-interest',
+  )
   const [shown, setShown] = useState(PAGE_SIZE)
   const [exporting, setExporting] = useState(false)
   const [banner, setBanner] = useState<Banner | null>(() => {
@@ -71,15 +91,25 @@ export function TransactionListPage({ kind }: { kind: TransactionListKind }) {
   }, [searchParams, setSearchParams])
 
   const query = useAsyncData(async () => {
-    const [accounts, txns] = await Promise.all([
+    const [accounts, txns, repaymentCategories, loans] = await Promise.all([
       listAccounts(true),
       listTransactionsInRange({ from, to }),
+      getRepaymentCategories().catch(() => [...DEFAULT_REPAYMENT_CATEGORIES]),
+      isExpenses ? listLoans().catch(() => EMPTY_LOANS) : Promise.resolve(EMPTY_LOANS),
     ])
-    return { accounts, txns }
+    return { accounts, txns, repaymentCategories, loans }
+    // isExpenses is fixed for the page instance.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [from, to])
 
   const accounts = query.data?.accounts ?? EMPTY_ACCOUNTS
   const allTxns = query.data?.txns ?? EMPTY_TXNS
+  const repaymentCategories = query.data?.repaymentCategories ?? DEFAULT_REPAYMENT_LIST
+  const loanNames = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const loan of query.data?.loans ?? EMPTY_LOANS) map.set(loan.id, loan.name)
+    return map
+  }, [query.data?.loans])
 
   const activeAccounts = useMemo(
     () => accounts.filter((account) => account.isActive !== false),
@@ -116,19 +146,24 @@ export function TransactionListPage({ kind }: { kind: TransactionListKind }) {
       pageTxns.filter(
         (txn) =>
           (accountId === 'all' || txn.accountId === accountId) &&
-          (category === 'all' || txn.category === category),
+          (category === 'all' || txn.category === category) &&
+          (!needsInterestOnly || isIncompleteRepayment(txn, repaymentCategories)),
       ),
-    [pageTxns, accountId, category],
+    [pageTxns, accountId, category, needsInterestOnly, repaymentCategories],
   )
 
   /* Breakdown ignores the category filter so another category stays tappable. */
   const categories = useMemo(
     () =>
       categoryTotals(
-        pageTxns.filter((txn) => accountId === 'all' || txn.accountId === accountId),
+        pageTxns.filter(
+          (txn) =>
+            (accountId === 'all' || txn.accountId === accountId) &&
+            (!needsInterestOnly || isIncompleteRepayment(txn, repaymentCategories)),
+        ),
         type,
       ),
-    [pageTxns, accountId, type],
+    [pageTxns, accountId, type, needsInterestOnly, repaymentCategories],
   )
   const split = useMemo(() => otherIncomeSplit(accounts, summaryTxns), [accounts, summaryTxns])
   const expenseSummary = useMemo(() => {
@@ -199,6 +234,9 @@ export function TransactionListPage({ kind }: { kind: TransactionListKind }) {
         Category: row.category,
         AmountLkr: row.amountLkr,
         NetImpactLkr: row.netImpactLkr,
+        PrincipalLkr: row.principalLkr ?? '',
+        InterestLkr: row.interestLkr ?? '',
+        LoanId: row.loanId ?? '',
         InLedger: row.includeInAccountsLedger ? 'yes' : 'no',
         Notes: row.notes,
         Proof: row.proofUrl ?? '',
@@ -215,6 +253,34 @@ export function TransactionListPage({ kind }: { kind: TransactionListKind }) {
     } finally {
       setExporting(false)
     }
+  }
+
+  /* Phase 7: repayment rows show their interest/principal split, or that
+     the interest still needs entering. */
+  const repaymentInfo = (row: Transaction) => {
+    if (!isExpenses || !isRepaymentTxn(row, repaymentCategories)) return null
+    const loanBadge = row.loanId ? (
+      <Badge tone="brand">{loanNames.get(row.loanId) ?? t('txn.repaymentBadge')}</Badge>
+    ) : null
+    if (row.interestLkr == null) {
+      return (
+        <>
+          {loanBadge}
+          <Badge tone="warning">{t('expenses.interestNeeded')}</Badge>
+        </>
+      )
+    }
+    return (
+      <>
+        {loanBadge}
+        <span className="tnum text-xs text-ink-500">
+          {t('expenses.splitLine', {
+            interest: formatLkr(row.interestLkr),
+            principal: formatLkr(row.principalLkr ?? row.amountLkr - row.interestLkr),
+          })}
+        </span>
+      </>
+    )
   }
 
   const financingBadge = (row: Transaction) => {
@@ -360,7 +426,7 @@ export function TransactionListPage({ kind }: { kind: TransactionListKind }) {
           <label className="flex min-h-10 cursor-pointer items-center gap-2.5 text-sm font-medium text-ink-700">
             <input
               type="checkbox"
-              className="h-4 w-4 rounded border-line accent-[#0F766E]"
+              className="h-4 w-4 rounded border-line accent-[#1b4a38]"
               checked={includePreLedger}
               onChange={(event) => {
                 setIncludePreLedger(event.target.checked)
@@ -371,6 +437,21 @@ export function TransactionListPage({ kind }: { kind: TransactionListKind }) {
           </label>
           <p className="text-xs text-ink-500">{t('txnList.searchAll')}</p>
         </div>
+        {isExpenses && (
+          <label className="flex min-h-10 cursor-pointer items-center gap-2.5 text-sm font-medium text-ink-700">
+            <input
+              type="checkbox"
+              className="h-4 w-4 rounded border-line accent-[#1b4a38]"
+              checked={needsInterestOnly}
+              onChange={(event) => {
+                setNeedsInterestOnly(event.target.checked)
+                resetShown()
+              }}
+            />
+            {t('expenses.needsInterestFilter')}
+          </label>
+        )}
+        {needsInterestOnly && <Notice tone="warning">{t('expenses.needsInterestHelp')}</Notice>}
         {includePreLedger && <Notice tone="warning">{t('ledger.preLedgerNote')}</Notice>}
       </div>
 
@@ -444,7 +525,7 @@ export function TransactionListPage({ kind }: { kind: TransactionListKind }) {
           {categories.length > 0 && (
             <section className="card overflow-hidden">
               <div className="border-b border-line px-4 py-4 sm:px-5">
-                <h2 className="text-base font-semibold text-ink-900">
+                <h2 className="font-display text-xl font-medium text-ink-900">
                   {t(isExpenses ? 'expenses.byCategory' : 'otherIncome.byCategory')}
                 </h2>
                 <p className="mt-0.5 text-sm text-ink-500">{t('dashboard.preLedgerNote')}</p>
@@ -481,7 +562,7 @@ export function TransactionListPage({ kind }: { kind: TransactionListKind }) {
                       </span>
                       <span className="mt-2 block h-1.5 overflow-hidden rounded-full bg-subtle" aria-hidden>
                         <span
-                          className={`block h-full rounded-full ${isExpenses ? 'bg-danger/70' : 'bg-brand-600/70'}`}
+                          className={`block h-full rounded-full ${'bg-primary'}`}
                           style={{ width: `${Math.min(100, Math.max(0, row.sharePct))}%` }}
                         />
                       </span>
@@ -501,7 +582,7 @@ export function TransactionListPage({ kind }: { kind: TransactionListKind }) {
           ) : (
             <section className="card overflow-hidden">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-4 sm:px-5">
-                <h2 className="text-base font-semibold text-ink-900">
+                <h2 className="font-display text-xl font-medium text-ink-900">
                   {t('ledger.transactions')}
                 </h2>
                 <p className="text-sm text-ink-500">
@@ -538,6 +619,7 @@ export function TransactionListPage({ kind }: { kind: TransactionListKind }) {
                             <span className="flex flex-wrap items-center gap-1.5">
                               {row.category}
                               {financingBadge(row)}
+                              {repaymentInfo(row)}
                               {excluded && <Badge tone="warning">{t('ledger.excluded')}</Badge>}
                             </span>
                           </td>
@@ -587,6 +669,7 @@ export function TransactionListPage({ kind }: { kind: TransactionListKind }) {
                         {' · '}
                         {accountNames.get(row.accountId) ?? row.accountId}
                       </p>
+                      {repaymentInfo(row) && <p className="mt-1">{repaymentInfo(row)}</p>}
                       <p
                         className={`tnum mt-2 text-base font-semibold ${
                           isExpenses ? 'text-danger' : 'text-success'

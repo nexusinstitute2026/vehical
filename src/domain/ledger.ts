@@ -1,10 +1,12 @@
-import type {
-  Account,
-  LedgerTotals,
-  Transaction,
-  VehicleLog,
+import {
+  DEFAULT_REPAYMENT_CATEGORIES,
+  type Account,
+  type LedgerTotals,
+  type Transaction,
+  type VehicleLog,
 } from '@/types/models'
 import { round2 } from '@/domain/calc'
+import { normalizeCategory } from '@/domain/normalize'
 import { isWithinRange, type DateRange } from '@/lib/dates'
 
 type TxnLike = Pick<
@@ -50,7 +52,7 @@ export function summarizeLedger(transactions: TxnLike[]): LedgerTotals {
 export interface ProfitSplitTotals {
   /** Operating income: money the business earned (vehicle, cash and unknown accounts). */
   earned: number
-  /** All expenses. Phase 7 later splits loan repayments into principal vs interest. */
+  /** All expenses, loan repayments included (see trueProfit for the split). */
   spent: number
   /** Earned − Spent. Borrowed money never inflates this. */
   profit: number
@@ -91,6 +93,174 @@ export function profitSplit(
     spent: round2(spent),
     profit: round2(earned - spent),
     borrowed: round2(borrowed),
+  }
+}
+
+/* ------------------------------------------------------- Phase 7: true profit */
+
+/**
+ * The fields true profit needs from an expense. `loanId` arrives in Phase 8;
+ * the logic already honours it so a repayment linked to a loan counts as a
+ * repayment whatever its category.
+ */
+export type RepaymentTxnLike = TxnLike & {
+  accountId: string
+  category: string
+  principalLkr?: number | null
+  interestLkr?: number | null
+  loanId?: string | null
+}
+
+/** Clean a stored/edited repayment-category list: normalized, deduped, sorted. */
+export function sanitizeRepaymentCategories(values: unknown): string[] {
+  if (!Array.isArray(values)) return [...DEFAULT_REPAYMENT_CATEGORIES]
+  const set = new Set<string>()
+  for (const value of values) {
+    const category = normalizeCategory(value)
+    if (category) set.add(category)
+  }
+  return [...set].sort((a, b) => a.localeCompare(b))
+}
+
+function repaymentCategorySet(categories: readonly string[]): Set<string> {
+  return new Set(
+    categories.map((category) => normalizeCategory(category).toLowerCase()).filter(Boolean),
+  )
+}
+
+/** True when an expense category is configured as a loan/finance repayment. */
+export function isRepaymentCategory(
+  category: string,
+  repaymentCategories: readonly string[] = DEFAULT_REPAYMENT_CATEGORIES,
+): boolean {
+  return repaymentCategorySet(repaymentCategories).has(
+    normalizeCategory(category).toLowerCase(),
+  )
+}
+
+/**
+ * True when an expense is a loan repayment: its category is configured as a
+ * repayment category, or (Phase 8) it is linked to a loan.
+ */
+export function isRepaymentTxn(
+  txn: Pick<RepaymentTxnLike, 'type' | 'category' | 'loanId'>,
+  repaymentCategories: readonly string[] = DEFAULT_REPAYMENT_CATEGORIES,
+): boolean {
+  if (txn.type !== 'expense') return false
+  if (txn.loanId) return true
+  return isRepaymentCategory(txn.category, repaymentCategories)
+}
+
+/**
+ * A repayment whose interest part is known and usable. Anything else
+ * (missing, not a number, outside 0..amount) is "incomplete": the split is
+ * never guessed.
+ */
+export function repaymentInterestLkr(
+  txn: Pick<RepaymentTxnLike, 'amountLkr' | 'interestLkr'>,
+): number | null {
+  const interest = txn.interestLkr
+  if (typeof interest !== 'number' || !Number.isFinite(interest)) return null
+  if (interest < 0 || interest > txn.amountLkr) return null
+  return interest
+}
+
+/** A live repayment that still needs its interest amount entered. */
+export function isIncompleteRepayment(
+  txn: RepaymentTxnLike,
+  repaymentCategories: readonly string[] = DEFAULT_REPAYMENT_CATEGORIES,
+): boolean {
+  if (txn.deletedAt || !txn.includeInAccountsLedger) return false
+  if (!Number.isFinite(txn.amountLkr) || txn.amountLkr <= 0) return false
+  return isRepaymentTxn(txn, repaymentCategories) && repaymentInterestLkr(txn) === null
+}
+
+export interface TrueProfitTotals {
+  /** Operating income (same split as profitSplit). */
+  earned: number
+  /** Financing income: loan/investment accounts, shown separately. */
+  borrowed: number
+  /** All expenses, repayments included. */
+  spent: number
+  /** All expenses except loan repayments. */
+  runningExpenses: number
+  /** Loan repayments (principal + interest together). */
+  repayments: number
+  /** Known interest part of repayments — the only repayment cost. */
+  interest: number
+  /** Earned − running expenses − interest. */
+  businessProfit: number
+  /** All money in (earned + borrowed). */
+  cashIn: number
+  /** All money out (every expense). */
+  cashOut: number
+  /** Cash in − cash out. */
+  cashLeft: number
+  /** Repayments with no interest entered; business profit is incomplete. */
+  incompleteRepayments: number
+}
+
+/**
+ * Phase 7 true profit. Repaying borrowed money is not a business cost; only
+ * the interest is. So Home shows two numbers instead of one profit:
+ *   Business profit = Earned − running expenses − interest
+ *   Cash left       = all money in − all money out
+ * A repayment with no interest entered is excluded from running expenses and
+ * counted in incompleteRepayments — its interest is never guessed, so
+ * business profit is understated-cost until the owner fills it in. Cash left
+ * is always exact. Same inclusion rules as profitSplit.
+ */
+export function trueProfit(
+  accounts: Pick<Account, 'id' | 'type'>[],
+  transactions: RepaymentTxnLike[],
+  repaymentCategories: readonly string[] = DEFAULT_REPAYMENT_CATEGORIES,
+): TrueProfitTotals {
+  const typeByAccount = new Map(accounts.map((account) => [account.id, account.type]))
+  const repaymentSet = repaymentCategorySet(repaymentCategories)
+  let earned = 0
+  let borrowed = 0
+  let runningExpenses = 0
+  let repayments = 0
+  let interest = 0
+  let incompleteRepayments = 0
+
+  for (const txn of transactions) {
+    if (txn.deletedAt) continue
+    if (!txn.includeInAccountsLedger) continue
+    if (!Number.isFinite(txn.amountLkr) || txn.amountLkr <= 0) continue
+    if (txn.type === 'income') {
+      const accountType = typeByAccount.get(txn.accountId)
+      if (accountType === 'loan' || accountType === 'investment') borrowed += txn.amountLkr
+      else earned += txn.amountLkr
+      continue
+    }
+    const isRepayment =
+      Boolean(txn.loanId) ||
+      repaymentSet.has(normalizeCategory(txn.category).toLowerCase())
+    if (!isRepayment) {
+      runningExpenses += txn.amountLkr
+      continue
+    }
+    repayments += txn.amountLkr
+    const knownInterest = repaymentInterestLkr(txn)
+    if (knownInterest === null) incompleteRepayments += 1
+    else interest += knownInterest
+  }
+
+  const spent = runningExpenses + repayments
+  const cashIn = earned + borrowed
+  return {
+    earned: round2(earned),
+    borrowed: round2(borrowed),
+    spent: round2(spent),
+    runningExpenses: round2(runningExpenses),
+    repayments: round2(repayments),
+    interest: round2(interest),
+    businessProfit: round2(earned - runningExpenses - interest),
+    cashIn: round2(cashIn),
+    cashOut: round2(spent),
+    cashLeft: round2(cashIn - spent),
+    incompleteRepayments,
   }
 }
 

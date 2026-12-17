@@ -7,7 +7,7 @@ describe('legacy URL redirects', () => {
     expect(legacyRedirect('/logs', '')).toBe('/daily')
     expect(legacyRedirect('/ledger', '')).toBe('/accounts')
     expect(legacyRedirect('/driver-report', '')).toBe('/driver-fuel')
-    expect(legacyRedirect('/import', '')).toBe('/settings/import')
+    expect(legacyRedirect('/import', '')).toBe('/settings?tab=import')
   })
 
   it('preserves query params such as edit ids and created banners', () => {
