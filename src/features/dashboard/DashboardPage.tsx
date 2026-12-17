@@ -32,14 +32,22 @@ const EMPTY_TXNS: Transaction[] = []
 const EMPTY_LOGS: VehicleLog[] = []
 
 const COLORS = {
-  income: '#059669',
-  fuel: '#f59e0b',
-  remain: '#0284c7',
-  grid: '#ccfbf1',
-  axis: '#5b7a72',
+  income: '#0F766E',
+  fuel: '#475467',
+  remain: '#2E90FA',
+  grid: '#EAECF0',
+  axis: '#667085',
 }
 
-const CATEGORY_COLORS = ['#0d9488', '#f59e0b', '#0ea5e9', '#f43f5e', '#8b5cf6', '#84cc16', '#fb923c']
+const CATEGORY_COLORS = ['#0F766E', '#475467', '#2E90FA', '#98A2B3', '#B54708']
+
+const TOOLTIP_STYLE = {
+  borderRadius: 8,
+  border: '1px solid #E4E7EC',
+  boxShadow: '0 4px 12px rgb(16 24 40 / 0.08)',
+  fontSize: 12,
+  color: '#101828',
+}
 
 function ChartPanel({
   title,
@@ -56,16 +64,16 @@ function ChartPanel({
 }) {
   const { t } = useI18n()
   return (
-    <section className="card animate-pop overflow-hidden p-5 sm:p-6">
+    <section className="card overflow-hidden p-4 sm:p-5">
       <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
-          <h2 className="flex items-center gap-2 text-base font-extrabold tracking-tight text-teal-950"><span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full bg-gradient-to-br from-amber-400 to-rose-400" />{title}</h2>
-          {subtitle && <p className="mt-0.5 text-xs text-slate-500">{subtitle}</p>}
+          <h2 className="flex items-center gap-2 text-base font-semibold  text-ink-900"><span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full   " />{title}</h2>
+          {subtitle && <p className="mt-0.5 text-sm text-ink-500">{subtitle}</p>}
         </div>
         {actions}
       </div>
       {isEmpty ? (
-        <p className="flex h-52 items-center justify-center rounded-3xl border-[3px] border-dashed border-teal-500/30 bg-teal-50/60 px-4 text-center text-sm font-bold text-teal-900/60">
+        <p className="flex h-52 items-center justify-center rounded-lg border border-dashed border-line-strong bg-subtle px-4 text-center text-sm text-ink-500">
           {t('dashboard.chartEmpty')}
         </p>
       ) : (
@@ -141,10 +149,8 @@ export function DashboardPage() {
       type="button"
       aria-pressed={metric === key}
       onClick={() => setMetric(key)}
-      className={`min-h-11 rounded-full px-4 text-xs font-extrabold transition focus:outline-none focus-visible:ring-4 focus-visible:ring-amber-300/70 active:scale-[0.97] ${
-        metric === key
-          ? 'bg-gradient-to-r from-teal-600 to-emerald-500 text-white shadow-lg shadow-emerald-600/30'
-          : 'border-2 border-teal-600/15 bg-white text-teal-950/70 hover:border-teal-500/40 hover:bg-teal-50'
+      className={`min-h-9 rounded-md px-3 text-[13px] font-medium transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 ${
+        metric === key ? 'bg-white text-ink-900 shadow-sm' : 'text-ink-500 hover:text-ink-900'
       }`}
     >
       {label}
@@ -155,9 +161,9 @@ export function DashboardPage() {
     <div className="space-y-5">
       <PageHeader title={t('dashboard.title')} subtitle={t('dashboard.subtitle')} icon="dashboard" />
 
-      <div className="card animate-pop space-y-1.5 p-4 sm:p-5">
+      <div className="card space-y-2 p-4 sm:p-5">
         <DateRangeFilter value={filter} onChange={setFilter} idPrefix="dash-range" />
-        <p className="px-1 text-xs text-slate-500">{t('dashboard.preLedgerNote')}</p>
+        <p className="text-xs text-ink-500">{t('dashboard.preLedgerNote')}</p>
       </div>
 
       {query.loading && !query.data ? (
@@ -175,73 +181,87 @@ export function DashboardPage() {
             <ErrorState message={t(errorMessageKey(query.error))} onRetry={query.reload} />
           )}
 
-          <section className="animate-pop relative overflow-hidden rounded-[2rem] bg-gradient-to-br from-teal-700 via-emerald-600 to-sky-600 p-6 text-white shadow-2xl shadow-emerald-900/30 sm:p-8">
-            <span aria-hidden className="absolute -right-14 -top-20 h-60 w-60 rounded-full bg-amber-300/35 blur-3xl" />
-            <span aria-hidden className="absolute -bottom-24 left-1/3 h-56 w-56 rounded-full bg-sky-300/30 blur-3xl" />
-            <div className="relative flex flex-wrap items-end justify-between gap-5">
-              <div className="min-w-0">
-                <p className="flex items-center gap-2 text-xs font-black uppercase tracking-[0.18em] text-teal-100">
-                  <Icon name="scale" className="h-4 w-4" />
+          <section className="card p-4 sm:p-6">
+            <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-[1.5fr_1fr_1fr_1fr] xl:gap-0">
+              <div className="xl:pr-6">
+                <p className="flex flex-wrap items-center gap-2 text-[13px] font-medium text-ink-500">
                   {t('dashboard.netBalance')}
-                  <span className="rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] tracking-wide ring-1 ring-white/30">
+                  <span className="rounded-md border border-line bg-subtle px-2 py-0.5 text-xs font-medium text-ink-700">
                     KE0595
                   </span>
                 </p>
-                <p className="tnum mt-2 break-words text-4xl font-black leading-none tracking-tight sm:text-5xl">
+                <p
+                  className={`tnum mt-1.5 break-words text-[32px] font-semibold leading-snug ${
+                    ledger.net < 0 ? 'text-danger' : 'text-success'
+                  }`}
+                >
                   {formatLkr(ledger.net)}
                 </p>
-                <p className="mt-2.5 text-sm font-bold text-teal-50/90">
+                <p className="mt-1 text-sm text-ink-500">
                   {formatNumber(ledger.count, 0)} {t('ledger.transactions')} ·{' '}
                   {formatNumber(fleet.daysRecorded, 0)} {t('common.days')}
                 </p>
               </div>
-              <div className="flex flex-wrap gap-2.5">
-                <span className="inline-flex items-center gap-2 rounded-full bg-emerald-400/90 px-4 py-2.5 text-sm font-black text-emerald-950 shadow-lg shadow-emerald-950/20">
-                  <Icon name="wallet" className="h-4.5 w-4.5" />
-                  {t('common.income')} · <span className="tnum">{formatLkr(ledger.income)}</span>
-                </span>
-                <span className="inline-flex items-center gap-2 rounded-full bg-rose-400/95 px-4 py-2.5 text-sm font-black text-white shadow-lg shadow-rose-950/20">
-                  <Icon name="receipt" className="h-4.5 w-4.5" />
-                  {t('common.expenses')} · <span className="tnum">{formatLkr(ledger.expenses)}</span>
-                </span>
-                <span className="inline-flex items-center gap-2 rounded-full bg-amber-300 px-4 py-2.5 text-sm font-black text-amber-950 shadow-lg shadow-amber-950/20">
-                  <Icon name="route" className="h-4.5 w-4.5" />
-                  <span className="tnum">{formatKm(fleet.distanceKm)}</span>
-                </span>
+              <div className="border-t border-line pt-4 sm:border-t-0 sm:pt-0 xl:border-l xl:px-6">
+                <p className="flex items-center gap-1.5 text-[13px] font-medium text-ink-500">
+                  <Icon name="wallet" className="h-4 w-4 text-ink-400" />
+                  {t('common.income')}
+                </p>
+                <p className="tnum mt-1.5 break-words text-2xl font-semibold leading-snug text-success">
+                  {formatLkr(ledger.income)}
+                </p>
+              </div>
+              <div className="border-t border-line pt-4 sm:border-t-0 sm:pt-0 xl:border-l xl:px-6">
+                <p className="flex items-center gap-1.5 text-[13px] font-medium text-ink-500">
+                  <Icon name="receipt" className="h-4 w-4 text-ink-400" />
+                  {t('common.expenses')}
+                </p>
+                <p className="tnum mt-1.5 break-words text-2xl font-semibold leading-snug text-danger">
+                  {formatLkr(ledger.expenses)}
+                </p>
+              </div>
+              <div className="border-t border-line pt-4 sm:border-t-0 sm:pt-0 xl:border-l xl:pl-6">
+                <p className="flex items-center gap-1.5 text-[13px] font-medium text-ink-500">
+                  <Icon name="route" className="h-4 w-4 text-ink-400" />
+                  {t('dashboard.totalDistance')}
+                </p>
+                <p className="tnum mt-1.5 break-words text-2xl font-semibold leading-snug text-ink-900">
+                  {formatKm(fleet.distanceKm)}
+                </p>
               </div>
             </div>
           </section>
 
           <section
             aria-label={t('dashboard.title')}
-            className="grid grid-cols-1 gap-3.5 min-[480px]:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-5"
+            className="grid grid-cols-1 gap-4 min-[480px]:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-5"
           >
-            <KpiCard label={t('dashboard.totalIncome')} value={formatLkr(ledger.income)} tone="positive" icon="wallet" />
-            <KpiCard label={t('dashboard.totalExpenses')} value={formatLkr(ledger.expenses)} tone="rose" icon="receipt" />
+            <KpiCard label={t('dashboard.totalIncome')} value={formatLkr(ledger.income)} icon="wallet" />
+            <KpiCard label={t('dashboard.totalExpenses')} value={formatLkr(ledger.expenses)} icon="receipt" />
             <KpiCard
               label={t('dashboard.netBalance')}
               value={formatLkr(ledger.net)}
-              tone={ledger.net < 0 ? 'negative' : 'teal'}
+              tone={ledger.net < 0 ? 'negative' : 'positive'}
               icon="scale"
               hint={`${formatNumber(ledger.count, 0)} ${t('ledger.transactions')}`}
             />
             <KpiCard
               label={t('dashboard.totalDistance')}
               value={formatKm(fleet.distanceKm)}
-              tone="sky"
+             
               icon="route"
               hint={`${formatNumber(fleet.daysRecorded, 0)} ${t('common.days')}`}
             />
-            <KpiCard label={t('dashboard.totalPetrol')} value={formatLiters(fleet.petrolLiters)} tone="amber" icon="fuel" />
-            <KpiCard label={t('dashboard.totalDriverIncome')} value={formatLkr(fleet.driverIncome)} tone="violet" icon="driver" />
-            <KpiCard label={t('dashboard.totalFuelCost')} value={formatLkr(fleet.fuelCost)} tone="amber" icon="fuel" />
+            <KpiCard label={t('dashboard.totalPetrol')} value={formatLiters(fleet.petrolLiters)} icon="fuel" />
+            <KpiCard label={t('dashboard.totalDriverIncome')} value={formatLkr(fleet.driverIncome)} icon="driver" />
+            <KpiCard label={t('dashboard.totalFuelCost')} value={formatLkr(fleet.fuelCost)} icon="fuel" />
             <KpiCard
               label={t('dashboard.totalRemain')}
               value={formatLkr(fleet.driverRemain)}
               tone={fleet.driverRemain < 0 ? 'negative' : 'positive'}
               icon="coins"
             />
-            <KpiCard label={t('dashboard.totalRent')} value={formatLkr(fleet.vehicleRent)} tone="sky" icon="truck" />
+            <KpiCard label={t('dashboard.totalRent')} value={formatLkr(fleet.vehicleRent)} icon="truck" />
           </section>
 
           <ChartPanel
@@ -255,7 +275,7 @@ export function DashboardPage() {
             subtitle={t('dashboard.trendSubtitle')}
             isEmpty={trendData.length === 0}
             actions={
-              <div className="flex flex-wrap gap-1.5" role="group" aria-label={t('dashboard.trend')}>
+              <div className="flex flex-wrap gap-0.5 rounded-lg bg-subtle p-0.5 ring-1 ring-line" role="group" aria-label={t('dashboard.trend')}>
                 {metricButton('income', t('dashboard.trendIncome'))}
                 {metricButton('distance', t('dashboard.trendDistance'))}
                 {metricButton('petrol', t('dashboard.trendPetrol'))}
@@ -288,7 +308,7 @@ export function DashboardPage() {
                   <Tooltip
                     formatter={(value) => formatTrend(Number(value))}
                     labelFormatter={(label) => formatBusinessDate(String(label), locale)}
-                    contentStyle={{ borderRadius: 16, border: '2px solid #ccfbf1', boxShadow: '0 16px 36px -16px rgba(4,80,64,.4)', fontSize: 12, fontWeight: 700 }}
+                    contentStyle={TOOLTIP_STYLE}
                   />
                   <Line
                     type="monotone"
@@ -301,7 +321,7 @@ export function DashboardPage() {
                           : 'dashboard.trendPetrol',
                     )}
                     stroke={COLORS.income}
-                    strokeWidth={2.5}
+                    strokeWidth={2}
                     dot={{ r: 3, fill: COLORS.income, strokeWidth: 0 }}
                     activeDot={{ r: 5 }}
                   />
@@ -342,13 +362,13 @@ export function DashboardPage() {
                     <Tooltip
                       formatter={(value) => formatLkr(Number(value))}
                       labelFormatter={(label) => formatBusinessDate(String(label), locale)}
-                      contentStyle={{ borderRadius: 16, border: '2px solid #ccfbf1', boxShadow: '0 16px 36px -16px rgba(4,80,64,.4)', fontSize: 12, fontWeight: 700 }}
-                      cursor={{ fill: 'rgba(245, 158, 11, 0.12)' }}
+                      contentStyle={TOOLTIP_STYLE}
+                      cursor={{ fill: '#F9FAFB' }}
                     />
                     <Legend wrapperStyle={{ fontSize: 12 }} />
-                    <Bar dataKey="driverIncome" name={t('common.driverIncome')} fill={COLORS.income} radius={[7, 7, 0, 0]} />
-                    <Bar dataKey="fuelCost" name={t('common.fuelCost')} fill={COLORS.fuel} radius={[7, 7, 0, 0]} />
-                    <Bar dataKey="driverRemain" name={t('common.driverRemain')} fill={COLORS.remain} radius={[7, 7, 0, 0]} />
+                    <Bar dataKey="driverIncome" name={t('common.driverIncome')} fill={COLORS.income} radius={[3, 3, 0, 0]} />
+                    <Bar dataKey="fuelCost" name={t('common.fuelCost')} fill={COLORS.fuel} radius={[3, 3, 0, 0]} />
+                    <Bar dataKey="driverRemain" name={t('common.driverRemain')} fill={COLORS.remain} radius={[3, 3, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
@@ -382,7 +402,7 @@ export function DashboardPage() {
                       type="category"
                       dataKey="category"
                       width={104}
-                      tick={{ fontSize: 11, fill: '#134e4a', fontWeight: 700 }}
+                      tick={{ fontSize: 11, fill: '#475467' }}
                       tickLine={false}
                       axisLine={false}
                       tickFormatter={(value) => {
@@ -392,10 +412,10 @@ export function DashboardPage() {
                     />
                     <Tooltip
                       formatter={(value) => formatLkr(Number(value))}
-                      contentStyle={{ borderRadius: 16, border: '2px solid #ccfbf1', boxShadow: '0 16px 36px -16px rgba(4,80,64,.4)', fontSize: 12, fontWeight: 700 }}
-                      cursor={{ fill: 'rgba(245, 158, 11, 0.12)' }}
+                      contentStyle={TOOLTIP_STYLE}
+                      cursor={{ fill: '#F9FAFB' }}
                     />
-                    <Bar dataKey="amount" name={t('common.expenses')} radius={[0, 6, 6, 0]} barSize={22}>
+                    <Bar dataKey="amount" name={t('common.expenses')} radius={[0, 3, 3, 0]} barSize={22}>
                       {categories.map((entry, index) => (
                         <Cell
                           key={entry.category}
@@ -410,16 +430,16 @@ export function DashboardPage() {
           </div>
 
           <section className="card overflow-hidden">
-            <div className="border-b border-teal-900/5 bg-gradient-to-r from-teal-50/90 via-white to-amber-50/90 px-5 py-4">
-              <h2 className="text-base font-extrabold tracking-tight text-teal-950">{t('dashboard.expenseBreakdown')}</h2>
-              <p className="mt-0.5 text-xs text-slate-500">{t('dashboard.preLedgerNote')}</p>
+            <div className="border-b border-line   via-white  px-5 py-4">
+              <h2 className="text-base font-semibold  text-ink-900">{t('dashboard.expenseBreakdown')}</h2>
+              <p className="mt-0.5 text-xs text-ink-500">{t('dashboard.preLedgerNote')}</p>
             </div>
             {categories.length === 0 ? (
-              <p className="p-4 text-sm text-slate-500">{t('dashboard.chartEmpty')}</p>
+              <p className="p-4 text-sm text-ink-500">{t('dashboard.chartEmpty')}</p>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[420px]">
-                  <thead className="border-b border-teal-900/5">
+                  <thead>
                     <tr>
                       <th className="th">{t('common.category')}</th>
                       <th className="th text-right">{t('common.amount')}</th>
@@ -428,10 +448,10 @@ export function DashboardPage() {
                   </thead>
                   <tbody>
                     {categories.map((row) => (
-                      <tr key={row.category} className="border-b border-zinc-50 last:border-0">
-                        <td className="td font-medium text-teal-950">{row.category}</td>
+                      <tr key={row.category}>
+                        <td className="td font-medium text-ink-900">{row.category}</td>
                         <td className="td tnum text-right">{formatLkr(row.amount)}</td>
-                        <td className="td tnum text-right text-slate-500">
+                        <td className="td tnum text-right text-ink-500">
                           {ledger.expenses > 0
                             ? `${formatNumber((row.amount / ledger.expenses) * 100, 1)}%`
                             : '—'}

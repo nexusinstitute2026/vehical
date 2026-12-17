@@ -220,10 +220,9 @@ export function Icon({
   )
 }
 
-/** Small rounded gradient tile that holds an icon (KPI cards, headers, nav). */
+/** Plain outline tile that holds an icon (headers, states). */
 export function IconChip({
   name,
-  className = 'from-teal-500 to-emerald-500 text-white shadow-teal-600/30',
   iconClassName = 'h-5 w-5',
 }: {
   name: IconName
@@ -232,7 +231,7 @@ export function IconChip({
 }) {
   return (
     <span
-      className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br shadow-lg ${className}`}
+      className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-line bg-subtle text-ink-500"
       aria-hidden
     >
       <Icon name={name} className={iconClassName} />

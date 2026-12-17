@@ -93,14 +93,14 @@ export function DriverReportPage() {
       </div>
 
       {/* Print-only report header */}
-      <div className="hidden border-b-2 border-zinc-800 pb-3 print:block">
-        <p className="text-xs font-semibold uppercase tracking-widest text-slate-600">
+      <div className="hidden border-b border-ink-900 pb-4 print:block">
+        <p className="text-xs font-semibold  text-ink-700">
           {t('app.company')}
         </p>
-        <h1 className="mt-1 text-2xl font-semibold tracking-tight text-teal-950">
+        <h1 className="mt-1 text-2xl font-semibold  text-ink-900">
           {t('driver.printTitle')}
         </h1>
-        <div className="mt-2 grid grid-cols-2 gap-1 text-sm text-slate-700">
+        <div className="mt-2 grid grid-cols-2 gap-1 text-sm text-ink-700">
           <p>
             <span className="font-semibold">{t('driver.vehicleFilter')}: </span>
             {vehicleLabel}
@@ -119,7 +119,7 @@ export function DriverReportPage() {
       </div>
 
       {/* Controls */}
-      <div className="card space-y-3 p-3 sm:p-4 print:hidden">
+      <div className="card space-y-3 p-4 sm:p-5 print:hidden">
         <DateRangeFilter value={filter} onChange={setFilter} idPrefix="report-range" />
         {!isDriver && (
           <div className="sm:max-w-xs">
@@ -142,10 +142,10 @@ export function DriverReportPage() {
             </select>
           </div>
         )}
-        <p className="text-xs text-slate-500">
+        <p className="text-xs text-ink-500">
           {t('driver.printHint')} · {t('driver.vehicleFilter')}:{' '}
-          <span className="font-medium text-slate-700">{vehicleLabel}</span> · {t('driver.period')}:{' '}
-          <span className="font-medium text-slate-700">{periodLabel}</span>
+          <span className="font-medium text-ink-700">{vehicleLabel}</span> · {t('driver.period')}:{' '}
+          <span className="font-medium text-ink-700">{periodLabel}</span>
         </p>
       </div>
 
@@ -160,21 +160,21 @@ export function DriverReportPage() {
           )}
 
           <section aria-label={t('driver.summary')}>
-            <h2 className="mb-2 text-sm font-semibold text-teal-950 print:hidden">
+            <h2 className="mb-3 text-base font-semibold text-ink-900 print:hidden">
               {t('driver.summary')}
             </h2>
-            <div className="report-kpis grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="report-kpis grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               <KpiCard
-                tone="sky"
+               
                 icon="calendar"
                 label={t('driver.daysWorked')}
                 value={formatNumber(totals.daysWorked, 0)}
                 hint={`${t('driver.records', { count: totals.daysRecorded })}`}
               />
-              <KpiCard label={t('driver.totalKm')} value={formatKm(totals.distanceKm)} tone="teal" icon="route" />
-              <KpiCard label={t('driver.gross')} value={formatLkr(totals.driverIncome)} tone="violet" icon="driver" />
-              <KpiCard label={t('driver.fuel')} value={formatLkr(totals.fuelCost)} tone="amber" icon="fuel" />
-              <KpiCard label={t('driver.rent')} value={formatLkr(totals.vehicleRent)} tone="sky" icon="truck" />
+              <KpiCard label={t('driver.totalKm')} value={formatKm(totals.distanceKm)} icon="route" />
+              <KpiCard label={t('driver.gross')} value={formatLkr(totals.driverIncome)} icon="driver" />
+              <KpiCard label={t('driver.fuel')} value={formatLkr(totals.fuelCost)} icon="fuel" />
+              <KpiCard label={t('driver.rent')} value={formatLkr(totals.vehicleRent)} icon="truck" />
               <KpiCard
                 label={t('driver.remain')}
                 value={formatLkr(totals.driverRemain)}
@@ -189,15 +189,15 @@ export function DriverReportPage() {
             <EmptyState title={t('driver.noLogs')} hint={t('driver.noLogsHint')} />
           ) : (
             <section className="card overflow-hidden">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-teal-900/5 px-4 py-3">
-                <h2 className="text-sm font-semibold text-teal-950">{t('driver.logs')}</h2>
-                <span className="text-xs text-slate-500">{t('driver.records', { count: logs.length })}</span>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-4 sm:px-5">
+                <h2 className="text-base font-semibold text-ink-900">{t('driver.logs')}</h2>
+                <span className="text-xs text-ink-500">{t('driver.records', { count: logs.length })}</span>
               </div>
 
               {/* Table (also used when printing) */}
               <div className="report-table hidden overflow-x-auto md:block">
                 <table className="w-full">
-                  <thead className="border-b border-teal-900/5 bg-teal-50/80">
+                  <thead>
                     <tr>
                       <th className="th">{t('common.date')}</th>
                       <th className="th">{t('common.status')}</th>
@@ -208,10 +208,10 @@ export function DriverReportPage() {
                       <th className="th text-right">{t('logs.remain')}</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-teal-900/5">
+                  <tbody className="divide-y divide-line">
                     {logs.map((log) => (
-                      <tr key={log.id} className="hover:bg-teal-50/80">
-                        <td className="td font-medium text-teal-950 tnum">
+                      <tr key={log.id}>
+                        <td className="td font-medium text-ink-900 tnum">
                           {formatBusinessDate(log.businessDate, locale)}
                         </td>
                         <td className="td">
@@ -226,8 +226,8 @@ export function DriverReportPage() {
                         <td
                           className={`td tnum text-right font-semibold ${
                             log.driverNetRemainLkr !== null && log.driverNetRemainLkr < 0
-                              ? 'text-red-600'
-                              : 'text-teal-950'
+                              ? 'text-danger'
+                              : 'text-ink-900'
                           }`}
                         >
                           {formatLkr(log.driverNetRemainLkr)}
@@ -235,7 +235,7 @@ export function DriverReportPage() {
                       </tr>
                     ))}
                   </tbody>
-                  <tfoot className="border-t-2 border-teal-900/10 bg-teal-50/70/80 font-semibold">
+                  <tfoot className="border-t border-line bg-subtle font-semibold">
                     <tr>
                       <td className="td" colSpan={2}>
                         {t('ledger.total')}
@@ -246,7 +246,7 @@ export function DriverReportPage() {
                       <td className="td tnum text-right">{formatLkr(totals.fuelCost)}</td>
                       <td
                         className={`td tnum text-right ${
-                          remainNegative ? 'text-red-600' : 'text-teal-950'
+                          remainNegative ? 'text-danger' : 'text-ink-900'
                         }`}
                       >
                         {formatLkr(totals.driverRemain)}
@@ -257,45 +257,45 @@ export function DriverReportPage() {
               </div>
 
               {/* Mobile cards */}
-              <div className="report-cards divide-y divide-teal-900/5 md:hidden">
+              <div className="report-cards divide-y divide-line md:hidden">
                 {logs.map((log) => {
                   const negative = log.driverNetRemainLkr !== null && log.driverNetRemainLkr < 0
                   return (
                     <article key={log.id} className="p-4">
                       <div className="flex items-center justify-between gap-2">
-                        <p className="text-sm font-semibold text-teal-950 tnum">
+                        <p className="text-sm font-semibold text-ink-900 tnum">
                           {formatBusinessDate(log.businessDate, locale)}
                         </p>
                         <StatusBadge status={log.status} />
                       </div>
                       <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
                         <div className="flex justify-between gap-2">
-                          <dt className="text-slate-500">{t('logs.dayKm')}</dt>
-                          <dd className="font-medium text-teal-950 tnum">
+                          <dt className="text-ink-500">{t('logs.dayKm')}</dt>
+                          <dd className="font-medium text-ink-900 tnum">
                             {log.dayKm !== null ? formatKm(log.dayKm) : '—'}
                           </dd>
                         </div>
                         <div className="flex justify-between gap-2">
-                          <dt className="text-slate-500">{t('logs.petrol')}</dt>
-                          <dd className="font-medium text-teal-950 tnum">
+                          <dt className="text-ink-500">{t('logs.petrol')}</dt>
+                          <dd className="font-medium text-ink-900 tnum">
                             {formatLiters(log.petrolSpendLiters)}
                           </dd>
                         </div>
                         <div className="flex justify-between gap-2">
-                          <dt className="text-slate-500">{t('logs.gross')}</dt>
-                          <dd className="font-medium text-teal-950 tnum">
+                          <dt className="text-ink-500">{t('logs.gross')}</dt>
+                          <dd className="font-medium text-ink-900 tnum">
                             {formatLkr(log.driverGrossIncomeLkr)}
                           </dd>
                         </div>
                         <div className="flex justify-between gap-2">
-                          <dt className="text-slate-500">{t('logs.fuel')}</dt>
-                          <dd className="font-medium text-teal-950 tnum">
+                          <dt className="text-ink-500">{t('logs.fuel')}</dt>
+                          <dd className="font-medium text-ink-900 tnum">
                             {formatLkr(log.fuelCostLkr)}
                           </dd>
                         </div>
-                        <div className="col-span-2 flex justify-between gap-2 border-t border-teal-900/5 pt-2">
-                          <dt className="font-medium text-slate-700">{t('logs.remain')}</dt>
-                          <dd className={`font-semibold tnum ${negative ? 'text-red-600' : 'text-teal-950'}`}>
+                        <div className="col-span-2 flex justify-between gap-2 border-t border-line pt-2">
+                          <dt className="font-medium text-ink-700">{t('logs.remain')}</dt>
+                          <dd className={`font-semibold tnum ${negative ? 'text-danger' : 'text-ink-900'}`}>
                             {formatLkr(log.driverNetRemainLkr)}
                           </dd>
                         </div>

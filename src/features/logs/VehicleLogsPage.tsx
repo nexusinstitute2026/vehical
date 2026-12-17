@@ -194,7 +194,7 @@ export function VehicleLogsPage() {
         </Notice>
       )}
 
-      <div className="card animate-pop space-y-4 p-4 sm:p-5">
+      <div className="card space-y-4 p-4 sm:p-5">
         <DateRangeFilter value={filter} onChange={setFilter} idPrefix="logs-range" />
         <div className="grid gap-3 sm:grid-cols-3">
           <div>
@@ -240,12 +240,12 @@ export function VehicleLogsPage() {
             <div className="relative">
               <Icon
                 name="search"
-                className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-teal-600"
+                className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-ink-400"
               />
               <input
                 id="logs-search"
                 type="search"
-                className="input pl-12"
+                className="input pl-11"
                 placeholder={t('logs.searchPlaceholder')}
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
@@ -268,11 +268,11 @@ export function VehicleLogsPage() {
             <ErrorState message={t(errorMessageKey(query.error))} onRetry={query.reload} />
           )}
 
-          <section className="grid grid-cols-1 gap-3.5 min-[480px]:grid-cols-2 xl:grid-cols-4">
+          <section className="grid grid-cols-1 gap-4 min-[480px]:grid-cols-2 xl:grid-cols-4">
             <KpiCard
               label={t('logs.count', { count: totals.daysRecorded })}
               value={formatKm(totals.distanceKm)}
-              tone="sky"
+             
               icon="route"
               hint={`${formatNumber(totals.daysWorked, 0)} ${t('common.days')}`}
             />
@@ -285,13 +285,13 @@ export function VehicleLogsPage() {
             <KpiCard
               label={t('dashboard.totalPetrol')}
               value={formatLiters(totals.petrolLiters)}
-              tone="amber"
+             
               icon="fuel"
             />
             <KpiCard
               label={t('dashboard.totalRemain')}
               value={formatLkr(totals.driverRemain)}
-              tone={totals.driverRemain < 0 ? 'negative' : 'violet'}
+              tone={totals.driverRemain < 0 ? 'negative' : 'positive'}
               icon="coins"
             />
           </section>
@@ -299,8 +299,8 @@ export function VehicleLogsPage() {
           {visible.length === 0 ? (
             <EmptyState title={t('logs.empty')} hint={t('logs.subtitle')} />
           ) : (
-            <section className="card animate-pop overflow-hidden">
-              <div className="overflow-x-auto">
+            <section className="card overflow-hidden">
+              <div className="hidden overflow-x-auto md:block">
                 <table className="w-full min-w-[980px]">
                   <thead>
                     <tr>
@@ -322,21 +322,21 @@ export function VehicleLogsPage() {
                   <tbody>
                     {visible.map((log) => (
                       <tr key={log.id}>
-                        <td className="td font-bold text-teal-950">
+                        <td className="td font-semibold text-ink-900">
                           {formatBusinessDate(log.businessDate, locale)}
                           {log.notes && (
-                            <span className="block max-w-44 truncate text-xs font-medium text-slate-500">
+                            <span className="block max-w-44 truncate text-xs font-medium text-ink-500">
                               {log.notes}
                             </span>
                           )}
                         </td>
                         <td className="td">
-                          <Badge tone="sky">{log.vehicleId}</Badge>
+                          <Badge>{log.vehicleId}</Badge>
                         </td>
                         <td className="td">
                           <StatusBadge status={log.status} />
                         </td>
-                        <td className="td tnum text-right font-extrabold text-emerald-700">
+                        <td className="td tnum text-right font-medium text-ink-900">
                           {formatLkr(log.vehicleRentLkr)}
                         </td>
                         <td className="td tnum text-right">
@@ -344,10 +344,10 @@ export function VehicleLogsPage() {
                             ? formatNumber(log.odometerReading, 0)
                             : '—'}
                         </td>
-                        <td className="td tnum text-right font-bold text-teal-950">
+                        <td className="td tnum text-right font-semibold text-ink-900">
                           {log.dayKm !== null ? formatKm(log.dayKm) : '—'}
                           {log.dayKmSource === 'manual' && (
-                            <span className="ml-1.5 rounded-full bg-amber-200 px-2 py-0.5 text-[10px] font-black text-amber-950">
+                            <span className="ml-1.5 rounded-md bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning">
                               {t('logs.manual')}
                             </span>
                           )}
@@ -356,10 +356,10 @@ export function VehicleLogsPage() {
                         <td className="td tnum text-right">{formatLkr(log.driverGrossIncomeLkr)}</td>
                         <td className="td tnum text-right">{formatLkr(log.fuelCostLkr)}</td>
                         <td
-                          className={`td tnum text-right font-extrabold ${
+                          className={`td tnum text-right font-semibold ${
                             log.driverNetRemainLkr !== null && log.driverNetRemainLkr < 0
-                              ? 'text-rose-600'
-                              : 'text-teal-950'
+                              ? 'text-danger'
+                              : 'text-ink-900'
                           }`}
                         >
                           {formatLkr(log.driverNetRemainLkr)}
@@ -376,14 +376,14 @@ export function VehicleLogsPage() {
                           <div className="flex justify-end gap-1.5">
                             <Link
                               to={`/logs/${log.id}/edit`}
-                              className="btn-secondary min-h-10 px-3.5 text-xs"
+                              className="btn-secondary min-h-10 px-3 text-xs"
                             >
                               <Icon name="entry" className="h-4 w-4" />
                               {t('common.edit')}
                             </Link>
                             <button
                               type="button"
-                              className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-2xl px-3.5 text-xs font-extrabold text-rose-600 transition hover:bg-rose-50 focus:outline-none focus-visible:ring-4 focus-visible:ring-rose-200"
+                              className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-medium text-danger transition-colors duration-150 hover:bg-danger-soft focus:outline-none focus-visible:ring-4 focus-visible:ring-danger/20"
                               onClick={() => setDeleteTarget(log)}
                             >
                               <Icon name="x" className="h-4 w-4" />
@@ -395,6 +395,94 @@ export function VehicleLogsPage() {
                     ))}
                   </tbody>
                 </table>
+              </div>
+              <div className="divide-y divide-line md:hidden">
+                {visible.map((log) => (
+                  <article key={log.id} className="p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-sm font-semibold text-ink-900">
+                        {formatBusinessDate(log.businessDate, locale)}
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        <Badge tone="neutral">{log.vehicleId}</Badge>
+                        <StatusBadge status={log.status} />
+                      </div>
+                    </div>
+                    {log.notes && <p className="mt-1 text-sm text-ink-500">{log.notes}</p>}
+                    <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <dt className="text-ink-500">{t('logs.rent')}</dt>
+                        <dd className="tnum font-medium text-ink-900">{formatLkr(log.vehicleRentLkr)}</dd>
+                      </div>
+                      <div className="flex items-baseline justify-between gap-2">
+                        <dt className="text-ink-500">{t('logs.dayKm')}</dt>
+                        <dd className="tnum font-medium text-ink-900">
+                          {log.dayKm !== null ? formatKm(log.dayKm) : '—'}
+                          {log.dayKmSource === 'manual' && (
+                            <span className="ml-1.5 rounded-md bg-warning-soft px-1.5 py-0.5 text-xs font-medium text-warning">
+                              {t('logs.manual')}
+                            </span>
+                          )}
+                        </dd>
+                      </div>
+                      <div className="flex items-baseline justify-between gap-2">
+                        <dt className="text-ink-500">{t('logs.odometer')}</dt>
+                        <dd className="tnum text-ink-700">
+                          {log.odometerReading !== null ? formatNumber(log.odometerReading, 0) : '—'}
+                        </dd>
+                      </div>
+                      <div className="flex items-baseline justify-between gap-2">
+                        <dt className="text-ink-500">{t('logs.petrol')}</dt>
+                        <dd className="tnum text-ink-700">{formatLiters(log.petrolSpendLiters)}</dd>
+                      </div>
+                      <div className="flex items-baseline justify-between gap-2">
+                        <dt className="text-ink-500">{t('logs.gross')}</dt>
+                        <dd className="tnum text-ink-700">{formatLkr(log.driverGrossIncomeLkr)}</dd>
+                      </div>
+                      <div className="flex items-baseline justify-between gap-2">
+                        <dt className="text-ink-500">{t('logs.fuel')}</dt>
+                        <dd className="tnum text-ink-700">{formatLkr(log.fuelCostLkr)}</dd>
+                      </div>
+                      <div className="flex items-baseline justify-between gap-2">
+                        <dt className="text-ink-500">{t('logs.remain')}</dt>
+                        <dd
+                          className={`tnum font-semibold ${
+                            log.driverNetRemainLkr !== null && log.driverNetRemainLkr < 0
+                              ? 'text-danger'
+                              : 'text-success'
+                          }`}
+                        >
+                          {formatLkr(log.driverNetRemainLkr)}
+                        </dd>
+                      </div>
+                      <div className="flex items-baseline justify-between gap-2">
+                        <dt className="text-ink-500">{t('logs.ledger')}</dt>
+                        <dd>
+                          <Badge tone={log.includeInAccountsLedger ? 'emerald' : 'amber'}>
+                            {log.includeInAccountsLedger ? t('logs.ledgerYes') : t('logs.ledgerNo')}
+                          </Badge>
+                        </dd>
+                      </div>
+                    </dl>
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
+                      <ProofLink url={log.proofUrl} />
+                      <div className="flex gap-1.5">
+                        <Link to={`/logs/${log.id}/edit`} className="btn-secondary min-h-10 px-3 text-xs">
+                          <Icon name="entry" className="h-4 w-4" />
+                          {t('common.edit')}
+                        </Link>
+                        <button
+                          type="button"
+                          className="btn-ghost min-h-10 px-3 text-xs text-danger hover:bg-danger-soft hover:text-danger"
+                          onClick={() => setDeleteTarget(log)}
+                        >
+                          <Icon name="x" className="h-4 w-4" />
+                          {t('common.delete')}
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                ))}
               </div>
             </section>
           )}

@@ -36,10 +36,8 @@ export function DateRangeFilter({
   }
 
   const chip = (active: boolean) =>
-    `min-h-11 shrink-0 rounded-full px-4 text-sm font-extrabold transition focus:outline-none focus-visible:ring-4 focus-visible:ring-amber-300/70 active:scale-[0.97] ${
-      active
-        ? 'bg-gradient-to-r from-teal-600 to-emerald-500 text-white shadow-lg shadow-emerald-600/30'
-        : 'border-2 border-teal-600/15 bg-white text-teal-950/70 hover:border-teal-500/40 hover:bg-teal-50'
+    `min-h-10 shrink-0 rounded-md px-3.5 text-sm font-medium transition-colors duration-150 focus:outline-none focus-visible:ring-4 focus-visible:ring-brand-600/25 ${
+      active ? 'bg-white text-ink-900 shadow-sm' : 'text-ink-500 hover:text-ink-900'
     }`
 
   return (
@@ -47,7 +45,7 @@ export function DateRangeFilter({
       <div
         role="group"
         aria-label={t('common.date')}
-        className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1"
+        className="flex gap-1 overflow-x-auto rounded-lg bg-subtle p-1 ring-1 ring-line"
       >
         {PRESETS.map((preset) => (
           <button

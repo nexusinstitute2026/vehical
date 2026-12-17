@@ -65,13 +65,13 @@ export function ProofInput({
   return (
     <div className="space-y-2">
       {value.url && (
-        <div className="flex items-start gap-3 rounded-3xl border-2 border-emerald-200 bg-gradient-to-r from-emerald-50 to-amber-50 p-3.5">
+        <div className="flex items-start gap-3 rounded-xl border border-success/25    p-3.5">
           {isImage ? (
             <a href={value.url} target="_blank" rel="noreferrer" className="shrink-0">
               <img
                 src={value.url}
                 alt={t('entry.proof')}
-                className="h-20 w-20 rounded-2xl border-2 border-white bg-white object-cover shadow-md"
+                className="h-20 w-20 rounded-lg border border-line bg-white object-cover"
               />
             </a>
           ) : (
@@ -79,27 +79,27 @@ export function ProofInput({
               href={value.url}
               target="_blank"
               rel="noreferrer"
-              className="flex h-20 w-20 shrink-0 items-center justify-center rounded-xl border border-teal-900/10 bg-white px-1 text-center text-xs font-semibold text-teal-700"
+              className="flex h-20 w-20 shrink-0 items-center justify-center rounded-xl border border-line bg-white px-1 text-center text-xs font-semibold text-brand-700"
             >
               {isPdf ? 'PDF' : t('entry.proofLinkBadge')}
             </a>
           )}
           <div className="min-w-0 flex-1">
-            <p className="text-xs font-medium text-slate-700">
+            <p className="text-xs font-medium text-ink-700">
               {uploaded ? t('entry.uploadProof') : t('entry.proofUrl')}
             </p>
             <a
               href={value.url}
               target="_blank"
               rel="noreferrer"
-              className="mt-0.5 block truncate text-xs text-teal-700 hover:underline"
+              className="mt-0.5 block truncate text-xs text-brand-700 hover:underline"
             >
               {value.url}
             </a>
             {!disabled && (
               <button
                 type="button"
-                className="btn-ghost mt-1 px-2 text-xs text-red-600 hover:bg-red-50 hover:text-red-700"
+                className="btn-ghost mt-1 min-h-9 px-2 text-xs text-danger hover:bg-danger-soft hover:text-danger"
                 onClick={() => {
                   setError(null)
                   onChange({ url: null, path: null })
@@ -124,27 +124,27 @@ export function ProofInput({
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
-          className="flex min-h-16 w-full flex-col items-center justify-center gap-1 rounded-3xl border-[3px] border-dashed border-teal-500/40 bg-teal-50/70 px-4 py-3 text-sm font-extrabold text-teal-900 transition hover:border-amber-400 hover:bg-amber-50 focus:outline-none focus-visible:ring-4 focus-visible:ring-amber-300/70 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto sm:min-w-56"
+          className="flex min-h-16 w-full flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-line-strong bg-subtle px-4 py-3 text-sm font-medium text-ink-700 transition-colors duration-150 hover:border-brand-600 hover:bg-brand-50 focus:outline-none focus-visible:ring-4 focus-visible:ring-brand-600/25 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto sm:min-w-56"
           disabled={disabled || busy}
           onClick={() => fileRef.current?.click()}
         >
-          <Icon name="import" className="h-6 w-6 text-teal-600" />
+          <Icon name="import" className="h-5 w-5 text-ink-500" />
           {busy ? t('entry.uploading') : t('entry.uploadProof')}
         </button>
         {busy && progress !== null && (
-          <span className="self-center text-xs font-medium text-slate-600 tnum">{progress}%</span>
+          <span className="self-center text-xs font-medium text-ink-700 tnum">{progress}%</span>
         )}
       </div>
       {busy && progress !== null && (
         <div
-          className="h-2 w-full overflow-hidden rounded-full bg-zinc-200"
+          className="h-2 w-full overflow-hidden rounded-full bg-line"
           role="progressbar"
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={progress}
         >
           <div
-            className="h-full rounded-full bg-gradient-to-r from-teal-500 to-emerald-500 transition-all"
+            className="h-full rounded-full    transition-all"
             style={{ width: `${progress}%` }}
           />
         </div>
@@ -170,9 +170,9 @@ export function ProofInput({
         </div>
       )}
 
-      <p className="text-xs text-slate-500">{t('entry.proofHelp')}</p>
+      <p className="text-xs text-ink-500">{t('entry.proofHelp')}</p>
       {error && (
-        <p role="alert" className="text-xs font-medium text-red-600">
+        <p role="alert" className="text-xs font-medium text-danger">
           {error}
         </p>
       )}

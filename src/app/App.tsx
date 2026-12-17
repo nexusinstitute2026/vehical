@@ -3,6 +3,7 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import { homeFor, useAuth } from '@/app/authContext'
 import { RequireAuth, RequireRole } from '@/app/guards'
 import { Shell } from '@/app/Shell'
+import { LogoMark } from '@/components/Logo'
 import { isFirebaseConfigured } from '@/lib/firebase'
 import { useI18n } from '@/lib/i18n'
 import { watchPreferences } from '@/services/settings'
@@ -41,9 +42,9 @@ function Splash() {
   const { t } = useI18n()
   return (
     <div className="flex min-h-screen items-center justify-center px-4">
-      <div className="card animate-pop flex items-center gap-4 px-6 py-5 text-sm font-extrabold text-teal-950">
-        <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-300 via-orange-400 to-rose-400 text-base font-black text-white shadow-lg shadow-orange-400/40">LK</span>
-        <span className="h-5 w-5 animate-spin rounded-full border-[3px] border-teal-200 border-t-teal-600" />
+      <div className="card flex items-center gap-4 px-6 py-5 text-sm font-medium text-ink-700">
+        <LogoMark />
+        <span className="h-5 w-5 animate-spin rounded-full border-2 border-line border-t-brand-600" />
         {t('common.loading')}
       </div>
     </div>
@@ -61,14 +62,11 @@ function MessageScreen({
 }) {
   return (
     <div className="flex min-h-screen items-center justify-center px-4 py-8">
-      <div className="card animate-pop relative w-full max-w-md overflow-hidden p-7">
-        <span aria-hidden className="absolute inset-x-0 top-0 h-2 bg-gradient-to-r from-teal-500 via-emerald-400 to-amber-400" />
-        <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-[1.3rem] bg-gradient-to-br from-amber-300 via-orange-400 to-rose-400 text-lg font-black text-white shadow-xl shadow-orange-400/40">
-          LK
-        </div>
-        <h1 className="text-2xl font-black tracking-tight text-teal-950">{title}</h1>
-        {body && <p className="mt-2 break-words text-sm leading-relaxed text-slate-600">{body}</p>}
-        {children && <div className="mt-4 space-y-3 text-sm text-slate-600">{children}</div>}
+      <div className="card w-full max-w-md p-6 sm:p-8">
+        <LogoMark size="h-12 w-12 text-base" />
+        <h1 className="mt-5 text-xl font-semibold leading-snug text-ink-900">{title}</h1>
+        {body && <p className="mt-2 break-words text-sm text-ink-500">{body}</p>}
+        {children && <div className="mt-4 space-y-3 text-sm text-ink-500">{children}</div>}
       </div>
     </div>
   )
@@ -81,7 +79,7 @@ function GateScreens() {
   if (status === 'unconfigured') {
     return (
       <MessageScreen title={t('auth.configMissing')} body={t('auth.configHelp')}>
-        <code className="block rounded-2xl bg-teal-50 p-4 text-xs font-bold text-teal-900">
+        <code className="block rounded-lg bg-subtle p-4 font-mono text-xs text-ink-700 ring-1 ring-line">
           VITE_FIREBASE_API_KEY
           <br />
           VITE_FIREBASE_AUTH_DOMAIN
@@ -104,7 +102,7 @@ function GateScreens() {
   if (status === 'no-profile') {
     return (
       <MessageScreen title={t('auth.noProfile')} body={t('auth.noProfileHelp')}>
-        <code className="block select-all break-all rounded-2xl bg-amber-50 p-4 text-xs font-bold text-amber-900">{firebaseUser?.uid}</code>
+        <code className="block select-all break-all rounded-lg bg-subtle p-4 font-mono text-xs text-ink-700 ring-1 ring-line">{firebaseUser?.uid}</code>
         <button type="button" className="btn-secondary" onClick={() => void signOut()}>
           {t('common.logout')}
         </button>
