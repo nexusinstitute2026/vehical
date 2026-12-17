@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useProfile } from '@/app/authContext'
 import {
@@ -18,8 +18,14 @@ import { ProofLink } from '@/components/ProofLink'
 import { StatusBadge } from '@/components/StatusBadge'
 import { errorMessageKey } from '@/components/errorMessage'
 import { useAsyncData, useDebouncedValue } from '@/hooks/useAsync'
-import { vehicleTotals } from '@/domain/ledger'
-import { formatBusinessDate } from '@/lib/dates'
+import {
+  buildDailyRows,
+  dailySummary,
+  rowMatchesStatus,
+  type DailyRow,
+  type DailyStatusFilter,
+} from '@/domain/dailyIncome'
+import { formatBusinessDate, todayBusinessDate } from '@/lib/dates'
 import { formatKm, formatLiters, formatLkr, formatNumber } from '@/lib/format'
 import { useI18n } from '@/lib/i18n'
 import { listVehicles } from '@/services/catalog'
@@ -29,7 +35,6 @@ import { LOG_STATUSES, type LogStatus, type Vehicle, type VehicleLog } from '@/t
 const EMPTY_LOGS: VehicleLog[] = []
 const EMPTY_VEHICLES: Vehicle[] = []
 
-type StatusFilter = 'all' | LogStatus
 type Banner = { tone: 'success' | 'info' | 'error'; text: string }
 
 function csvCell(value: string | number | null | undefined): string {
@@ -38,20 +43,23 @@ function csvCell(value: string | number | null | undefined): string {
 }
 
 /**
- * Vehicle logs: the operational record (rent, distance, fuel, driver
- * economics). Money totals live in the ledger; this screen edits/deletes a
- * log together with its linked transaction through the service layer.
+ * Daily Income (Phase 3): one row per day in the selected period — entered
+ * days from vehicle logs, plus "Not entered" rows for days up to today with
+ * no log. Tapping a day opens its details; the main list stays compact
+ * (date, status, rent, km, driver remain) on phone and desktop alike.
  */
 export function VehicleLogsPage() {
   const { t, locale } = useI18n()
   const profile = useProfile()
   const { range } = usePeriod()
+  const today = todayBusinessDate()
   const [vehicleId, setVehicleId] = useState('all')
-  const [status, setStatus] = useState<StatusFilter>('all')
+  const [status, setStatus] = useState<DailyStatusFilter>('all')
   const [search, setSearch] = useState('')
   const debouncedSearch = useDebouncedValue(search)
   const [banner, setBanner] = useState<Banner | null>(null)
   const [refreshKey, setRefreshKey] = useState(0)
+  const [detailLog, setDetailLog] = useState<VehicleLog | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<VehicleLog | null>(null)
   const [deleting, setDeleting] = useState(false)
 
@@ -68,24 +76,47 @@ export function VehicleLogsPage() {
   const logs = query.data?.logs ?? EMPTY_LOGS
   const vehicles = query.data?.vehicles ?? EMPTY_VEHICLES
 
-  const visible = useMemo(() => {
-    const term = debouncedSearch.trim().toLowerCase()
-    return logs.filter((log) => {
-      if (vehicleId !== 'all' && log.vehicleId !== vehicleId) return false
-      if (status !== 'all' && log.status !== status) return false
-      if (
-        term &&
-        !log.notes.toLowerCase().includes(term) &&
-        !log.status.toLowerCase().includes(term) &&
-        !log.vehicleId.toLowerCase().includes(term)
-      ) {
-        return false
-      }
-      return true
-    })
-  }, [logs, vehicleId, status, debouncedSearch])
+  const periodLogs = useMemo(
+    () => logs.filter((log) => vehicleId === 'all' || log.vehicleId === vehicleId),
+    [logs, vehicleId],
+  )
+  // Missing days are derived per active vehicle (spec 6.3), honouring the filter.
+  const activeVehicleIds = useMemo(
+    () =>
+      vehicles
+        .filter((v) => v.isActive !== false && (vehicleId === 'all' || v.id === vehicleId))
+        .map((v) => v.id),
+    [vehicles, vehicleId],
+  )
 
-  const totals = useMemo(() => vehicleTotals(visible), [visible])
+  const summary = useMemo(
+    () => dailySummary({ range, today, logs: periodLogs, activeVehicleIds }),
+    [range, today, periodLogs, activeVehicleIds],
+  )
+
+  const rows = useMemo(() => {
+    const all = buildDailyRows({ range, today, logs: periodLogs, activeVehicleIds })
+    const term = debouncedSearch.trim().toLowerCase()
+    return all.filter((row) => {
+      if (!rowMatchesStatus(row, status)) return false
+      if (!term) return true
+      if (row.kind === 'missing') {
+        return row.vehicleId.toLowerCase().includes(term) || row.businessDate.includes(term)
+      }
+      const log = row.log
+      return (
+        log.notes.toLowerCase().includes(term) ||
+        log.status.toLowerCase().includes(term) ||
+        log.vehicleId.toLowerCase().includes(term) ||
+        log.businessDate.includes(term)
+      )
+    })
+  }, [range, today, periodLogs, activeVehicleIds, status, debouncedSearch])
+
+  const visibleLogs = useMemo(
+    () => rows.flatMap((row) => (row.kind === 'log' ? [row.log] : [])),
+    [rows],
+  )
 
   async function confirmDelete() {
     if (!deleteTarget) return
@@ -94,6 +125,7 @@ export function VehicleLogsPage() {
     try {
       await softDeleteVehicleLog(deleteTarget.id, profile.uid)
       setDeleteTarget(null)
+      setDetailLog(null)
       setBanner({ tone: 'success', text: t('logs.deletedDone') })
       setRefreshKey((key) => key + 1)
     } catch (reason) {
@@ -105,7 +137,7 @@ export function VehicleLogsPage() {
   }
 
   function handleExport() {
-    if (visible.length === 0) {
+    if (visibleLogs.length === 0) {
       setBanner({ tone: 'info', text: t('logs.exportEmpty') })
       return
     }
@@ -125,7 +157,7 @@ export function VehicleLogsPage() {
       'Proof',
       'ID',
     ]
-    const lines = visible.map((log) =>
+    const lines = visibleLogs.map((log) =>
       [
         log.businessDate,
         log.vehicleId,
@@ -151,7 +183,7 @@ export function VehicleLogsPage() {
     const url = URL.createObjectURL(blob)
     const anchor = document.createElement('a')
     anchor.href = url
-    anchor.download = `vehicle-logs-${from ?? 'all'}-${to ?? 'all'}.csv`
+    anchor.download = `daily-income-${from ?? 'all'}-${to ?? 'all'}.csv`
     anchor.click()
     URL.revokeObjectURL(url)
     setBanner({ tone: 'success', text: t('logs.exported') })
@@ -168,11 +200,22 @@ export function VehicleLogsPage() {
             : 'entry.status.leave',
     )
 
+  const chips: { value: DailyStatusFilter; label: string }[] = [
+    { value: 'all', label: t('common.all') },
+    ...LOG_STATUSES.map((value) => ({ value: value as DailyStatusFilter, label: statusLabel(value) })),
+    { value: 'missing', label: t('daily.notEntered') },
+  ]
+
+  const addDayLink = (row: Extract<DailyRow, { kind: 'missing' }>) =>
+    `/daily/add?date=${row.businessDate}&vehicleId=${encodeURIComponent(row.vehicleId)}`
+  const markReceivedLink = (log: VehicleLog) =>
+    `/daily/${log.id}/edit?status=received&focus=amount`
+
   return (
     <div className="space-y-5">
       <PageHeader
         title={t('nav.dailyIncome')}
-        subtitle={t('logs.subtitle')}
+        subtitle={t('daily.subtitle')}
         icon="truck"
         actions={
           <>
@@ -195,14 +238,14 @@ export function VehicleLogsPage() {
       )}
 
       <div className="card space-y-4 p-4 sm:p-5">
-        <MonthSelector idPrefix="logs-range" />
-        <div className="grid gap-3 sm:grid-cols-3">
+        <MonthSelector idPrefix="daily-range" />
+        <div className="grid gap-3 sm:grid-cols-2">
           <div>
-            <label className="label text-xs" htmlFor="logs-vehicle">
+            <label className="label text-xs" htmlFor="daily-vehicle">
               {t('logs.vehicle')}
             </label>
             <select
-              id="logs-vehicle"
+              id="daily-vehicle"
               className="input"
               value={vehicleId}
               onChange={(event) => setVehicleId(event.target.value)}
@@ -216,25 +259,7 @@ export function VehicleLogsPage() {
             </select>
           </div>
           <div>
-            <label className="label text-xs" htmlFor="logs-status">
-              {t('common.status')}
-            </label>
-            <select
-              id="logs-status"
-              className="input"
-              value={status}
-              onChange={(event) => setStatus(event.target.value as StatusFilter)}
-            >
-              <option value="all">{t('logs.allStatuses')}</option>
-              {LOG_STATUSES.map((value) => (
-                <option key={value} value={value}>
-                  {statusLabel(value)}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="label text-xs" htmlFor="logs-search">
+            <label className="label text-xs" htmlFor="daily-search">
               {t('common.search')}
             </label>
             <div className="relative">
@@ -243,7 +268,7 @@ export function VehicleLogsPage() {
                 className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-ink-400"
               />
               <input
-                id="logs-search"
+                id="daily-search"
                 type="search"
                 className="input pl-11"
                 placeholder={t('logs.searchPlaceholder')}
@@ -252,6 +277,23 @@ export function VehicleLogsPage() {
               />
             </div>
           </div>
+        </div>
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label={t('common.status')}>
+          {chips.map((chip) => (
+            <button
+              key={chip.value}
+              type="button"
+              aria-pressed={status === chip.value}
+              onClick={() => setStatus(chip.value)}
+              className={`min-h-10 rounded-full px-3.5 text-sm font-medium transition-colors duration-150 focus:outline-none focus-visible:ring-4 focus-visible:ring-brand-600/25 ${
+                status === chip.value
+                  ? 'bg-brand-700 text-white'
+                  : 'bg-subtle text-ink-700 ring-1 ring-line hover:bg-line/60'
+              }`}
+            >
+              {chip.label}
+            </button>
+          ))}
         </div>
       </div>
 
@@ -270,223 +312,230 @@ export function VehicleLogsPage() {
 
           <section className="grid grid-cols-1 gap-4 min-[480px]:grid-cols-2 xl:grid-cols-4">
             <KpiCard
-              label={t('logs.count', { count: totals.daysRecorded })}
-              value={formatKm(totals.distanceKm)}
-             
-              icon="route"
-              hint={`${formatNumber(totals.daysWorked, 0)} ${t('common.days')}`}
-            />
-            <KpiCard
-              label={t('dashboard.totalRent')}
-              value={formatLkr(totals.vehicleRent)}
+              label={t('daily.rentReceived')}
+              value={formatLkr(summary.rentReceived)}
               tone="positive"
               icon="wallet"
+              hint={t('daily.daysEntered', { count: summary.daysEntered })}
             />
             <KpiCard
-              label={t('dashboard.totalPetrol')}
-              value={formatLiters(totals.petrolLiters)}
-             
-              icon="fuel"
+              label={t('daily.pendingRent')}
+              value={formatLkr(summary.pendingAmount)}
+              icon="calendar"
+              hint={t('daily.pendingDays', { count: summary.pendingCount })}
             />
             <KpiCard
-              label={t('dashboard.totalRemain')}
-              value={formatLkr(totals.driverRemain)}
-              tone={totals.driverRemain < 0 ? 'negative' : 'positive'}
-              icon="coins"
+              label={t('daily.notEntered')}
+              value={summary.missingKnown ? formatNumber(summary.daysMissing, 0) : '—'}
+              icon="alert"
+              hint={summary.missingKnown ? undefined : t('daily.selectMonthHint')}
+            />
+            <KpiCard
+              label={t('dashboard.totalDistance')}
+              value={formatKm(summary.distanceKm)}
+              icon="route"
             />
           </section>
 
-          {visible.length === 0 ? (
-            <EmptyState title={t('logs.empty')} hint={t('logs.subtitle')} />
+          {rows.length === 0 ? (
+            <EmptyState title={t('daily.empty')} hint={t('daily.subtitle')} />
           ) : (
             <section className="card overflow-hidden">
-              <div className="hidden overflow-x-auto md:block">
-                <table className="w-full min-w-[980px]">
+              {/* Desktop: compact table — date, status, rent, km, remain. */}
+              <div className="hidden md:block">
+                <table className="w-full">
                   <thead>
                     <tr>
                       <th className="th">{t('logs.date')}</th>
                       <th className="th">{t('logs.vehicle')}</th>
                       <th className="th">{t('common.status')}</th>
                       <th className="th text-right">{t('logs.rent')}</th>
-                      <th className="th text-right">{t('logs.odometer')}</th>
                       <th className="th text-right">{t('logs.dayKm')}</th>
-                      <th className="th text-right">{t('logs.petrol')}</th>
-                      <th className="th text-right">{t('logs.gross')}</th>
-                      <th className="th text-right">{t('logs.fuel')}</th>
                       <th className="th text-right">{t('logs.remain')}</th>
-                      <th className="th">{t('logs.ledger')}</th>
-                      <th className="th">{t('logs.proof')}</th>
                       <th className="th text-right">{t('common.actions')}</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {visible.map((log) => (
-                      <tr key={log.id}>
-                        <td className="td font-semibold text-ink-900">
-                          {formatBusinessDate(log.businessDate, locale)}
-                          {log.notes && (
-                            <span className="block max-w-44 truncate text-xs font-medium text-ink-500">
-                              {log.notes}
-                            </span>
-                          )}
-                        </td>
-                        <td className="td">
-                          <Badge>{log.vehicleId}</Badge>
-                        </td>
-                        <td className="td">
-                          <StatusBadge status={log.status} />
-                        </td>
-                        <td className="td tnum text-right font-medium text-ink-900">
-                          {formatLkr(log.vehicleRentLkr)}
-                        </td>
-                        <td className="td tnum text-right">
-                          {log.odometerReading !== null
-                            ? formatNumber(log.odometerReading, 0)
-                            : '—'}
-                        </td>
-                        <td className="td tnum text-right font-semibold text-ink-900">
-                          {log.dayKm !== null ? formatKm(log.dayKm) : '—'}
-                          {log.dayKmSource === 'manual' && (
-                            <span className="ml-1.5 rounded-md bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning">
-                              {t('logs.manual')}
-                            </span>
-                          )}
-                        </td>
-                        <td className="td tnum text-right">{formatLiters(log.petrolSpendLiters)}</td>
-                        <td className="td tnum text-right">{formatLkr(log.driverGrossIncomeLkr)}</td>
-                        <td className="td tnum text-right">{formatLkr(log.fuelCostLkr)}</td>
-                        <td
-                          className={`td tnum text-right font-semibold ${
-                            log.driverNetRemainLkr !== null && log.driverNetRemainLkr < 0
-                              ? 'text-danger'
-                              : 'text-ink-900'
-                          }`}
+                    {rows.map((row) =>
+                      row.kind === 'missing' ? (
+                        <tr key={`missing-${row.vehicleId}-${row.businessDate}`} className="bg-subtle/60">
+                          <td className="td font-medium text-ink-700">
+                            {formatBusinessDate(row.businessDate, locale)}
+                          </td>
+                          <td className="td">
+                            <Badge>{row.vehicleId}</Badge>
+                          </td>
+                          <td className="td">
+                            <Badge tone="amber">{t('daily.notEntered')}</Badge>
+                          </td>
+                          <td className="td tnum text-right text-ink-400">—</td>
+                          <td className="td tnum text-right text-ink-400">—</td>
+                          <td className="td tnum text-right text-ink-400">—</td>
+                          <td className="td">
+                            <div className="flex justify-end">
+                              <Link to={addDayLink(row)} className="btn-secondary min-h-10 px-3 text-xs">
+                                <Icon name="plus" className="h-4 w-4" />
+                                {t('common.add')}
+                              </Link>
+                            </div>
+                          </td>
+                        </tr>
+                      ) : (
+                        <tr
+                          key={row.log.id}
+                          className="cursor-pointer"
+                          onClick={() => setDetailLog(row.log)}
                         >
-                          {formatLkr(log.driverNetRemainLkr)}
-                        </td>
-                        <td className="td">
-                          <Badge tone={log.includeInAccountsLedger ? 'emerald' : 'amber'}>
-                            {log.includeInAccountsLedger ? t('logs.ledgerYes') : t('logs.ledgerNo')}
-                          </Badge>
-                        </td>
-                        <td className="td">
-                          <ProofLink url={log.proofUrl} />
-                        </td>
-                        <td className="td">
-                          <div className="flex justify-end gap-1.5">
-                            <Link
-                              to={`/daily/${log.id}/edit`}
-                              className="btn-secondary min-h-10 px-3 text-xs"
+                          <td className="td font-semibold text-ink-900">
+                            {formatBusinessDate(row.log.businessDate, locale)}
+                            {row.log.notes && (
+                              <span className="block max-w-44 truncate text-xs font-medium text-ink-500">
+                                {row.log.notes}
+                              </span>
+                            )}
+                          </td>
+                          <td className="td">
+                            <Badge>{row.log.vehicleId}</Badge>
+                          </td>
+                          <td className="td">
+                            <StatusBadge status={row.log.status} />
+                          </td>
+                          <td className="td tnum text-right font-medium text-ink-900">
+                            {formatLkr(row.log.vehicleRentLkr)}
+                          </td>
+                          <td className="td tnum text-right">
+                            {row.log.dayKm !== null ? formatKm(row.log.dayKm) : '—'}
+                          </td>
+                          <td
+                            className={`td tnum text-right font-semibold ${
+                              row.log.driverNetRemainLkr !== null && row.log.driverNetRemainLkr < 0
+                                ? 'text-danger'
+                                : 'text-ink-900'
+                            }`}
+                          >
+                            {formatLkr(row.log.driverNetRemainLkr)}
+                          </td>
+                          <td className="td">
+                            <div
+                              className="flex justify-end gap-1.5"
+                              onClick={(event) => event.stopPropagation()}
                             >
-                              <Icon name="entry" className="h-4 w-4" />
-                              {t('common.edit')}
-                            </Link>
-                            <button
-                              type="button"
-                              className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-medium text-danger transition-colors duration-150 hover:bg-danger-soft focus:outline-none focus-visible:ring-4 focus-visible:ring-danger/20"
-                              onClick={() => setDeleteTarget(log)}
-                            >
-                              <Icon name="x" className="h-4 w-4" />
-                              {t('common.delete')}
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
+                              {row.log.status === 'pending' && (
+                                <Link
+                                  to={markReceivedLink(row.log)}
+                                  className="btn-primary min-h-10 px-3 text-xs"
+                                >
+                                  <Icon name="check" className="h-4 w-4" />
+                                  {t('daily.markReceived')}
+                                </Link>
+                              )}
+                              <button
+                                type="button"
+                                className="btn-secondary min-h-10 px-3 text-xs"
+                                onClick={() => setDetailLog(row.log)}
+                              >
+                                {t('daily.details')}
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ),
+                    )}
                   </tbody>
                 </table>
               </div>
+
+              {/* Mobile: one compact card per day, no sideways scrolling. */}
               <div className="divide-y divide-line md:hidden">
-                {visible.map((log) => (
-                  <article key={log.id} className="p-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-sm font-semibold text-ink-900">
-                        {formatBusinessDate(log.businessDate, locale)}
-                      </p>
-                      <div className="flex flex-wrap gap-1.5">
-                        <Badge tone="neutral">{log.vehicleId}</Badge>
-                        <StatusBadge status={log.status} />
+                {rows.map((row) =>
+                  row.kind === 'missing' ? (
+                    <article
+                      key={`missing-${row.vehicleId}-${row.businessDate}`}
+                      className="flex items-center justify-between gap-3 bg-subtle/60 p-4"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-ink-900">
+                          {formatBusinessDate(row.businessDate, locale)}
+                        </p>
+                        <div className="mt-1.5 flex flex-wrap gap-1.5">
+                          <Badge tone="neutral">{row.vehicleId}</Badge>
+                          <Badge tone="amber">{t('daily.notEntered')}</Badge>
+                        </div>
                       </div>
-                    </div>
-                    {log.notes && <p className="mt-1 text-sm text-ink-500">{log.notes}</p>}
-                    <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
-                      <div className="flex items-baseline justify-between gap-2">
-                        <dt className="text-ink-500">{t('logs.rent')}</dt>
-                        <dd className="tnum font-medium text-ink-900">{formatLkr(log.vehicleRentLkr)}</dd>
-                      </div>
-                      <div className="flex items-baseline justify-between gap-2">
-                        <dt className="text-ink-500">{t('logs.dayKm')}</dt>
-                        <dd className="tnum font-medium text-ink-900">
-                          {log.dayKm !== null ? formatKm(log.dayKm) : '—'}
-                          {log.dayKmSource === 'manual' && (
-                            <span className="ml-1.5 rounded-md bg-warning-soft px-1.5 py-0.5 text-xs font-medium text-warning">
-                              {t('logs.manual')}
+                      <Link to={addDayLink(row)} className="btn-secondary min-h-11 shrink-0 px-3.5">
+                        <Icon name="plus" className="h-4 w-4" />
+                        {t('common.add')}
+                      </Link>
+                    </article>
+                  ) : (
+                    <article key={row.log.id} className="p-4">
+                      <button
+                        type="button"
+                        className="block w-full text-left focus:outline-none focus-visible:ring-4 focus-visible:ring-brand-600/25"
+                        onClick={() => setDetailLog(row.log)}
+                        aria-label={`${t('daily.details')} ${formatBusinessDate(row.log.businessDate, locale)}`}
+                      >
+                        <span className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-sm font-semibold text-ink-900">
+                            {formatBusinessDate(row.log.businessDate, locale)}
+                          </span>
+                          <span className="flex flex-wrap gap-1.5">
+                            <Badge tone="neutral">{row.log.vehicleId}</Badge>
+                            <StatusBadge status={row.log.status} />
+                          </span>
+                        </span>
+                        <span className="mt-3 grid grid-cols-3 gap-3 text-sm">
+                          <span>
+                            <span className="block text-xs text-ink-500">{t('logs.rent')}</span>
+                            <span className="tnum font-semibold text-ink-900">
+                              {formatLkr(row.log.vehicleRentLkr)}
                             </span>
-                          )}
-                        </dd>
-                      </div>
-                      <div className="flex items-baseline justify-between gap-2">
-                        <dt className="text-ink-500">{t('logs.odometer')}</dt>
-                        <dd className="tnum text-ink-700">
-                          {log.odometerReading !== null ? formatNumber(log.odometerReading, 0) : '—'}
-                        </dd>
-                      </div>
-                      <div className="flex items-baseline justify-between gap-2">
-                        <dt className="text-ink-500">{t('logs.petrol')}</dt>
-                        <dd className="tnum text-ink-700">{formatLiters(log.petrolSpendLiters)}</dd>
-                      </div>
-                      <div className="flex items-baseline justify-between gap-2">
-                        <dt className="text-ink-500">{t('logs.gross')}</dt>
-                        <dd className="tnum text-ink-700">{formatLkr(log.driverGrossIncomeLkr)}</dd>
-                      </div>
-                      <div className="flex items-baseline justify-between gap-2">
-                        <dt className="text-ink-500">{t('logs.fuel')}</dt>
-                        <dd className="tnum text-ink-700">{formatLkr(log.fuelCostLkr)}</dd>
-                      </div>
-                      <div className="flex items-baseline justify-between gap-2">
-                        <dt className="text-ink-500">{t('logs.remain')}</dt>
-                        <dd
-                          className={`tnum font-semibold ${
-                            log.driverNetRemainLkr !== null && log.driverNetRemainLkr < 0
-                              ? 'text-danger'
-                              : 'text-success'
-                          }`}
+                          </span>
+                          <span>
+                            <span className="block text-xs text-ink-500">{t('logs.dayKm')}</span>
+                            <span className="tnum font-medium text-ink-900">
+                              {row.log.dayKm !== null ? formatKm(row.log.dayKm) : '—'}
+                            </span>
+                          </span>
+                          <span>
+                            <span className="block text-xs text-ink-500">{t('logs.remain')}</span>
+                            <span
+                              className={`tnum font-semibold ${
+                                row.log.driverNetRemainLkr !== null && row.log.driverNetRemainLkr < 0
+                                  ? 'text-danger'
+                                  : 'text-success'
+                              }`}
+                            >
+                              {formatLkr(row.log.driverNetRemainLkr)}
+                            </span>
+                          </span>
+                        </span>
+                      </button>
+                      {row.log.status === 'pending' && (
+                        <Link
+                          to={markReceivedLink(row.log)}
+                          className="btn-primary mt-3 min-h-11 w-full"
                         >
-                          {formatLkr(log.driverNetRemainLkr)}
-                        </dd>
-                      </div>
-                      <div className="flex items-baseline justify-between gap-2">
-                        <dt className="text-ink-500">{t('logs.ledger')}</dt>
-                        <dd>
-                          <Badge tone={log.includeInAccountsLedger ? 'emerald' : 'amber'}>
-                            {log.includeInAccountsLedger ? t('logs.ledgerYes') : t('logs.ledgerNo')}
-                          </Badge>
-                        </dd>
-                      </div>
-                    </dl>
-                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
-                      <ProofLink url={log.proofUrl} />
-                      <div className="flex gap-1.5">
-                        <Link to={`/daily/${log.id}/edit`} className="btn-secondary min-h-10 px-3 text-xs">
-                          <Icon name="entry" className="h-4 w-4" />
-                          {t('common.edit')}
+                          <Icon name="check" className="h-4.5 w-4.5" />
+                          {t('daily.markReceived')}
                         </Link>
-                        <button
-                          type="button"
-                          className="btn-ghost min-h-10 px-3 text-xs text-danger hover:bg-danger-soft hover:text-danger"
-                          onClick={() => setDeleteTarget(log)}
-                        >
-                          <Icon name="x" className="h-4 w-4" />
-                          {t('common.delete')}
-                        </button>
-                      </div>
-                    </div>
-                  </article>
-                ))}
+                      )}
+                    </article>
+                  ),
+                )}
               </div>
             </section>
           )}
         </div>
+      )}
+
+      {detailLog && (
+        <DayDetailsDialog
+          log={detailLog}
+          onClose={() => setDetailLog(null)}
+          onDelete={() => setDeleteTarget(detailLog)}
+          markReceivedLink={markReceivedLink(detailLog)}
+        />
       )}
 
       <ConfirmDialog
@@ -500,6 +549,133 @@ export function VehicleLogsPage() {
         onConfirm={() => void confirmDelete()}
         onCancel={() => setDeleteTarget(null)}
       />
+    </div>
+  )
+}
+
+function DayDetailsDialog({
+  log,
+  onClose,
+  onDelete,
+  markReceivedLink,
+}: {
+  log: VehicleLog
+  onClose: () => void
+  onDelete: () => void
+  markReceivedLink: string
+}) {
+  const { t, locale } = useI18n()
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  const fields: { label: string; value: string; danger?: boolean }[] = [
+    { label: t('logs.rent'), value: formatLkr(log.vehicleRentLkr) },
+    {
+      label: t('logs.odometer'),
+      value: log.odometerReading !== null ? formatNumber(log.odometerReading, 0) : '—',
+    },
+    {
+      label: t('logs.dayKm'),
+      value:
+        (log.dayKm !== null ? formatKm(log.dayKm) : '—') +
+        (log.dayKmSource === 'manual' ? ` (${t('logs.manual')})` : ''),
+    },
+    { label: t('logs.petrol'), value: formatLiters(log.petrolSpendLiters) },
+    { label: t('logs.gross'), value: formatLkr(log.driverGrossIncomeLkr) },
+    { label: t('logs.fuel'), value: formatLkr(log.fuelCostLkr) },
+    {
+      label: t('logs.remain'),
+      value: formatLkr(log.driverNetRemainLkr),
+      danger: log.driverNetRemainLkr !== null && log.driverNetRemainLkr < 0,
+    },
+    {
+      label: t('logs.ledger'),
+      value: log.includeInAccountsLedger ? t('logs.ledgerYes') : t('logs.ledgerNo'),
+    },
+  ]
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-ink-950/50 p-4 sm:items-center"
+      onClick={onClose}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={`${t('daily.details')} ${formatBusinessDate(log.businessDate, locale)}`}
+        className="card max-h-[90vh] w-full max-w-md overflow-y-auto p-5 shadow-xl"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h2 className="text-base font-semibold text-ink-900">
+              {formatBusinessDate(log.businessDate, locale)}
+            </h2>
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              <Badge tone="neutral">{log.vehicleId}</Badge>
+              <StatusBadge status={log.status} />
+            </div>
+          </div>
+          <button
+            type="button"
+            className="btn-ghost min-h-10 px-2.5"
+            onClick={onClose}
+            aria-label={t('common.cancel')}
+            autoFocus
+          >
+            <Icon name="x" className="h-5 w-5" />
+          </button>
+        </div>
+
+        <dl className="mt-4 divide-y divide-line">
+          {fields.map((field) => (
+            <div key={field.label} className="flex items-baseline justify-between gap-4 py-2.5">
+              <dt className="text-sm text-ink-500">{field.label}</dt>
+              <dd
+                className={`tnum text-sm font-semibold ${field.danger ? 'text-danger' : 'text-ink-900'}`}
+              >
+                {field.value}
+              </dd>
+            </div>
+          ))}
+          <div className="flex items-baseline justify-between gap-4 py-2.5">
+            <dt className="text-sm text-ink-500">{t('logs.proof')}</dt>
+            <dd>
+              <ProofLink url={log.proofUrl} />
+            </dd>
+          </div>
+        </dl>
+        {log.notes && <p className="mt-3 text-sm text-ink-600">{log.notes}</p>}
+
+        <div className="mt-5 flex flex-col gap-2">
+          {log.status === 'pending' && (
+            <Link to={markReceivedLink} className="btn-primary min-h-11 w-full">
+              <Icon name="check" className="h-4.5 w-4.5" />
+              {t('daily.markReceived')}
+            </Link>
+          )}
+          <div className="flex gap-2">
+            <Link to={`/daily/${log.id}/edit`} className="btn-secondary min-h-11 flex-1">
+              <Icon name="entry" className="h-4 w-4" />
+              {t('common.edit')}
+            </Link>
+            <button
+              type="button"
+              className="btn-ghost min-h-11 flex-1 text-danger hover:bg-danger-soft hover:text-danger"
+              onClick={onDelete}
+            >
+              <Icon name="x" className="h-4 w-4" />
+              {t('common.delete')}
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
   )
 }

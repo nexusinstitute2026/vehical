@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useProfile } from '@/app/authContext'
 import { EmptyState, ErrorState, InlineError, LoadingState, PageHeader } from '@/components/ui'
@@ -11,7 +11,7 @@ import { useAsyncData } from '@/hooks/useAsync'
 import { useConnectionStatus } from '@/hooks/useConnectionStatus'
 import { calculateDriverEconomics, DEFAULT_RATES, resolveDayKm } from '@/domain/calc'
 import { fieldErrors, parseNumberInput, vehicleLogInputSchema } from '@/domain/schemas'
-import { addDays, formatBusinessDate, todayBusinessDate } from '@/lib/dates'
+import { addDays, formatBusinessDate, isBusinessDate, todayBusinessDate } from '@/lib/dates'
 import { formatKm, formatLiters, formatLkr, formatNumber } from '@/lib/format'
 import { toAppError } from '@/lib/errors'
 import { useI18n } from '@/lib/i18n'
@@ -57,12 +57,22 @@ function DailyEntryForm({
   vehicles,
   rates,
   onReloadLog,
+  initialDate,
+  initialVehicleId,
+  initialStatus,
+  focusAmount,
 }: {
   editId: string | null
   log: VehicleLog | null
   vehicles: Vehicle[]
   rates: RateSnapshot
   onReloadLog: () => void
+  /** Prefilled date from a Daily Income "Not entered" row (Phase 3). */
+  initialDate?: string | null
+  initialVehicleId?: string | null
+  /** e.g. Mark as received opens the edit form with status already received. */
+  initialStatus?: LogStatus | null
+  focusAmount?: boolean
 }) {
   const { t, lang, locale } = useI18n()
   const profile = useProfile()
@@ -75,11 +85,34 @@ function DailyEntryForm({
   const today = todayBusinessDate()
   const editLocked = isDriverEditLocked(log, isDriver, profile.uid)
 
-  const [businessDate, setBusinessDate] = useState(() => log?.businessDate ?? today)
+  const [businessDate, setBusinessDate] = useState(() => {
+    if (log) return log.businessDate
+    // Drivers may only enter today/yesterday; ignore a prefill outside that.
+    if (
+      initialDate &&
+      (!isDriver || initialDate === today || initialDate === addDays(today, -1))
+    ) {
+      return initialDate
+    }
+    return today
+  })
   const [vehicleId, setVehicleId] = useState(
-    () => log?.vehicleId ?? (isDriver ? profile.vehicleId ?? '' : ''),
+    () =>
+      log?.vehicleId ??
+      (isDriver
+        ? profile.vehicleId ?? ''
+        : initialVehicleId && vehicles.some((v) => v.id === initialVehicleId)
+          ? initialVehicleId
+          : ''),
   )
-  const [status, setStatus] = useState<LogStatus>(() => log?.status ?? 'received')
+  const [status, setStatus] = useState<LogStatus>(() => initialStatus ?? log?.status ?? 'received')
+  const rentRef = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (focusAmount) {
+      rentRef.current?.focus()
+      rentRef.current?.select()
+    }
+  }, [focusAmount])
   const [rentInput, setRentInput] = useState(() => (log ? String(log.vehicleRentLkr) : ''))
   const [odometerInput, setOdometerInput] = useState(() =>
     log && log.odometerReading !== null ? String(log.odometerReading) : '',
@@ -490,6 +523,7 @@ function DailyEntryForm({
                 )}
               </label>
               <input
+                ref={rentRef}
                 id="entry-rent"
                 type="text"
                 inputMode="decimal"
@@ -730,6 +764,14 @@ export function DailyEntryPage() {
   const [searchParams] = useSearchParams()
   const editId = params.logId ?? searchParams.get('edit') ?? null
   const isEdit = Boolean(editId)
+  const dateParam = searchParams.get('date')
+  const initialDate = isBusinessDate(dateParam) ? dateParam : null
+  const initialVehicleId = searchParams.get('vehicleId')
+  const statusParam = searchParams.get('status')
+  const initialStatus = LOG_STATUSES.includes(statusParam as LogStatus)
+    ? (statusParam as LogStatus)
+    : null
+  const focusAmount = searchParams.get('focus') === 'amount'
   const isDriver = profile.role === 'driver'
 
   const logQuery = useAsyncData(
@@ -806,12 +848,16 @@ export function DailyEntryPage() {
 
   return (
     <DailyEntryForm
-      key={`${editId ?? 'new'}:${log?.id ?? ''}`}
+      key={`${editId ?? 'new'}:${log?.id ?? ''}:${initialDate ?? ''}:${initialStatus ?? ''}`}
       editId={editId}
       log={log}
       vehicles={vehicles}
       rates={rates}
       onReloadLog={logQuery.reload}
+      initialDate={initialDate}
+      initialVehicleId={initialVehicleId}
+      initialStatus={initialStatus}
+      focusAmount={focusAmount}
     />
   )
 }
