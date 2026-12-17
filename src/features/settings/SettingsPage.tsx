@@ -1,0 +1,1195 @@
+import { useState, type FormEvent, type ReactNode } from 'react'
+import { Link } from 'react-router-dom'
+import { useProfile } from '@/app/authContext'
+import { EmptyState, ErrorState, LoadingState, PageHeader } from '@/components/ui'
+import { Notice, type NoticeTone } from '@/components/Notice'
+import { errorMessageKey } from '@/components/errorMessage'
+import { useAsyncData } from '@/hooks/useAsync'
+import { fieldErrors, parseNumberInput } from '@/domain/schemas'
+import { accountInputSchema, ratesInputSchema, vehicleInputSchema } from '@/domain/schemas'
+import { formatBusinessDate } from '@/lib/dates'
+import { formatLkr, formatNumber } from '@/lib/format'
+import { useI18n, type Lang, type MessageKey } from '@/lib/i18n'
+import { listRecentAudit } from '@/services/audit'
+import {
+  listAccounts,
+  createAccount,
+  createVehicle,
+  listVehicles,
+  setAccountActive,
+  setVehicleActive,
+} from '@/services/catalog'
+import {
+  getPreferences,
+  getRates,
+  listRateHistory,
+  savePreferences,
+  saveRates,
+} from '@/services/settings'
+import { listUsedCategories } from '@/services/transactions'
+import { listUsers, updateUserFlags } from '@/services/users'
+import {
+  SEED_CATEGORIES,
+  type Account,
+  type AccountType,
+  type AppUser,
+  type AuditLog,
+  type FleetRates,
+  type RateHistoryEntry,
+  type Role,
+  type Vehicle,
+} from '@/types/models'
+import {
+  buildBackup,
+  downloadBackup,
+  downloadTransactionsCsv,
+  downloadVehicleLogsCsv,
+} from './backup'
+
+type Banner = { tone: NoticeTone; text: string }
+
+const ROLES: Role[] = ['admin', 'manager', 'driver']
+const ACCOUNT_TYPES: AccountType[] = ['vehicle', 'loan', 'investment', 'cash']
+const EMPTY_ACCOUNTS: Account[] = []
+const EMPTY_VEHICLES: Vehicle[] = []
+const EMPTY_USERS: AppUser[] = []
+const EMPTY_HISTORY: RateHistoryEntry[] = []
+const EMPTY_AUDIT: AuditLog[] = []
+const EMPTY_USED_CATEGORIES = { income: [] as string[], expense: [] as string[] }
+
+function roleLabelKey(role: Role): MessageKey {
+  return role === 'admin'
+    ? 'settings.role.admin'
+    : role === 'manager'
+      ? 'settings.role.manager'
+      : 'settings.role.driver'
+}
+
+function accountTypeLabelKey(type: AccountType): MessageKey {
+  return type === 'vehicle'
+    ? 'settings.accountType.vehicle'
+    : type === 'loan'
+      ? 'settings.accountType.loan'
+      : type === 'investment'
+        ? 'settings.accountType.investment'
+        : 'settings.accountType.cash'
+}
+
+function errorText(t: (key: MessageKey) => string, reason: unknown, fallback: MessageKey): string {
+  return t(errorMessageKey(reason, fallback))
+}
+
+function formatTimestamp(
+  timestamp: { toDate: () => Date } | null | undefined,
+  locale: string,
+): string {
+  if (!timestamp || typeof timestamp.toDate !== 'function') return '—'
+  try {
+    return new Intl.DateTimeFormat(locale, {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+      timeZone: 'Asia/Colombo',
+    }).format(timestamp.toDate())
+  } catch {
+    return '—'
+  }
+}
+
+function FieldError({ message }: { message?: string }) {
+  if (!message) return null
+  return (
+    <p role="alert" className="mt-1 text-xs font-medium text-red-600">
+      {message}
+    </p>
+  )
+}
+
+function SettingsCard({
+  id,
+  title,
+  description,
+  children,
+}: {
+  id: string
+  title: string
+  description?: string
+  children: ReactNode
+}) {
+  return (
+    <section id={id} className="card scroll-mt-24 overflow-hidden">
+      <div className="border-b border-zinc-100 px-4 py-3 sm:px-5">
+        <h2 className="text-base font-semibold tracking-tight text-zinc-900">{title}</h2>
+        {description && <p className="mt-0.5 text-xs text-zinc-500">{description}</p>}
+      </div>
+      <div className="p-4 sm:p-5">{children}</div>
+    </section>
+  )
+}
+
+function ActiveToggle({
+  active,
+  busy,
+  onClick,
+}: {
+  active: boolean
+  busy: boolean
+  onClick: () => void
+}) {
+  const { t } = useI18n()
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      disabled={busy}
+      onClick={onClick}
+      className={`pill min-h-9 px-3 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600/40 disabled:opacity-50 ${
+        active
+          ? 'bg-brand-50 text-brand-800 hover:bg-brand-100'
+          : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'
+      }`}
+    >
+      <span
+        className={`h-2 w-2 rounded-full ${active ? 'bg-brand-600' : 'bg-zinc-400'}`}
+        aria-hidden
+      />
+      {active ? t('settings.active') : t('settings.inactive')}
+    </button>
+  )
+}
+
+/* ------------------------------------------------------------------ Rates */
+
+function RatesForm({
+  rates,
+  onSaved,
+  onError,
+}: {
+  rates: FleetRates
+  onSaved: (message: string) => void
+  onError: (message: string) => void
+}) {
+  const { t, locale } = useI18n()
+  const profile = useProfile()
+
+  const [efficiency, setEfficiency] = useState(() => String(rates.fuelEfficiencyKmPerLiter))
+  const [driverRate, setDriverRate] = useState(() => String(rates.driverRatePerKmLkr))
+  const [fuelPrice, setFuelPrice] = useState(() => String(rates.fuelPricePerLiterLkr))
+  const [effectiveFrom, setEffectiveFrom] = useState(() => rates.effectiveFrom)
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const [saving, setSaving] = useState(false)
+
+  async function onSubmit(event: FormEvent) {
+    event.preventDefault()
+    const candidate = {
+      fuelEfficiencyKmPerLiter: parseNumberInput(efficiency) ?? Number.NaN,
+      driverRatePerKmLkr: parseNumberInput(driverRate) ?? Number.NaN,
+      fuelPricePerLiterLkr: parseNumberInput(fuelPrice) ?? Number.NaN,
+      effectiveFrom,
+    }
+    const parsed = ratesInputSchema.safeParse(candidate)
+    if (!parsed.success) {
+      const next: Record<string, string> = {}
+      for (const key of Object.keys(fieldErrors(parsed.error))) {
+        next[key] = key === 'effectiveFrom' ? t('settings.effectiveFromInvalid') : t('settings.rateInvalid')
+      }
+      setErrors(next)
+      return
+    }
+    setErrors({})
+    setSaving(true)
+    try {
+      await saveRates(parsed.data, profile.uid)
+      onSaved(
+        t('settings.ratesSaved', {
+          date: formatBusinessDate(parsed.data.effectiveFrom, locale),
+        }),
+      )
+    } catch (reason) {
+      onError(errorText(t, reason, 'settings.ratesSaveError'))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <form onSubmit={onSubmit} noValidate className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div>
+        <label className="label" htmlFor="rates-efficiency">
+          {t('settings.efficiency')}
+        </label>
+        <input
+          id="rates-efficiency"
+          type="text"
+          inputMode="decimal"
+          className="input tnum"
+          value={efficiency}
+          onChange={(event) => {
+            setEfficiency(event.target.value)
+            setErrors((prev) => ({ ...prev, fuelEfficiencyKmPerLiter: '' }))
+          }}
+        />
+        <FieldError message={errors.fuelEfficiencyKmPerLiter} />
+      </div>
+      <div>
+        <label className="label" htmlFor="rates-driver">
+          {t('settings.driverRate')}
+        </label>
+        <input
+          id="rates-driver"
+          type="text"
+          inputMode="decimal"
+          className="input tnum"
+          value={driverRate}
+          onChange={(event) => {
+            setDriverRate(event.target.value)
+            setErrors((prev) => ({ ...prev, driverRatePerKmLkr: '' }))
+          }}
+        />
+        <FieldError message={errors.driverRatePerKmLkr} />
+      </div>
+      <div>
+        <label className="label" htmlFor="rates-fuel">
+          {t('settings.fuelPrice')}
+        </label>
+        <input
+          id="rates-fuel"
+          type="text"
+          inputMode="decimal"
+          className="input tnum"
+          value={fuelPrice}
+          onChange={(event) => {
+            setFuelPrice(event.target.value)
+            setErrors((prev) => ({ ...prev, fuelPricePerLiterLkr: '' }))
+          }}
+        />
+        <FieldError message={errors.fuelPricePerLiterLkr} />
+      </div>
+      <div>
+        <label className="label" htmlFor="rates-effective">
+          {t('settings.effectiveFrom')}
+        </label>
+        <input
+          id="rates-effective"
+          type="date"
+          className="input"
+          value={effectiveFrom}
+          onChange={(event) => {
+            setEffectiveFrom(event.target.value)
+            setErrors((prev) => ({ ...prev, effectiveFrom: '' }))
+          }}
+        />
+        <FieldError message={errors.effectiveFrom} />
+      </div>
+      <div className="sm:col-span-2 xl:col-span-4">
+        <button type="submit" className="btn-primary sm:min-w-40" disabled={saving}>
+          {saving ? t('common.saving') : t('common.save')}
+        </button>
+      </div>
+    </form>
+  )
+}
+
+function RatesSection() {
+  const { t, locale } = useI18n()
+  const query = useAsyncData(async () => {
+    const [rates, history] = await Promise.all([getRates(), listRateHistory(20)])
+    return { rates, history }
+  }, [])
+
+  const [banner, setBanner] = useState<Banner | null>(null)
+
+  const history: RateHistoryEntry[] = query.data?.history ?? EMPTY_HISTORY
+  const initialLoading = query.loading && !query.data
+  const rates = query.data?.rates
+  const ratesKey = rates
+    ? `${rates.effectiveFrom}-${rates.fuelEfficiencyKmPerLiter}-${rates.driverRatePerKmLkr}-${rates.fuelPricePerLiterLkr}`
+    : 'empty'
+
+  return (
+    <SettingsCard id="settings-rates" title={t('settings.rates')} description={t('settings.ratesHelp')}>
+      <div className="space-y-5">
+        {banner && (
+          <Notice tone={banner.tone} onDismiss={() => setBanner(null)}>
+            {banner.text}
+          </Notice>
+        )}
+        {initialLoading ? (
+          <LoadingState />
+        ) : query.error && !query.data ? (
+          <ErrorState message={t(errorMessageKey(query.error))} onRetry={query.reload} />
+        ) : (
+          <>
+            {rates && (
+              <RatesForm
+                key={ratesKey}
+                rates={rates}
+                onSaved={(text) => {
+                  setBanner({ tone: 'success', text })
+                  query.reload()
+                }}
+                onError={(text) => setBanner({ tone: 'error', text })}
+              />
+            )}
+
+            <div>
+              <h3 className="mb-2 text-sm font-semibold text-zinc-900">{t('settings.history')}</h3>
+              {history.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-zinc-200 p-4 text-sm text-zinc-500">
+                  {t('settings.noHistory')}
+                </p>
+              ) : (
+                <div className="overflow-x-auto rounded-xl border border-zinc-200">
+                  <table className="w-full min-w-[560px]">
+                    <thead className="border-b border-zinc-100 bg-zinc-50/60">
+                      <tr>
+                        <th className="th">{t('settings.lastUpdated')}</th>
+                        <th className="th text-right">{t('settings.efficiency')}</th>
+                        <th className="th text-right">{t('settings.driverRate')}</th>
+                        <th className="th text-right">{t('settings.fuelPrice')}</th>
+                        <th className="th">{t('settings.effectiveFrom')}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-zinc-100">
+                      {history.map((entry) => (
+                        <tr key={entry.id}>
+                          <td className="td tnum text-zinc-600">
+                            {formatTimestamp(entry.changedAt, locale)}
+                          </td>
+                          <td className="td tnum text-right">
+                            {formatNumber(entry.fuelEfficiencyKmPerLiter, 2)}
+                          </td>
+                          <td className="td tnum text-right">
+                            {formatLkr(entry.driverRatePerKmLkr)}
+                          </td>
+                          <td className="td tnum text-right">
+                            {formatLkr(entry.fuelPricePerLiterLkr)}
+                          </td>
+                          <td className="td tnum">{formatBusinessDate(entry.effectiveFrom, locale)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    </SettingsCard>
+  )
+}
+
+/* --------------------------------------------------------------- Accounts */
+
+function AccountsSection() {
+  const { t } = useI18n()
+  const profile = useProfile()
+  const query = useAsyncData(() => listAccounts(true), [])
+  const accounts = query.data ?? EMPTY_ACCOUNTS
+
+  const [id, setId] = useState('')
+  const [name, setName] = useState('')
+  const [type, setType] = useState<AccountType>('cash')
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const [banner, setBanner] = useState<Banner | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [busyId, setBusyId] = useState<string | null>(null)
+
+  async function onSubmit(event: FormEvent) {
+    event.preventDefault()
+    setBanner(null)
+    const parsed = accountInputSchema.safeParse({ id: id.trim(), name: name.trim(), type })
+    if (!parsed.success) {
+      const raw = fieldErrors(parsed.error)
+      const next: Record<string, string> = {}
+      for (const key of Object.keys(raw)) {
+        next[key] =
+          key === 'id'
+            ? t('settings.accountIdInvalid')
+            : key === 'name'
+              ? t('settings.accountNameRequired')
+              : t('error.invalid')
+      }
+      setErrors(next)
+      return
+    }
+    setErrors({})
+    setSaving(true)
+    try {
+      await createAccount({ ...parsed.data, actorUid: profile.uid })
+      setId('')
+      setName('')
+      setType('cash')
+      setBanner({ tone: 'success', text: t('settings.accountAdded') })
+      query.reload()
+    } catch (reason) {
+      setBanner({ tone: 'error', text: errorText(t, reason, 'settings.accountError') })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function toggle(account: Account) {
+    setBanner(null)
+    setBusyId(account.id)
+    try {
+      await setAccountActive(account.id, account.isActive === false)
+      query.reload()
+    } catch (reason) {
+      setBanner({ tone: 'error', text: errorText(t, reason, 'settings.accountError') })
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const initialLoading = query.loading && !query.data
+
+  return (
+    <SettingsCard id="settings-accounts" title={t('settings.accounts')}>
+      <div className="space-y-4">
+        {banner && (
+          <Notice tone={banner.tone} onDismiss={() => setBanner(null)}>
+            {banner.text}
+          </Notice>
+        )}
+        {initialLoading ? (
+          <LoadingState />
+        ) : query.error && !query.data ? (
+          <ErrorState message={t(errorMessageKey(query.error))} onRetry={query.reload} />
+        ) : accounts.length === 0 ? (
+          <EmptyState title={t('settings.noAccounts')} />
+        ) : (
+          <ul className="divide-y divide-zinc-100 rounded-xl border border-zinc-200">
+            {accounts.map((account) => (
+              <li key={account.id} className="flex flex-wrap items-center justify-between gap-3 p-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-zinc-900">{account.name}</p>
+                  <p className="text-xs text-zinc-500">
+                    <span className="font-mono">{account.id}</span> · {t(accountTypeLabelKey(account.type))}
+                  </p>
+                </div>
+                <ActiveToggle
+                  active={account.isActive !== false}
+                  busy={busyId === account.id}
+                  onClick={() => void toggle(account)}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
+
+        <form onSubmit={onSubmit} noValidate className="rounded-xl bg-zinc-50 p-3 sm:p-4">
+          <h3 className="mb-3 text-sm font-semibold text-zinc-900">{t('settings.addAccount')}</h3>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div>
+              <label className="label text-xs" htmlFor="account-id">
+                {t('settings.accountId')}
+              </label>
+              <input
+                id="account-id"
+                type="text"
+                className="input font-mono"
+                placeholder={t('settings.accountIdPlaceholder')}
+                value={id}
+                onChange={(event) => {
+                  setId(event.target.value)
+                  setErrors((prev) => ({ ...prev, id: '' }))
+                }}
+              />
+              <FieldError message={errors.id} />
+            </div>
+            <div>
+              <label className="label text-xs" htmlFor="account-name">
+                {t('settings.accountName')}
+              </label>
+              <input
+                id="account-name"
+                type="text"
+                className="input"
+                value={name}
+                onChange={(event) => {
+                  setName(event.target.value)
+                  setErrors((prev) => ({ ...prev, name: '' }))
+                }}
+              />
+              <FieldError message={errors.name} />
+            </div>
+            <div>
+              <label className="label text-xs" htmlFor="account-type">
+                {t('settings.accountType')}
+              </label>
+              <select
+                id="account-type"
+                className="input"
+                value={type}
+                onChange={(event) => setType(event.target.value as AccountType)}
+              >
+                {ACCOUNT_TYPES.map((value) => (
+                  <option key={value} value={value}>
+                    {t(accountTypeLabelKey(value))}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <button type="submit" className="btn-primary mt-3 w-full sm:w-auto" disabled={saving}>
+            {saving ? t('common.saving') : t('settings.addAccount')}
+          </button>
+        </form>
+      </div>
+    </SettingsCard>
+  )
+}
+
+/* --------------------------------------------------------------- Vehicles */
+
+function VehiclesSection() {
+  const { t } = useI18n()
+  const profile = useProfile()
+  const query = useAsyncData(async () => {
+    const [vehicles, accounts] = await Promise.all([listVehicles(true), listAccounts(true)])
+    return { vehicles, accounts }
+  }, [])
+  const vehicles: Vehicle[] = query.data?.vehicles ?? EMPTY_VEHICLES
+  const accounts: Account[] = query.data?.accounts ?? EMPTY_ACCOUNTS
+
+  const [plateNumber, setPlateNumber] = useState('')
+  const [accountId, setAccountId] = useState('')
+  const [driverName, setDriverName] = useState('')
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const [banner, setBanner] = useState<Banner | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [busyId, setBusyId] = useState<string | null>(null)
+
+  const selectedAccountId = accountId || accounts[0]?.id || ''
+
+  async function onSubmit(event: FormEvent) {
+    event.preventDefault()
+    setBanner(null)
+    const parsed = vehicleInputSchema.safeParse({
+      plateNumber: plateNumber.trim(),
+      accountId: selectedAccountId,
+      driverName: driverName.trim(),
+    })
+    if (!parsed.success) {
+      const raw = fieldErrors(parsed.error)
+      const next: Record<string, string> = {}
+      for (const key of Object.keys(raw)) {
+        next[key] = key === 'plateNumber' ? t('settings.plateRequired') : t('common.required')
+      }
+      setErrors(next)
+      return
+    }
+    setErrors({})
+    setSaving(true)
+    try {
+      await createVehicle({ ...parsed.data, actorUid: profile.uid })
+      setPlateNumber('')
+      setDriverName('')
+      setBanner({ tone: 'success', text: t('settings.vehicleAdded') })
+      query.reload()
+    } catch (reason) {
+      setBanner({ tone: 'error', text: errorText(t, reason, 'settings.vehicleError') })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function toggle(vehicle: Vehicle) {
+    setBanner(null)
+    setBusyId(vehicle.id)
+    try {
+      await setVehicleActive(vehicle.id, vehicle.isActive === false)
+      query.reload()
+    } catch (reason) {
+      setBanner({ tone: 'error', text: errorText(t, reason, 'settings.vehicleError') })
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const accountNames = new Map(accounts.map((account) => [account.id, account.name]))
+  const initialLoading = query.loading && !query.data
+
+  return (
+    <SettingsCard id="settings-vehicles" title={t('settings.vehicles')}>
+      <div className="space-y-4">
+        {banner && (
+          <Notice tone={banner.tone} onDismiss={() => setBanner(null)}>
+            {banner.text}
+          </Notice>
+        )}
+        {initialLoading ? (
+          <LoadingState />
+        ) : query.error && !query.data ? (
+          <ErrorState message={t(errorMessageKey(query.error))} onRetry={query.reload} />
+        ) : vehicles.length === 0 ? (
+          <EmptyState title={t('settings.noVehicles')} />
+        ) : (
+          <ul className="divide-y divide-zinc-100 rounded-xl border border-zinc-200">
+            {vehicles.map((vehicle) => (
+              <li key={vehicle.id} className="flex flex-wrap items-center justify-between gap-3 p-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-zinc-900">{vehicle.plateNumber}</p>
+                  <p className="text-xs text-zinc-500">
+                    {vehicle.driverName || '—'} · {t('settings.vehicleAccount')}:{' '}
+                    {accountNames.get(vehicle.accountId) ?? vehicle.accountId}
+                  </p>
+                </div>
+                <ActiveToggle
+                  active={vehicle.isActive !== false}
+                  busy={busyId === vehicle.id}
+                  onClick={() => void toggle(vehicle)}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
+
+        <form onSubmit={onSubmit} noValidate className="rounded-xl bg-zinc-50 p-3 sm:p-4">
+          <h3 className="mb-3 text-sm font-semibold text-zinc-900">{t('settings.addVehicle')}</h3>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div>
+              <label className="label text-xs" htmlFor="vehicle-plate">
+                {t('settings.plate')}
+              </label>
+              <input
+                id="vehicle-plate"
+                type="text"
+                className="input uppercase"
+                placeholder={t('settings.platePlaceholder')}
+                value={plateNumber}
+                onChange={(event) => {
+                  setPlateNumber(event.target.value)
+                  setErrors((prev) => ({ ...prev, plateNumber: '' }))
+                }}
+              />
+              <FieldError message={errors.plateNumber} />
+            </div>
+            <div>
+              <label className="label text-xs" htmlFor="vehicle-account">
+                {t('settings.vehicleAccount')}
+              </label>
+              <select
+                id="vehicle-account"
+                className="input"
+                value={selectedAccountId}
+                onChange={(event) => setAccountId(event.target.value)}
+              >
+                <option value="">{t('common.account')}…</option>
+                {accounts.map((account) => (
+                  <option key={account.id} value={account.id}>
+                    {account.name}
+                  </option>
+                ))}
+              </select>
+              <FieldError message={errors.accountId} />
+            </div>
+            <div>
+              <label className="label text-xs" htmlFor="vehicle-driver">
+                {t('settings.driverName')}
+              </label>
+              <input
+                id="vehicle-driver"
+                type="text"
+                className="input"
+                value={driverName}
+                onChange={(event) => setDriverName(event.target.value)}
+              />
+              <FieldError message={errors.driverName} />
+            </div>
+          </div>
+          <button type="submit" className="btn-primary mt-3 w-full sm:w-auto" disabled={saving}>
+            {saving ? t('common.saving') : t('settings.addVehicle')}
+          </button>
+        </form>
+      </div>
+    </SettingsCard>
+  )
+}
+
+/* ------------------------------------------------------------- Categories */
+
+function CategoriesSection() {
+  const { t } = useI18n()
+  const usedQuery = useAsyncData(async () => {
+    try {
+      return await listUsedCategories()
+    } catch {
+      return EMPTY_USED_CATEGORIES
+    }
+  }, [])
+  const used = usedQuery.data ?? EMPTY_USED_CATEGORIES
+  const incomeCategories = [...new Set([...SEED_CATEGORIES.income, ...used.income])].sort((a, b) =>
+    a.localeCompare(b),
+  )
+  const expenseCategories = [...new Set([...SEED_CATEGORIES.expense, ...used.expense])].sort((a, b) =>
+    a.localeCompare(b),
+  )
+
+  return (
+    <SettingsCard
+      id="settings-categories"
+      title={t('settings.categories')}
+      description={t('settings.categoriesHelp')}
+    >
+      <div className="space-y-4">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+              {t('common.income')}
+            </h3>
+            <ul className="flex flex-wrap gap-2">
+              {incomeCategories.map((category) => (
+                <li key={category} className="pill bg-brand-50 text-brand-800">
+                  {category}
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div>
+            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+              {t('common.expenses')}
+            </h3>
+            <ul className="flex flex-wrap gap-2">
+              {expenseCategories.map((category) => (
+                <li key={category} className="pill bg-zinc-100 text-zinc-700">
+                  {category}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+        <p className="text-xs text-zinc-500">{t('settings.categoriesCustom')}</p>
+      </div>
+    </SettingsCard>
+  )
+}
+
+/* ------------------------------------------------------------------ Users */
+
+function UsersSection() {
+  const { t } = useI18n()
+  const query = useAsyncData(async () => {
+    const [users, vehicles] = await Promise.all([listUsers(), listVehicles(true)])
+    return { users, vehicles }
+  }, [])
+  const users: AppUser[] = query.data?.users ?? EMPTY_USERS
+  const vehicles: Vehicle[] = query.data?.vehicles ?? EMPTY_VEHICLES
+
+  const [banner, setBanner] = useState<Banner | null>(null)
+  const [busyUid, setBusyUid] = useState<string | null>(null)
+  const [copiedUid, setCopiedUid] = useState<string | null>(null)
+
+  async function patchUser(
+    uid: string,
+    patch: Partial<Pick<AppUser, 'role' | 'isActive' | 'vehicleId'>>,
+  ) {
+    setBanner(null)
+    setBusyUid(uid)
+    try {
+      await updateUserFlags(uid, patch)
+      setBanner({ tone: 'success', text: t('settings.userUpdated') })
+      query.reload()
+    } catch (reason) {
+      setBanner({ tone: 'error', text: errorText(t, reason, 'settings.userError') })
+    } finally {
+      setBusyUid(null)
+    }
+  }
+
+  function copyUid(uid: string) {
+    try {
+      void navigator.clipboard?.writeText(uid)
+      setCopiedUid(uid)
+      window.setTimeout(() => setCopiedUid((current) => (current === uid ? null : current)), 1500)
+    } catch {
+      // Clipboard unavailable (non-secure context): the uid is still selectable text.
+    }
+  }
+
+  const initialLoading = query.loading && !query.data
+
+  return (
+    <SettingsCard
+      id="settings-users"
+      title={t('settings.users')}
+      description={t('settings.usersHelp')}
+    >
+      <div className="space-y-4">
+        <p className="rounded-xl bg-zinc-50 px-3 py-2 text-xs text-zinc-600">
+          {t('settings.firstAdminNote')}
+        </p>
+        {banner && (
+          <Notice tone={banner.tone} onDismiss={() => setBanner(null)}>
+            {banner.text}
+          </Notice>
+        )}
+        {initialLoading ? (
+          <LoadingState />
+        ) : query.error && !query.data ? (
+          <ErrorState message={t(errorMessageKey(query.error))} onRetry={query.reload} />
+        ) : users.length === 0 ? (
+          <EmptyState title={t('settings.noUsers')} />
+        ) : (
+          <ul className="space-y-3">
+            {users.map((user) => {
+              const busy = busyUid === user.uid
+              return (
+                <li key={user.uid} className="rounded-xl border border-zinc-200 p-3 sm:p-4">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-semibold text-zinc-900">
+                        {user.displayName || user.email}
+                      </p>
+                      <p className="truncate text-xs text-zinc-500">{user.email}</p>
+                      <p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-zinc-400">
+                        <span className="truncate font-mono" title={user.uid}>
+                          {user.uid}
+                        </span>
+                        <button
+                          type="button"
+                          className="shrink-0 rounded px-1.5 py-0.5 font-sans font-semibold text-zinc-500 hover:bg-zinc-100 hover:text-zinc-800"
+                          onClick={() => copyUid(user.uid)}
+                        >
+                          {copiedUid === user.uid ? t('common.copied') : t('common.copy')}
+                        </button>
+                      </p>
+                    </div>
+                    <ActiveToggle
+                      active={user.isActive !== false}
+                      busy={busy}
+                      onClick={() => void patchUser(user.uid, { isActive: user.isActive === false })}
+                    />
+                  </div>
+                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="label text-xs" htmlFor={`role-${user.uid}`}>
+                        {t('settings.userRole')}
+                      </label>
+                      <select
+                        id={`role-${user.uid}`}
+                        className="input"
+                        disabled={busy}
+                        value={user.role}
+                        onChange={(event) =>
+                          void patchUser(user.uid, { role: event.target.value as Role })
+                        }
+                      >
+                        {ROLES.map((role) => (
+                          <option key={role} value={role}>
+                            {t(roleLabelKey(role))}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    {user.role === 'driver' && (
+                      <div>
+                        <label className="label text-xs" htmlFor={`vehicle-${user.uid}`}>
+                          {t('settings.userVehicle')}
+                        </label>
+                        <select
+                          id={`vehicle-${user.uid}`}
+                          className="input"
+                          disabled={busy}
+                          value={user.vehicleId ?? ''}
+                          onChange={(event) =>
+                            void patchUser(user.uid, {
+                              vehicleId: event.target.value === '' ? null : event.target.value,
+                            })
+                          }
+                        >
+                          <option value="">{t('settings.noVehicle')}</option>
+                          {vehicles.map((vehicle) => (
+                            <option key={vehicle.id} value={vehicle.id}>
+                              {vehicle.plateNumber}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </div>
+    </SettingsCard>
+  )
+}
+
+/* ------------------------------------------------------- Language Default */
+
+function LanguageDefaultSection() {
+  const { t, applyDefaultLang } = useI18n()
+  const profile = useProfile()
+  const prefsQuery = useAsyncData(() => getPreferences(), [])
+  const [selected, setSelected] = useState<Lang | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [banner, setBanner] = useState<Banner | null>(null)
+
+  const currentLang: Lang = selected ?? prefsQuery.data?.defaultLanguage ?? 'en'
+
+  async function onSubmit(event: FormEvent) {
+    event.preventDefault()
+    setBanner(null)
+    setSaving(true)
+    try {
+      await savePreferences(currentLang, profile.uid)
+      applyDefaultLang(currentLang)
+      setBanner({ tone: 'success', text: t('settings.languageSaved') })
+      prefsQuery.reload()
+    } catch (reason) {
+      setBanner({ tone: 'error', text: errorText(t, reason, 'settings.languageError') })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <SettingsCard
+      id="settings-language"
+      title={t('settings.languageDefault')}
+      description={t('settings.languageDefaultHelp')}
+    >
+      <div className="space-y-4">
+        {banner && (
+          <Notice tone={banner.tone} onDismiss={() => setBanner(null)}>
+            {banner.text}
+          </Notice>
+        )}
+        {prefsQuery.loading && !prefsQuery.data ? (
+          <LoadingState />
+        ) : prefsQuery.error && !prefsQuery.data ? (
+          <ErrorState message={t(errorMessageKey(prefsQuery.error))} onRetry={prefsQuery.reload} />
+        ) : (
+          <form onSubmit={onSubmit} className="flex flex-col gap-3 sm:flex-row sm:items-end">
+            <div className="sm:w-64">
+              <label className="label text-xs" htmlFor="settings-default-lang">
+                {t('settings.languageDefault')}
+              </label>
+              <select
+                id="settings-default-lang"
+                className="input"
+                value={currentLang}
+                disabled={saving}
+                onChange={(event) => setSelected(event.target.value as Lang)}
+              >
+                <option value="en">{t('settings.languageEn')}</option>
+                <option value="si">{t('settings.languageSi')}</option>
+              </select>
+            </div>
+            <button type="submit" className="btn-primary sm:min-w-32" disabled={saving}>
+              {saving ? t('common.saving') : t('common.save')}
+            </button>
+          </form>
+        )}
+      </div>
+    </SettingsCard>
+  )
+}
+
+/* ----------------------------------------------------------------- Backup */
+
+function BackupSection() {
+  const { t } = useI18n()
+  const profile = useProfile()
+  const [busy, setBusy] = useState<'json' | 'txns' | 'logs' | null>(null)
+  const [banner, setBanner] = useState<Banner | null>(null)
+
+  async function handleJsonBackup() {
+    setBusy('json')
+    setBanner(null)
+    try {
+      const backup = await buildBackup(profile.uid)
+      downloadBackup(backup)
+      setBanner({ tone: 'success', text: t('settings.backupDone') })
+    } catch {
+      setBanner({ tone: 'error', text: t('settings.backupFailed') })
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  async function handleCsvExport(kind: 'txns' | 'logs') {
+    setBusy(kind)
+    setBanner(null)
+    try {
+      if (kind === 'txns') await downloadTransactionsCsv()
+      else await downloadVehicleLogsCsv()
+      setBanner({ tone: 'success', text: t('settings.csvDone') })
+    } catch {
+      setBanner({ tone: 'error', text: t('settings.backupFailed') })
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  return (
+    <SettingsCard id="settings-backup" title={t('settings.backup')} description={t('settings.backupHelp')}>
+      <div className="space-y-4">
+        {banner && (
+          <Notice tone={banner.tone} onDismiss={() => setBanner(null)}>
+            {banner.text}
+          </Notice>
+        )}
+        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+          <button
+            type="button"
+            className="btn-primary w-full sm:w-auto"
+            disabled={busy !== null}
+            onClick={() => void handleJsonBackup()}
+          >
+            {busy === 'json' ? t('settings.backupBuilding') : t('settings.downloadBackup')}
+          </button>
+          <button
+            type="button"
+            className="btn-secondary w-full sm:w-auto"
+            disabled={busy !== null}
+            onClick={() => void handleCsvExport('txns')}
+          >
+            {busy === 'txns' ? t('settings.backupBuilding') : t('settings.exportTransactionsCsv')}
+          </button>
+          <button
+            type="button"
+            className="btn-secondary w-full sm:w-auto"
+            disabled={busy !== null}
+            onClick={() => void handleCsvExport('logs')}
+          >
+            {busy === 'logs' ? t('settings.backupBuilding') : t('settings.exportLogsCsv')}
+          </button>
+        </div>
+        <p className="text-xs text-zinc-500">{t('settings.csvBackupHelp')}</p>
+        <p className="text-xs text-zinc-500">{t('settings.auditNote')}</p>
+      </div>
+    </SettingsCard>
+  )
+}
+
+/* --------------------------------------------------------------- Audit Log */
+
+function AuditLogSection() {
+  const { t, locale } = useI18n()
+  const query = useAsyncData(() => listRecentAudit(30), [])
+  const entries = query.data ?? EMPTY_AUDIT
+  const initialLoading = query.loading && !query.data
+
+  return (
+    <SettingsCard id="settings-audit" title={t('settings.audit')} description={t('settings.auditNote')}>
+      {initialLoading ? (
+        <LoadingState />
+      ) : query.error && !query.data ? (
+        <ErrorState message={t(errorMessageKey(query.error))} onRetry={query.reload} />
+      ) : entries.length === 0 ? (
+        <EmptyState title={t('settings.noAudit')} />
+      ) : (
+        <div className="space-y-3">
+          <div className="flex justify-end">
+            <button
+              type="button"
+              className="btn-secondary min-h-9 px-3 text-xs"
+              onClick={query.reload}
+              disabled={query.loading}
+            >
+              {t('common.refresh')}
+            </button>
+          </div>
+          <div className="hidden overflow-x-auto rounded-xl border border-zinc-200 md:block">
+            <table className="w-full min-w-[560px]">
+              <thead className="border-b border-zinc-100 bg-zinc-50/60">
+                <tr>
+                  <th className="th">{t('settings.auditTime')}</th>
+                  <th className="th">{t('settings.auditAction')}</th>
+                  <th className="th">{t('settings.auditTarget')}</th>
+                  <th className="th">{t('settings.auditActor')}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-100">
+                {entries.map((entry) => (
+                  <tr key={entry.id}>
+                    <td className="td tnum text-zinc-600">{formatTimestamp(entry.at, locale)}</td>
+                    <td className="td font-mono text-xs font-medium text-zinc-900">{entry.action}</td>
+                    <td className="td font-mono text-xs text-zinc-600">
+                      {entry.collection}/{entry.docId}
+                    </td>
+                    <td className="td font-mono text-xs text-zinc-500">{entry.actorUid}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <ul className="divide-y divide-zinc-100 rounded-xl border border-zinc-200 md:hidden">
+            {entries.map((entry) => (
+              <li key={entry.id} className="space-y-1 p-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-mono font-semibold text-zinc-900">{entry.action}</span>
+                  <span className="text-zinc-500 tnum">{formatTimestamp(entry.at, locale)}</span>
+                </div>
+                <p className="break-all font-mono text-zinc-600">
+                  {entry.collection}/{entry.docId}
+                </p>
+                <p className="break-all font-mono text-zinc-400">{entry.actorUid}</p>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </SettingsCard>
+  )
+}
+
+/* -------------------------------------------------------------- Page shell */
+
+const NAV_ITEMS: { href: string; label: MessageKey }[] = [
+  { href: '#settings-rates', label: 'settings.rates' },
+  { href: '#settings-accounts', label: 'settings.accounts' },
+  { href: '#settings-vehicles', label: 'settings.vehicles' },
+  { href: '#settings-categories', label: 'settings.categories' },
+  { href: '#settings-users', label: 'settings.users' },
+  { href: '#settings-language', label: 'settings.languageDefault' },
+  { href: '#settings-backup', label: 'settings.backup' },
+  { href: '#settings-audit', label: 'settings.audit' },
+  { href: '#settings-import', label: 'settings.importHistory' },
+]
+
+export function SettingsPage() {
+  const { t } = useI18n()
+  return (
+    <div className="space-y-5">
+      <PageHeader title={t('settings.title')} subtitle={t('app.tagline')} />
+
+      <nav aria-label={t('settings.title')} className="card p-2">
+        <ul className="-mx-0.5 flex gap-1.5 overflow-x-auto px-0.5">
+          {NAV_ITEMS.map((item) => (
+            <li key={item.href} className="shrink-0">
+              <a
+                href={item.href}
+                className="inline-flex min-h-10 items-center rounded-full px-3.5 text-sm font-medium text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600/40"
+              >
+                {t(item.label)}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </nav>
+
+      <div className="space-y-5">
+        <RatesSection />
+        <AccountsSection />
+        <VehiclesSection />
+        <CategoriesSection />
+        <UsersSection />
+        <LanguageDefaultSection />
+        <BackupSection />
+        <AuditLogSection />
+
+        <SettingsCard id="settings-import" title={t('settings.importHistory')} description={t('settings.importNote')}>
+          <Link to="/import" className="btn-secondary">
+            {t('settings.openImport')}
+          </Link>
+        </SettingsCard>
+      </div>
+    </div>
+  )
+}

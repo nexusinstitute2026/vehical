@@ -1,0 +1,311 @@
+rules_version = '2';
+
+// LK (PVT) LTD — Fleet & Financial Manager
+// Role-based, deny-by-default. Roles come ONLY from users/{uid}.role.
+// Never open test mode: anything not explicitly allowed below is denied.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ------------------------------------------------------------------ helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function hasProfile() {
+      return isSignedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function isActive() {
+      return hasProfile()
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('isActive', true) == true;
+    }
+
+    // A missing or deactivated profile has no role, so every role check below fails closed.
+    function role() {
+      return isActive()
+        ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role
+        : '';
+    }
+
+    function isAdmin() {
+      return role() == 'admin';
+    }
+
+    function isManager() {
+      return role() == 'admin' || role() == 'manager';
+    }
+
+    function isDriver() {
+      return role() == 'driver';
+    }
+
+    function driverOwnsVehicle(vehicleId) {
+      return isSignedIn()
+        && isDriver()
+        && vehicleId != null
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.vehicleId == vehicleId;
+    }
+
+    function isBusinessDate(value) {
+      // Real calendar months/days only — keeps "2026-13-45" out.
+      return value is string
+        && value.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$');
+    }
+
+    // ------------------------------------------------------------------- shapes
+    // Core fields shared by create and update (deletedAt is checked separately so
+    // an admin/manager soft delete, which only sets deletedAt, still validates).
+    function logShape(data) {
+      return data.businessDate is string
+        && isBusinessDate(data.businessDate)
+        && data.vehicleId is string
+        && data.vehicleId.size() > 0
+        && data.accountId is string
+        && data.accountId.size() > 0
+        && data.status in ['received', 'pending', 'repair_day', 'leave']
+        && data.vehicleRentLkr is number
+        && data.vehicleRentLkr >= 0
+        && data.includeInAccountsLedger is bool
+        && data.source in ['app', 'import']
+        && data.createdBy is string
+        && data.createdBy.size() > 0
+        && (data.linkedTransactionId == null || data.linkedTransactionId is string);
+    }
+
+    function validLogCreate(data) {
+      return logShape(data) && data.deletedAt == null;
+    }
+
+    function validLogUpdate(data) {
+      return logShape(data);
+    }
+
+    function txnShape(data) {
+      return data.businessDate is string
+        && isBusinessDate(data.businessDate)
+        && data.type in ['income', 'expense']
+        && data.category is string
+        && data.category.size() > 0
+        && data.amountLkr is number
+        && data.amountLkr > 0
+        && data.amountLkr < 100000000
+        && data.netImpactLkr == (data.type == 'income' ? data.amountLkr : -data.amountLkr)
+        && data.accountId is string
+        && data.accountId.size() > 0
+        && data.includeInAccountsLedger is bool
+        && data.source in ['app', 'import']
+        && data.createdBy is string
+        && data.createdBy.size() > 0
+        && (data.linkedVehicleLogId == null || data.linkedVehicleLogId is string);
+    }
+
+    function validTxnCreate(data) {
+      return txnShape(data) && data.deletedAt == null;
+    }
+
+    function validTxnUpdate(data) {
+      return txnShape(data);
+    }
+
+    // A driver may only write the single rent-income transaction that belongs to
+    // their own vehicle log. Everything is checked against the log's state AFTER
+    // the whole batch is applied, so the log + transaction pair from saveVehicleLog
+    // validates as one unit (and a driver can never create a free-standing income).
+    function driverRentTxnCreate(txnId) {
+      let data = request.resource.data;
+      let log = getAfter(/databases/$(database)/documents/vehicleLogs/$(data.linkedVehicleLogId)).data;
+      return isSignedIn()
+        && isDriver()
+        && data.linkedVehicleLogId is string
+        && validTxnCreate(data)
+        && data.source == 'app'
+        && data.type == 'income'
+        && data.includeInAccountsLedger == true
+        && data.createdBy == request.auth.uid
+        && data.createdAt == request.time
+        && log.createdBy == request.auth.uid
+        && log.deletedAt == null
+        && log.linkedTransactionId == txnId
+        && driverOwnsVehicle(log.vehicleId)
+        && data.businessDate == log.businessDate
+        && data.accountId == log.accountId
+        && data.amountLkr == log.vehicleRentLkr
+        && data.netImpactLkr == data.amountLkr;
+    }
+
+    // A driver editing their own log within the 12h window keeps the linked rent
+    // transaction in sync (same batch, same amount). The link cannot be repointed.
+    function driverRentTxnUpdate(txnId) {
+      let data = request.resource.data;
+      let logBefore = get(/databases/$(database)/documents/vehicleLogs/$(data.linkedVehicleLogId)).data;
+      let log = getAfter(/databases/$(database)/documents/vehicleLogs/$(data.linkedVehicleLogId)).data;
+      return isSignedIn()
+        && isDriver()
+        && validTxnUpdate(data)
+        && (resource.data.deletedAt == null
+            || (logBefore.deletedAt == null && logBefore.get('retiredTransactionId', null) == txnId))
+        && data.deletedAt == null
+        && data.source == 'app'
+        && data.type == 'income'
+        && data.includeInAccountsLedger == true
+        && data.createdBy == resource.data.createdBy
+        && data.createdAt == resource.data.createdAt
+        && resource.data.linkedVehicleLogId is string
+        && data.linkedVehicleLogId == resource.data.linkedVehicleLogId
+        && resource.data.type == 'income'
+        && resource.data.source == 'app'
+        && resource.data.createdBy == request.auth.uid
+        && log.createdBy == request.auth.uid
+        && log.deletedAt == null
+        && log.linkedTransactionId == txnId
+        && driverOwnsVehicle(log.vehicleId)
+        && data.businessDate == log.businessDate
+        && data.accountId == log.accountId
+        && data.amountLkr == log.vehicleRentLkr
+        && data.netImpactLkr == data.amountLkr
+        && request.time < resource.data.createdAt + duration.value(12, 'h');
+    }
+
+    // When a driver edits their own log so that rent is no longer collected
+    // (rent 0 / repair day), saveVehicleLog unlinks the log and soft-deletes the
+    // linked transaction in the same batch. The driver may only touch that one
+    // transaction, only its deletedAt/updatedAt, only while the log no longer
+    // links to it, and only within the same 12h window.
+    function driverRentTxnRetire(txnId) {
+      let logPath = /databases/$(database)/documents/vehicleLogs/$(resource.data.linkedVehicleLogId);
+      return isSignedIn()
+        && isDriver()
+        && resource.data.linkedVehicleLogId is string
+        && request.resource.data.deletedAt != null
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deletedAt', 'updatedAt'])
+        && resource.data.source == 'app'
+        && resource.data.type == 'income'
+        && resource.data.createdBy == request.auth.uid
+        && request.time < resource.data.createdAt + duration.value(12, 'h')
+        && getAfter(logPath).data.createdBy == request.auth.uid
+        && driverOwnsVehicle(getAfter(logPath).data.vehicleId)
+        && getAfter(logPath).data.linkedTransactionId != txnId;
+    }
+
+    function driverLogPairingValid(logId, data) {
+      return data.vehicleRentLkr > 0
+        ? (data.linkedTransactionId == logId + '_tx'
+           && existsAfter(/databases/$(database)/documents/transactions/$(logId + '_tx'))
+           && getAfter(/databases/$(database)/documents/transactions/$(logId + '_tx')).data.linkedVehicleLogId == logId
+           && getAfter(/databases/$(database)/documents/transactions/$(logId + '_tx')).data.deletedAt == null)
+        : data.linkedTransactionId == null;
+    }
+
+    // ------------------------------------------------------------------ users
+    // Users read their own profile (or an admin reads any); roles are admin-only.
+    match /users/{uid} {
+      allow get: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if isAdmin();
+    }
+
+    // --------------------------------------------------------- catalog documents
+    match /vehicles/{vehicleId} {
+      allow read: if isActive();
+      allow write: if isAdmin();
+    }
+
+    match /accounts/{accountId} {
+      allow read: if isActive();
+      allow write: if isAdmin();
+    }
+
+    // Settings (fleetRates, preferences) are readable by active signed-in users;
+    // only an admin changes them. Rate history lives in the subcollection.
+    match /settings/{docId} {
+      allow read: if isActive();
+      allow write: if isAdmin();
+
+      match /rateHistory/{entryId} {
+        allow read: if isActive();
+        allow write: if isAdmin();
+      }
+    }
+
+    // --------------------------------------------------------------- vehicleLogs
+    match /vehicleLogs/{logId} {
+      // get / list: admin + manager see all; a driver only logs of their vehicle.
+      // For list queries Firestore evaluates the rule per returned document, so a
+      // driver query MUST filter vehicleId == their own (as the report service does).
+      allow get, list: if isManager() || driverOwnsVehicle(resource.data.vehicleId);
+
+      allow create: if (isManager() && validLogCreate(request.resource.data))
+        || (isDriver()
+            && validLogCreate(request.resource.data)
+            && driverOwnsVehicle(request.resource.data.vehicleId)
+            && request.resource.data.createdBy == request.auth.uid
+            && request.resource.data.createdAt == request.time
+            && request.resource.data.source == 'app'
+            && request.resource.data.includeInAccountsLedger == true
+            && driverLogPairingValid(logId, request.resource.data));
+
+      allow update: if (isManager() && validLogUpdate(request.resource.data))
+        || (isDriver()
+            && validLogUpdate(request.resource.data)
+            && driverOwnsVehicle(resource.data.vehicleId)
+            && resource.data.deletedAt == null
+            && resource.data.createdBy == request.auth.uid
+            && request.resource.data.vehicleId == resource.data.vehicleId
+            && request.resource.data.accountId == resource.data.accountId
+            && request.resource.data.createdBy == resource.data.createdBy
+            && request.resource.data.createdAt == resource.data.createdAt
+            && request.resource.data.source == resource.data.source
+            && request.resource.data.deletedAt == null
+            && request.resource.data.includeInAccountsLedger == true
+            && request.time < resource.data.createdAt + duration.value(12, 'h')
+            && driverLogPairingValid(logId, request.resource.data)
+            && (resource.data.linkedTransactionId == null
+                || request.resource.data.linkedTransactionId != null
+                || (existsAfter(/databases/$(database)/documents/transactions/$(resource.data.linkedTransactionId))
+                    && getAfter(/databases/$(database)/documents/transactions/$(resource.data.linkedTransactionId)).data.deletedAt != null)));
+
+      // Hard delete is admin only; managers soft-delete through update.
+      allow delete: if isAdmin();
+    }
+
+    // -------------------------------------------------------------- transactions
+    match /transactions/{txnId} {
+      // Drivers never read transactions (money is admin/manager only). They may
+      // only write the one linked rent income through driverRentTxnCreate/Update.
+      allow get, list: if isManager();
+
+      allow create: if (isManager() && validTxnCreate(request.resource.data))
+        || driverRentTxnCreate(txnId);
+
+      allow update: if (isManager() && validTxnUpdate(request.resource.data))
+        || driverRentTxnUpdate(txnId)
+        || driverRentTxnRetire(txnId);
+
+      allow delete: if isAdmin();
+    }
+
+    // -------------------------------------------------------------- import/audit
+    match /importBatches/{batchId} {
+      allow read: if isAdmin();
+      allow write: if isAdmin();
+    }
+
+    match /auditLogs/{entryId} {
+      allow read: if isAdmin();
+      // Managers may append any entry attributed to themselves; active signed-in users
+      // may append vehicleLogs audit entries attributed to themselves.
+      allow create: if isAdmin()
+        || (isManager() && request.resource.data.actorUid == request.auth.uid)
+        || (isActive()
+            && request.resource.data.actorUid == request.auth.uid
+            && request.resource.data.collection == 'vehicleLogs'
+            && request.resource.data.action in ['vehicleLog.create', 'vehicleLog.update', 'vehicleLog.recalculate']);
+      allow update, delete: if isAdmin();
+    }
+
+    // Deny anything that is not covered above.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

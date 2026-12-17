@@ -1,0 +1,210 @@
+import { describe, expect, it } from 'vitest'
+import {
+  accountSummary,
+  dailySeries,
+  expenseByCategory,
+  summarizeLedger,
+  vehicleTotals,
+} from '@/domain/ledger'
+import type { Transaction, VehicleLog } from '@/types/models'
+
+function txn(partial: Partial<Transaction> & Pick<Transaction, 'amountLkr' | 'type'>): Transaction {
+  return {
+    id: 't',
+    businessDate: '2026-11-24',
+    accountId: 'KE0595',
+    category: partial.type === 'income' ? 'KE0595 Income' : 'Other Expense',
+    netImpactLkr: partial.type === 'income' ? partial.amountLkr : -partial.amountLkr,
+    notes: '',
+    proofUrl: null,
+    proofStoragePath: null,
+    includeInAccountsLedger: true,
+    linkedVehicleLogId: null,
+    source: 'import',
+    importRef: null,
+    createdAt: null,
+    updatedAt: null,
+    createdBy: 'seed',
+    deletedAt: null,
+    ...partial,
+  }
+}
+
+function log(partial: Partial<VehicleLog>): VehicleLog {
+  return {
+    id: 'l',
+    businessDate: '2026-11-24',
+    vehicleId: 'KE0595',
+    accountId: 'KE0595',
+    status: 'received',
+    vehicleRentLkr: 0,
+    odometerReading: null,
+    previousOdometerReading: null,
+    dayKm: null,
+    dayKmSource: null,
+    petrolSpendLiters: null,
+    driverGrossIncomeLkr: null,
+    fuelCostLkr: null,
+    driverNetRemainLkr: null,
+    rateSnapshot: { fuelEfficiencyKmPerLiter: 15, driverRatePerKmLkr: 60, fuelPricePerLiterLkr: 414 },
+    notes: '',
+    proofUrl: null,
+    proofStoragePath: null,
+    includeInAccountsLedger: true,
+    linkedTransactionId: null,
+    source: 'app',
+    importRef: null,
+    createdAt: null,
+    updatedAt: null,
+    createdBy: 'seed',
+    deletedAt: null,
+    ...partial,
+  }
+}
+
+describe('summarizeLedger', () => {
+  it('matches the workbook parity totals for the current data', () => {
+    const rows = [
+      txn({ amountLkr: 165_500, type: 'income' }),
+      txn({ amountLkr: 137_600, type: 'expense' }),
+      // excluded pre-ledger row must not count
+      txn({ amountLkr: 12_000, type: 'income', includeInAccountsLedger: false }),
+    ]
+    expect(summarizeLedger(rows)).toEqual({
+      income: 165_500,
+      expenses: 137_600,
+      net: 27_900,
+      count: 2,
+    })
+  })
+
+  it('ignores soft-deleted and non-positive rows', () => {
+    const rows = [
+      txn({ amountLkr: 100, type: 'income', deletedAt: {} as Transaction['deletedAt'] }),
+      txn({ amountLkr: 0, type: 'income' }),
+      txn({ amountLkr: 50, type: 'expense' }),
+    ]
+    expect(summarizeLedger(rows)).toEqual({ income: 0, expenses: 50, net: -50, count: 1 })
+  })
+})
+
+describe('accountSummary', () => {
+  it('splits per account and computes income share', () => {
+    const accounts = [
+      { id: 'KE0595', name: 'KE0595', type: 'vehicle' as const },
+      { id: 'LOAN', name: 'LOAN', type: 'loan' as const },
+    ]
+    const rows = accountSummary(accounts, [
+      txn({ amountLkr: 85_500, type: 'income', accountId: 'KE0595' }),
+      txn({ amountLkr: 80_000, type: 'income', accountId: 'LOAN' }),
+      txn({ amountLkr: 10_000, type: 'expense', accountId: 'LOAN' }),
+    ])
+    expect(rows[0]).toMatchObject({ accountId: 'KE0595', income: 85_500, expenses: 0, net: 85_500 })
+    expect(rows[1]).toMatchObject({ accountId: 'LOAN', income: 80_000, expenses: 10_000, net: 70_000 })
+    expect(rows[0].incomeSharePct + rows[1].incomeSharePct).toBeCloseTo(100, 5)
+    expect(rows[2]).toMatchObject({ accountId: '__total__', income: 165_500, expenses: 10_000 })
+  })
+
+  it('guards divide-by-zero income share', () => {
+    const rows = accountSummary([{ id: 'KE0595', name: 'KE0595', type: 'vehicle' }], [])
+    expect(rows[0].incomeSharePct).toBe(0)
+  })
+
+  it('appends unseen accountIds so totalRow always matches summarizeLedger', () => {
+    const accounts = [{ id: 'KE0595', name: 'KE0595', type: 'vehicle' as const }]
+    const txns = [
+      txn({ amountLkr: 85_500, type: 'income', accountId: 'KE0595' }),
+      txn({ amountLkr: 80_000, type: 'income', accountId: 'LOAN' }),
+      txn({ amountLkr: 137_600, type: 'expense', accountId: 'KE0595' }),
+      txn({ amountLkr: 5_000, type: 'expense', accountId: 'PETTY' }),
+    ]
+    const summary = accountSummary(accounts, txns)
+    const totals = summarizeLedger(txns)
+    const totalRow = summary.find((r) => r.accountId === '__total__')!
+
+    expect(summary.map((r) => r.accountId)).toEqual(['KE0595', 'LOAN', 'PETTY', '__total__'])
+    expect(totalRow).toMatchObject({
+      income: totals.income,
+      expenses: totals.expenses,
+      net: totals.net,
+      count: totals.count,
+      incomeSharePct: 100,
+    })
+    const nonTotalShare = summary
+      .filter((r) => r.accountId !== '__total__')
+      .reduce((acc, r) => acc + r.incomeSharePct, 0)
+    expect(nonTotalShare).toBeCloseTo(100, 1)
+  })
+
+  it('matches summarizeLedger to the cent with sub-cent fractional amounts across accounts', () => {
+    const accounts = [
+      { id: 'KE0595', name: 'KE0595', type: 'vehicle' as const },
+      { id: 'LOAN', name: 'LOAN', type: 'loan' as const },
+    ]
+    const txns = [
+      txn({ amountLkr: 3000.004, type: 'income', accountId: 'KE0595' }),
+      txn({ amountLkr: 1000.004, type: 'income', accountId: 'LOAN' }),
+      txn({ amountLkr: 500.004, type: 'expense', accountId: 'KE0595' }),
+      txn({ amountLkr: 200.004, type: 'expense', accountId: 'LOAN' }),
+    ]
+    const summary = accountSummary(accounts, txns)
+    const totals = summarizeLedger(txns)
+    const totalRow = summary.find((r) => r.accountId === '__total__')!
+
+    expect(totalRow.income).toBe(totals.income)
+    expect(totalRow.expenses).toBe(totals.expenses)
+    expect(totalRow.net).toBe(totals.net)
+    expect(totalRow.count).toBe(totals.count)
+  })
+})
+
+describe('vehicleTotals', () => {
+  it('sums distance, petrol and driver economics across statuses', () => {
+    const logs = [
+      log({ dayKm: 150, petrolSpendLiters: 10, driverGrossIncomeLkr: 9000, fuelCostLkr: 4140, driverNetRemainLkr: 1860, vehicleRentLkr: 3000 }),
+      log({ businessDate: '2026-11-25', status: 'repair_day', vehicleRentLkr: 0 }),
+    ]
+    const totals = vehicleTotals(logs)
+    expect(totals.distanceKm).toBe(150)
+    expect(totals.petrolLiters).toBe(10)
+    expect(totals.driverRemain).toBe(1860)
+    expect(totals.vehicleRent).toBe(3000)
+    expect(totals.daysWorked).toBe(1)
+    expect(totals.daysRecorded).toBe(2)
+  })
+})
+
+describe('dailySeries', () => {
+  it('keeps money from ledger transactions and distance from logs', () => {
+    const series = dailySeries(
+      [log({ businessDate: '2026-11-24', dayKm: 150, petrolSpendLiters: 10 })],
+      [txn({ businessDate: '2026-11-24', amountLkr: 3000, type: 'income' })],
+      { from: '2026-11-24', to: '2026-11-30' },
+    )
+    expect(series).toHaveLength(1)
+    expect(series[0]).toMatchObject({ date: '2026-11-24', income: 3000, distanceKm: 150, petrolLiters: 10 })
+  })
+
+  it('filters by range', () => {
+    const series = dailySeries(
+      [log({ businessDate: '2026-11-01', dayKm: 100 })],
+      [],
+      { from: '2026-11-24', to: null },
+    )
+    expect(series).toHaveLength(0)
+  })
+})
+
+describe('expenseByCategory', () => {
+  it('groups expenses and sorts descending', () => {
+    const rows = expenseByCategory([
+      txn({ amountLkr: 1000, type: 'expense', category: 'Fuel' }),
+      txn({ amountLkr: 5000, type: 'expense', category: 'Maintenance' }),
+      txn({ amountLkr: 9000, type: 'income', category: 'KE0595 Income' }),
+    ])
+    expect(rows).toEqual([
+      { category: 'Maintenance', amount: 5000 },
+      { category: 'Fuel', amount: 1000 },
+    ])
+  })
+})

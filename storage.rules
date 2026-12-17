@@ -1,0 +1,33 @@
+rules_version = '2';
+
+// LK (PVT) LTD — proof files.
+// Path layout written by src/services/storage.ts:
+//   proofs/{uid}/{yyyy}/{mm}/{uuid}.{ext}
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    match /proofs/{userId}/{allPaths=**} {
+      // Any signed-in team member can view a proof (admin/manager review it).
+      allow read: if request.auth != null;
+
+      // Only the owner uploads/replaces, within the same type and size limits
+      // the client validates (5 MB; JPEG/PNG/WebP images or PDF).
+      allow create, update: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.size < 5 * 1024 * 1024
+        && (request.resource.contentType == 'image/jpeg'
+            || request.resource.contentType == 'image/png'
+            || request.resource.contentType == 'image/webp'
+            || request.resource.contentType == 'application/pdf');
+
+      // Only the owner can delete. Note: an admin hard-delete of ANOTHER user's
+      // file is intentionally not allowed here; it needs a custom claim or a
+      // Cloud Function with the Admin SDK if it is ever required.
+      allow delete: if request.auth != null && request.auth.uid == userId;
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

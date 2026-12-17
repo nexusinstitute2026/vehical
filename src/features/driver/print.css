@@ -1,0 +1,41 @@
+/* Print refinements for the Driver Report (imported only by DriverReportPage). */
+@media print {
+  @page {
+    margin: 14mm;
+  }
+
+  body {
+    background: #fff;
+    color: #000;
+  }
+
+  /* Always print the table, never the mobile card list. */
+  .report-table {
+    display: block !important;
+  }
+
+  .report-cards {
+    display: none !important;
+  }
+
+  .report-table table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  .report-table th,
+  .report-table td {
+    padding: 6px 8px;
+    font-size: 11px;
+    border-bottom: 1px solid #d4d4d8;
+    white-space: nowrap;
+  }
+
+  .report-table tr {
+    break-inside: avoid;
+  }
+
+  .report-kpis {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+}

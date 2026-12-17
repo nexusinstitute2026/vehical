@@ -1,0 +1,919 @@
+import { useCallback, useMemo, useRef, useState } from 'react'
+import type { ChangeEvent, DragEvent } from 'react'
+import { Link } from 'react-router-dom'
+import type { Timestamp } from 'firebase/firestore'
+import { useProfile } from '@/app/authContext'
+import { Notice } from '@/components/Notice'
+import { errorMessageKey } from '@/components/errorMessage'
+import {
+  Badge,
+  ConfirmDialog,
+  EmptyState,
+  ErrorState,
+  KpiCard,
+  LoadingState,
+  PageHeader,
+  SectionCard,
+} from '@/components/ui'
+import { useAsyncData } from '@/hooks/useAsync'
+import { formatAmount, formatLkr, formatNumber } from '@/lib/format'
+import { useI18n, type MessageKey } from '@/lib/i18n'
+import type { ImportBatch, LedgerTotals } from '@/types/models'
+import {
+  commitImport,
+  listImportBatches,
+  previewImport,
+  rollbackImport,
+  type ImportProgress,
+} from './engine/commit'
+import type { ImportConflict, ImportPlan, SanitizeWarning } from './engine/plan'
+
+type Step = 'upload' | 'preview' | 'result'
+type Tone = 'neutral' | 'brand' | 'warning' | 'danger'
+type Translate = ReturnType<typeof useI18n>['t']
+
+interface CommitSummary {
+  batchId: string
+  fileName: string
+  totalsAfter: LedgerTotals
+  counts: { created: number; updated: number; skipped: number; errors: number }
+  rolledBack: boolean
+}
+
+function formatWhen(value: Timestamp | null | undefined, locale: string): string {
+  if (!value || typeof value.toDate !== 'function') return '—'
+  try {
+    return new Intl.DateTimeFormat(locale, {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+      timeZone: 'Asia/Colombo',
+    }).format(value.toDate())
+  } catch {
+    return '—'
+  }
+}
+
+function statusTone(status: ImportBatch['status']): Tone {
+  if (status === 'committed') return 'brand'
+  if (status === 'rolled_back') return 'warning'
+  return 'neutral'
+}
+
+function conflictKey(type: ImportConflict['type']): MessageKey {
+  switch (type) {
+    case 'unmatched_form':
+      return 'import.conflict.unmatched_form'
+    case 'ambiguous_form':
+      return 'import.conflict.ambiguous_form'
+    case 'calc_mismatch':
+      return 'import.conflict.calc_mismatch'
+    default:
+      return 'import.conflict.invalid_row'
+  }
+}
+
+function progressLabel(t: Translate, progress: ImportProgress | null): string {
+  if (!progress) return t('import.committing')
+  if (progress.phase === 'writing') {
+    return t('import.committingProgress', { done: progress.done, total: progress.total })
+  }
+  if (progress.phase === 'reading') return t('import.finalising')
+  return t('import.committing')
+}
+
+function CutoffToggle({
+  checked,
+  disabled,
+  onChange,
+  t,
+}: {
+  checked: boolean
+  disabled?: boolean
+  onChange: (next: boolean) => void
+  t: Translate
+}) {
+  return (
+    <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border border-zinc-200 bg-white p-3 text-sm text-zinc-700">
+      <input
+        type="checkbox"
+        className="mt-0.5 h-4 w-4 shrink-0 accent-teal-700"
+        checked={checked}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.checked)}
+      />
+      <span>{t('import.cutoff')}</span>
+    </label>
+  )
+}
+
+function Stepper({ step, t }: { step: Step; t: Translate }) {
+  const steps: { id: Step; label: string }[] = [
+    { id: 'upload', label: t('import.step1') },
+    { id: 'preview', label: t('import.step2') },
+    { id: 'result', label: t('import.step3') },
+  ]
+  const activeIndex = steps.findIndex((item) => item.id === step)
+  return (
+    <ol className="mb-5 flex flex-wrap items-center gap-2 text-sm">
+      {steps.map((item, index) => {
+        const active = index === activeIndex
+        const done = index < activeIndex
+        return (
+          <li key={item.id} className="flex items-center gap-2" aria-current={active ? 'step' : undefined}>
+            <span
+              className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-semibold ${
+                active
+                  ? 'bg-brand-700 text-white'
+                  : done
+                    ? 'bg-brand-100 text-brand-800'
+                    : 'bg-zinc-100 text-zinc-500'
+              }`}
+            >
+              {index + 1}
+            </span>
+            <span className={active ? 'font-semibold text-zinc-900' : 'text-zinc-500'}>
+              {item.label}
+            </span>
+            {index < steps.length - 1 && <span className="mx-1 h-px w-6 bg-zinc-300" aria-hidden="true" />}
+          </li>
+        )
+      })}
+    </ol>
+  )
+}
+
+function CompareRow({
+  label,
+  actual,
+  expected,
+  ok,
+}: {
+  label: string
+  actual: string
+  expected: string
+  ok: boolean
+}) {
+  return (
+    <tr>
+      <td className="td font-medium text-zinc-800">{label}</td>
+      <td className={`td tnum text-right font-semibold ${ok ? 'text-brand-700' : 'text-red-600'}`}>
+        {actual}
+      </td>
+      <td className="td tnum text-right text-zinc-500">{expected}</td>
+    </tr>
+  )
+}
+
+function WarningsTable({ warnings, t }: { warnings: SanitizeWarning[]; t: Translate }) {
+  if (warnings.length === 0) {
+    return <p className="text-sm text-zinc-500">{t('import.noWarnings')}</p>
+  }
+  return (
+    <div className="max-h-64 overflow-auto rounded-xl border border-zinc-200">
+      <table className="min-w-full divide-y divide-zinc-200">
+        <thead className="sticky top-0 bg-zinc-50">
+          <tr>
+            <th className="th">{t('import.sheet')}</th>
+            <th className="th">{t('import.row')}</th>
+            <th className="th">{t('import.column')}</th>
+            <th className="th">{t('import.rawValue')}</th>
+            <th className="th">{t('import.detail')}</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-zinc-100">
+          {warnings.map((warning, index) => (
+            <tr key={`${warning.sheetName}-${warning.rowIndex}-${warning.column}-${index}`}>
+              <td className="td">{warning.sheetName}</td>
+              <td className="td tnum">{warning.rowIndex}</td>
+              <td className="td">{warning.column}</td>
+              <td className="td font-mono text-xs">{warning.raw || '—'}</td>
+              <td className="td whitespace-normal text-zinc-500">{warning.message}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function ConflictsTable({ conflicts, t }: { conflicts: ImportConflict[]; t: Translate }) {
+  if (conflicts.length === 0) {
+    return <p className="text-sm text-zinc-500">{t('import.noConflicts')}</p>
+  }
+  return (
+    <div className="overflow-x-auto rounded-xl border border-zinc-200">
+      <table className="min-w-full divide-y divide-zinc-200">
+        <thead className="bg-zinc-50">
+          <tr>
+            <th className="th">{t('import.sheet')}</th>
+            <th className="th">{t('import.row')}</th>
+            <th className="th">{t('import.issue')}</th>
+            <th className="th">{t('import.detail')}</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-zinc-100">
+          {conflicts.map((conflict, index) => (
+            <tr key={`${conflict.sheetName}-${conflict.rowIndex}-${conflict.type}-${index}`}>
+              <td className="td">{conflict.sheetName}</td>
+              <td className="td tnum">{conflict.rowIndex}</td>
+              <td className="td">
+                <Badge tone={conflict.type === 'calc_mismatch' || conflict.type === 'invalid_row' ? 'danger' : 'warning'}>
+                  {t(conflictKey(conflict.type))}
+                </Badge>
+              </td>
+              <td className="td whitespace-normal text-zinc-600">{conflict.message}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+export function ImportPage() {
+  const profile = useProfile()
+  const { t, locale } = useI18n()
+  const isAdmin = profile.role === 'admin'
+
+  // ------------------------------------------------------------------ state
+  const [step, setStep] = useState<Step>('upload')
+  const [matchLedgerStart, setMatchLedgerStart] = useState(true)
+  const [file, setFile] = useState<File | null>(null)
+  const [plan, setPlan] = useState<ImportPlan | null>(null)
+  const planRef = useRef<ImportPlan | null>(null)
+  const [previewing, setPreviewing] = useState(false)
+  const [previewError, setPreviewError] = useState<string | null>(null)
+  const [dragging, setDragging] = useState(false)
+  const [committing, setCommitting] = useState(false)
+  const [progress, setProgress] = useState<ImportProgress | null>(null)
+  const [commitError, setCommitError] = useState<string | null>(null)
+  const [summary, setSummary] = useState<CommitSummary | null>(null)
+  const [notice, setNotice] = useState<{ tone: 'success' | 'error'; text: string } | null>(null)
+  const [rollbackTarget, setRollbackTarget] = useState<{ batchId: string; fileName: string } | null>(null)
+  const [rollingBack, setRollingBack] = useState(false)
+  const requestSeq = useRef(0)
+  const inputRef = useRef<HTMLInputElement | null>(null)
+
+  const applyPlan = useCallback((next: ImportPlan | null) => {
+    planRef.current = next
+    setPlan(next)
+  }, [])
+
+  const loadHistory = useCallback(() => listImportBatches(), [])
+  const history = useAsyncData<ImportBatch[]>(loadHistory, [])
+
+  const warnings = useMemo<SanitizeWarning[]>(
+    () => (plan ? Object.values(plan.perSheet).flatMap((sheet) => sheet.warnings) : []),
+    [plan],
+  )
+  const sheetRows = useMemo(() => (plan ? Object.entries(plan.perSheet) : []), [plan])
+  const willUpdateCount = useMemo(
+    () =>
+      plan
+        ? plan.logs.filter((item) => item.action === 'update').length +
+          plan.transactions.filter((item) => item.action === 'update').length
+        : 0,
+    [plan],
+  )
+  const batches = history.data ?? []
+
+  // ------------------------------------------------------------------ actions
+  const runPreview = useCallback(
+    async (nextFile: File, match: boolean): Promise<void> => {
+      const seq = ++requestSeq.current
+      setPreviewing(true)
+      setPreviewError(null)
+      setCommitError(null)
+      try {
+        const next = await previewImport(nextFile, { matchLedgerStart: match })
+        if (seq !== requestSeq.current) return
+        applyPlan(next)
+        setStep('preview')
+      } catch (reason) {
+        if (seq !== requestSeq.current) return
+        setPreviewError(t(errorMessageKey(reason, 'error.unknown')))
+        // A failed re-plan (e.g. cutoff toggled while offline) leaves the old preview valid.
+        if (planRef.current) setMatchLedgerStart(planRef.current.options.matchLedgerStart)
+      } finally {
+        if (seq === requestSeq.current) setPreviewing(false)
+      }
+    },
+    [applyPlan, t],
+  )
+
+  const chooseFile = useCallback(
+    (next: File | null | undefined) => {
+      if (!next) return
+      setNotice(null)
+      setSummary(null)
+      setCommitError(null)
+      setPreviewError(null)
+      if (!/\.(xlsx|csv)$/i.test(next.name)) {
+        setPreviewError(t('import.badFile'))
+        return
+      }
+      setFile(next)
+      applyPlan(null)
+      setStep('upload')
+      void runPreview(next, matchLedgerStart)
+    },
+    [applyPlan, matchLedgerStart, runPreview, t],
+  )
+
+  const onInputChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const next = event.target.files?.[0]
+    // Clear so picking the same file again still fires onChange (e.g. after an error).
+    event.target.value = ''
+    chooseFile(next)
+  }
+
+  const onDrop = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault()
+    setDragging(false)
+    chooseFile(event.dataTransfer.files?.[0])
+  }
+
+  const onToggleCutoff = (checked: boolean) => {
+    if (checked === matchLedgerStart) return
+    setMatchLedgerStart(checked)
+    if (file) void runPreview(file, checked)
+  }
+
+  const onBack = () => {
+    setStep('upload')
+    setPreviewError(null)
+    setCommitError(null)
+  }
+
+  const onCommit = async () => {
+    if (!plan || committing) return
+    setCommitting(true)
+    setCommitError(null)
+    setNotice(null)
+    const currentPlan = plan
+    setProgress({
+      phase: 'writing',
+      done: 0,
+      total: currentPlan.logs.length + currentPlan.transactions.length,
+    })
+    try {
+      const result = await commitImport(currentPlan, profile.uid, (next) => setProgress(next))
+      const counts = {
+        created:
+          currentPlan.logs.filter((log) => log.action === 'create').length +
+          currentPlan.transactions.filter((txn) => txn.action === 'create').length,
+        updated:
+          currentPlan.logs.filter((log) => log.action === 'update').length +
+          currentPlan.transactions.filter((txn) => txn.action === 'update').length,
+        skipped: Object.values(currentPlan.perSheet).reduce((sum, sheet) => sum + sheet.skip, 0),
+        errors: Object.values(currentPlan.perSheet).reduce(
+          (sum, sheet) => sum + sheet.warnings.length,
+          0,
+        ),
+      }
+      setSummary({
+        batchId: result.batchId,
+        fileName: currentPlan.fileName,
+        totalsAfter: result.totalsAfter,
+        counts,
+        rolledBack: false,
+      })
+      setStep('result')
+      history.reload()
+    } catch (reason) {
+      setCommitError(t(errorMessageKey(reason, 'error.unknown')))
+    } finally {
+      setCommitting(false)
+      setProgress(null)
+    }
+  }
+
+  const onRollbackConfirmed = async () => {
+    const target = rollbackTarget
+    if (!target || rollingBack) return
+    setRollingBack(true)
+    setNotice(null)
+    try {
+      await rollbackImport(target.batchId, profile.uid)
+      setSummary((current) =>
+        current && current.batchId === target.batchId ? { ...current, rolledBack: true } : current,
+      )
+      setNotice({
+        tone: 'success',
+        text: t('import.rollbackDoneFor', { file: target.fileName }),
+      })
+      setRollbackTarget(null)
+      history.reload()
+    } catch (reason) {
+      setNotice({ tone: 'error', text: t(errorMessageKey(reason, 'error.unknown')) })
+      setRollbackTarget(null)
+    } finally {
+      setRollingBack(false)
+    }
+  }
+
+  const onReset = () => {
+    requestSeq.current += 1
+    setFile(null)
+    applyPlan(null)
+    setMatchLedgerStart(true)
+    setStep('upload')
+    setSummary(null)
+    setPreviewing(false)
+    setPreviewError(null)
+    setCommitError(null)
+    setProgress(null)
+    setNotice(null)
+    if (inputRef.current) inputRef.current.value = ''
+  }
+
+  if (!isAdmin) {
+    return (
+      <div>
+        <PageHeader title={t('import.title')} subtitle={t('import.subtitle')} />
+        <Notice tone="warning">{t('import.adminOnly')}</Notice>
+      </div>
+    )
+  }
+
+  return (
+    <div>
+      <PageHeader title={t('import.title')} subtitle={t('import.subtitle')} />
+      <Stepper step={step} t={t} />
+
+      {notice && (
+        <div className="mb-4">
+          <Notice tone={notice.tone} onDismiss={() => setNotice(null)}>
+            {notice.text}
+          </Notice>
+        </div>
+      )}
+
+      {/* ------------------------------------------------------------ Upload */}
+      {step === 'upload' && (
+        <SectionCard title={t('import.step1')}>
+          <div
+            onDragOver={(event) => {
+              event.preventDefault()
+              setDragging(true)
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={onDrop}
+            className={`flex flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed px-6 py-10 text-center transition ${
+              dragging ? 'border-brand-500 bg-brand-50' : 'border-zinc-300 bg-zinc-50/60'
+            }`}
+          >
+            <p className="text-sm text-zinc-600">{t('import.dropHint')}</p>
+            <input
+              ref={inputRef}
+              id="import-file"
+              type="file"
+              accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
+              className="sr-only"
+              onChange={onInputChange}
+            />
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={() => inputRef.current?.click()}
+              disabled={previewing || committing}
+            >
+              {file ? t('import.changeFile') : t('import.chooseFile')}
+            </button>
+            {file && (
+              <p className="text-xs text-zinc-500">
+                {t('import.selectedFile')}:{' '}
+                <span className="font-medium text-zinc-700">{file.name}</span>
+              </p>
+            )}
+          </div>
+
+          <CutoffToggle
+            checked={matchLedgerStart}
+            disabled={previewing || committing}
+            onChange={onToggleCutoff}
+            t={t}
+          />
+
+          {previewing && (
+            <div className="mt-4">
+              <LoadingState label={t('import.parsing')} />
+            </div>
+          )}
+          {previewError && (
+            <div className="mt-4">
+              <ErrorState message={previewError} onRetry={() => file && void runPreview(file, matchLedgerStart)} />
+            </div>
+          )}
+        </SectionCard>
+      )}
+
+      {/* ----------------------------------------------------------- Preview */}
+      {step === 'preview' && plan && (
+        <div className="space-y-5">
+          {previewing && <Notice tone="info">{t('import.reparse')}</Notice>}
+          {previewError && <Notice tone="error">{previewError}</Notice>}
+
+          <SectionCard
+            title={t('import.previewTitle', { file: plan.fileName })}
+            description={t('import.commitHelp', {
+              logs: plan.logs.length,
+              txns: plan.transactions.length,
+            })}
+            actions={<Badge tone="neutral">{plan.batchId}</Badge>}
+          >
+            <CutoffToggle
+              checked={matchLedgerStart}
+              disabled={previewing || committing}
+              onChange={onToggleCutoff}
+              t={t}
+            />
+
+            <div className="mt-4 space-y-3">
+              <Notice tone={plan.totalsMatchExpected ? 'success' : 'warning'}>
+                {plan.totalsMatchExpected ? t('import.totalsMatch') : t('import.totalsDiffer')}
+              </Notice>
+              {!plan.options.matchLedgerStart && (
+                <Notice tone="info">{t('import.cutoffOffWarning')}</Notice>
+              )}
+              {(willUpdateCount > 0 || plan.overwriteEditedCount > 0) && (
+                <Notice tone="warning">
+                  <p>{t('import.overwriteWarning', { count: willUpdateCount })}</p>
+                  {plan.overwriteEditedCount > 0 && (
+                    <p className="font-semibold">
+                      {t('import.overwriteEditedWarning', { edited: plan.overwriteEditedCount })}
+                    </p>
+                  )}
+                </Notice>
+              )}
+            </div>
+
+            <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <KpiCard
+                label={t('import.totalIncome')}
+                value={formatLkr(plan.totals.income)}
+                tone="positive"
+              />
+              <KpiCard label={t('import.totalExpenses')} value={formatLkr(plan.totals.expenses)} />
+              <KpiCard
+                label={t('import.net')}
+                value={formatLkr(plan.totals.net)}
+                tone={plan.totals.net < 0 ? 'negative' : 'default'}
+              />
+              <KpiCard
+                label={t('import.records')}
+                value={formatNumber(plan.totals.count, 0)}
+                hint={`${t('import.expectedExpenseCount')}: ${formatNumber(plan.totals.expenseCount, 0)}`}
+              />
+            </div>
+
+            <div className="mt-5 overflow-x-auto rounded-xl border border-zinc-200">
+              <table className="min-w-full divide-y divide-zinc-200">
+                <thead className="bg-zinc-50">
+                  <tr>
+                    <th className="th">{t('import.metric')}</th>
+                    <th className="th text-right">{t('import.calculated')}</th>
+                    <th className="th text-right">{t('import.expected')}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-100">
+                  <CompareRow
+                    label={t('import.totalIncome')}
+                    actual={formatLkr(plan.totals.income)}
+                    expected={formatLkr(plan.expected.income)}
+                    ok={Math.abs(plan.totals.income - plan.expected.income) < 0.005}
+                  />
+                  <CompareRow
+                    label={t('import.totalExpenses')}
+                    actual={formatLkr(plan.totals.expenses)}
+                    expected={formatLkr(plan.expected.expenses)}
+                    ok={Math.abs(plan.totals.expenses - plan.expected.expenses) < 0.005}
+                  />
+                  <CompareRow
+                    label={t('import.net')}
+                    actual={formatLkr(plan.totals.net)}
+                    expected={formatLkr(plan.expected.net)}
+                    ok={Math.abs(plan.totals.net - plan.expected.net) < 0.005}
+                  />
+                  <CompareRow
+                    label={t('import.expectedExpenseCount')}
+                    actual={formatNumber(plan.totals.expenseCount, 0)}
+                    expected={formatNumber(plan.expected.expenseCount, 0)}
+                    ok={plan.totals.expenseCount === plan.expected.expenseCount}
+                  />
+                </tbody>
+              </table>
+            </div>
+
+            <h3 className="mt-6 text-sm font-semibold text-zinc-900">{t('import.sheetStats')}</h3>
+            <div className="mt-2 overflow-x-auto rounded-xl border border-zinc-200">
+              <table className="min-w-full divide-y divide-zinc-200">
+                <thead className="bg-zinc-50">
+                  <tr>
+                    <th className="th">{t('import.sheet')}</th>
+                    <th className="th text-right">{t('import.detected')}</th>
+                    <th className="th text-right">{t('import.willCreate')}</th>
+                    <th className="th text-right">{t('import.willUpdate')}</th>
+                    <th className="th text-right">{t('import.skipped')}</th>
+                    <th className="th text-right">{t('import.errors')}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-100">
+                  {sheetRows.map(([sheetName, stats]) => (
+                    <tr key={sheetName}>
+                      <td className="td font-medium text-zinc-800">{sheetName}</td>
+                      <td className="td tnum text-right">{stats.detected}</td>
+                      <td className="td tnum text-right">{stats.create}</td>
+                      <td className="td tnum text-right">{stats.update}</td>
+                      <td className="td tnum text-right">{stats.skip}</td>
+                      <td className="td tnum text-right">{stats.warnings.length}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {plan.ignoredSheets.length > 0 && (
+              <div className="mt-4 rounded-xl bg-zinc-50 px-3.5 py-2.5 text-sm text-zinc-600">
+                <p>
+                  <span className="font-medium text-zinc-800">{t('import.ignoredSheets')}:</span>{' '}
+                  {plan.ignoredSheets.join(', ')}
+                </p>
+                <p className="mt-0.5 text-xs text-zinc-500">{t('import.ignoredSheetsHelp')}</p>
+              </div>
+            )}
+
+            <h3 className="mt-6 text-sm font-semibold text-zinc-900">
+              {t('import.warnings')}{' '}
+              <span className="font-normal text-zinc-500">({warnings.length})</span>
+            </h3>
+            <div className="mt-2">
+              <WarningsTable warnings={warnings} t={t} />
+            </div>
+
+            <h3 className="mt-6 text-sm font-semibold text-zinc-900">
+              {t('import.conflicts')}{' '}
+              <span className="font-normal text-zinc-500">({plan.conflicts.length})</span>
+            </h3>
+            <div className="mt-2">
+              <ConflictsTable conflicts={plan.conflicts} t={t} />
+            </div>
+
+            {plan.driverIncomeChecks.length > 0 && (
+              <>
+                <h3 className="mt-6 text-sm font-semibold text-zinc-900">
+                  {t('import.driverChecks')}
+                </h3>
+                <div className="mt-2 overflow-x-auto rounded-xl border border-zinc-200">
+                  <table className="min-w-full divide-y divide-zinc-200">
+                    <thead className="bg-zinc-50">
+                      <tr>
+                        <th className="th">{t('import.sheetRow')}</th>
+                        <th className="th text-right">{t('import.sheetKm')}</th>
+                        <th className="th text-right">{t('import.calcKm')}</th>
+                        <th className="th text-right">{t('import.sheetRemain')}</th>
+                        <th className="th text-right">{t('import.calcRemain')}</th>
+                        <th className="th">{t('import.status')}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-zinc-100">
+                      {plan.driverIncomeChecks.map((check) => (
+                        <tr key={check.sheetRow}>
+                          <td className="td tnum">{check.sheetRow}</td>
+                          <td className="td tnum text-right">
+                            {check.sheetKm === null ? '—' : formatNumber(check.sheetKm, 0)}
+                          </td>
+                          <td className="td tnum text-right">
+                            {check.expectedKm === null ? '—' : formatNumber(check.expectedKm, 0)}
+                          </td>
+                          <td className="td tnum text-right">
+                            {check.sheetRemain === null ? '—' : formatAmount(check.sheetRemain)}
+                          </td>
+                          <td className="td tnum text-right">
+                            {check.expectedRemain === null
+                              ? '—'
+                              : formatAmount(check.expectedRemain)}
+                          </td>
+                          <td className="td">
+                            <Badge tone={check.match ? 'brand' : 'danger'}>
+                              {check.match ? t('import.match') : t('import.mismatch')}
+                            </Badge>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+
+            {committing && (
+              <div className="mt-5">
+                <LoadingState label={progressLabel(t, progress)} />
+              </div>
+            )}
+            {commitError && (
+              <div className="mt-5">
+                <Notice tone="error">{commitError}</Notice>
+              </div>
+            )}
+
+            <div className="mt-5 flex flex-col-reverse gap-2 border-t border-zinc-100 pt-4 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={onBack}
+                disabled={committing || previewing}
+              >
+                {t('common.back')}
+              </button>
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={() => void onCommit()}
+                disabled={committing || previewing}
+              >
+                {committing ? t('import.committing') : t('import.commit')}
+              </button>
+            </div>
+          </SectionCard>
+        </div>
+      )}
+
+      {/* ------------------------------------------------------------ Result */}
+      {step === 'result' && summary && (
+        <SectionCard
+          title={t('import.batchResult')}
+          description={summary.fileName}
+          actions={
+            <Badge tone={summary.rolledBack ? 'warning' : 'brand'}>
+              {t(summary.rolledBack ? 'import.batchStatus.rolled_back' : 'import.batchStatus.committed')}
+            </Badge>
+          }
+        >
+          <div className="space-y-3">
+            {!summary.rolledBack ? (
+              <Notice tone="success">{t('import.done')}</Notice>
+            ) : (
+              <Notice tone="warning">{t('import.rolledBack')}</Notice>
+            )}
+          </div>
+
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <KpiCard
+              label={t('import.totalIncome')}
+              value={formatLkr(summary.totalsAfter.income)}
+              hint={t('import.totalsAfter')}
+              tone="positive"
+            />
+            <KpiCard
+              label={t('import.totalExpenses')}
+              value={formatLkr(summary.totalsAfter.expenses)}
+              hint={t('import.totalsAfter')}
+            />
+            <KpiCard
+              label={t('import.net')}
+              value={formatLkr(summary.totalsAfter.net)}
+              hint={t('import.totalsAfter')}
+              tone={summary.totalsAfter.net < 0 ? 'negative' : 'default'}
+            />
+            <KpiCard
+              label={t('import.records')}
+              value={formatNumber(summary.totalsAfter.count, 0)}
+              hint={t('import.totalsAfter')}
+            />
+          </div>
+
+          <dl className="mt-4 grid gap-x-6 gap-y-2 rounded-xl bg-zinc-50 px-3.5 py-3 text-sm sm:grid-cols-2">
+            <div className="flex justify-between gap-3">
+              <dt className="text-zinc-500">{t('import.batch')}</dt>
+              <dd className="break-all font-mono text-xs text-zinc-800">{summary.batchId}</dd>
+            </div>
+            <div className="flex justify-between gap-3">
+              <dt className="text-zinc-500">{t('import.file')}</dt>
+              <dd className="truncate font-medium text-zinc-800">{summary.fileName}</dd>
+            </div>
+            <div className="flex justify-between gap-3">
+              <dt className="text-zinc-500">{t('import.counts')}</dt>
+              <dd className="tnum font-medium text-zinc-800">
+                {summary.counts.created} / {summary.counts.updated} / {summary.counts.skipped} /{' '}
+                {summary.counts.errors}
+              </dd>
+            </div>
+          </dl>
+
+          <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+            <Link to="/" className="btn-secondary">
+              {t('import.toDashboard')}
+            </Link>
+            <Link to="/ledger" className="btn-secondary">
+              {t('import.toLedger')}
+            </Link>
+            <button
+              type="button"
+              className="btn-danger"
+              disabled={summary.rolledBack || rollingBack}
+              onClick={() =>
+                setRollbackTarget({ batchId: summary.batchId, fileName: summary.fileName })
+              }
+            >
+              {t('import.rollback')}
+            </button>
+            <button type="button" className="btn-ghost" onClick={onReset} disabled={rollingBack}>
+              {t('import.another')}
+            </button>
+          </div>
+        </SectionCard>
+      )}
+
+      {/* ----------------------------------------------------------- History */}
+      <div className="mt-6">
+        <SectionCard title={t('import.history')}>
+          {history.loading && !history.data ? (
+            <LoadingState />
+          ) : history.error ? (
+            <ErrorState
+              message={t(errorMessageKey(history.error, 'error.unknown'))}
+              onRetry={history.reload}
+            />
+          ) : batches.length === 0 ? (
+            <EmptyState title={t('import.noHistory')} />
+          ) : (
+            <div className="overflow-x-auto rounded-xl border border-zinc-200">
+              <table className="min-w-full divide-y divide-zinc-200">
+                <thead className="bg-zinc-50">
+                  <tr>
+                    <th className="th">{t('import.when')}</th>
+                    <th className="th">{t('import.file')}</th>
+                    <th className="th">{t('import.status')}</th>
+                    <th className="th">{t('import.counts')}</th>
+                    <th className="th">{t('import.totals')}</th>
+                    <th className="th">{t('common.actions')}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-100">
+                  {batches.map((batch) => (
+                    <tr key={batch.id}>
+                      <td className="td whitespace-normal text-zinc-500">
+                        {formatWhen(batch.startedAt, locale)}
+                      </td>
+                      <td className="td">
+                        <p className="font-medium text-zinc-800">{batch.fileName}</p>
+                        <p className="font-mono text-[11px] text-zinc-400">{batch.id}</p>
+                      </td>
+                      <td className="td">
+                        <Badge tone={statusTone(batch.status)}>
+                          {t(`import.batchStatus.${batch.status}` as MessageKey)}
+                        </Badge>
+                      </td>
+                      <td className="td tnum">
+                        {batch.counts.created} / {batch.counts.updated} / {batch.counts.skipped} /{' '}
+                        {batch.counts.errors}
+                      </td>
+                      <td className="td tnum whitespace-normal">
+                        <span className="block">{formatLkr(batch.totalsAfter.income)}</span>
+                        <span className="block text-zinc-500">
+                          {formatLkr(batch.totalsAfter.expenses)} → {formatLkr(batch.totalsAfter.net)}
+                        </span>
+                      </td>
+                      <td className="td">
+                        {batch.status === 'committed' ? (
+                          <button
+                            type="button"
+                            className="btn-ghost min-h-9 px-2.5 text-red-600 hover:bg-red-50"
+                            disabled={rollingBack}
+                            onClick={() =>
+                              setRollbackTarget({ batchId: batch.id, fileName: batch.fileName })
+                            }
+                          >
+                            {t('import.rollback')}
+                          </button>
+                        ) : (
+                          <span className="text-zinc-400">—</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </SectionCard>
+      </div>
+
+      <ConfirmDialog
+        open={rollbackTarget !== null}
+        title={t('import.rollbackConfirm')}
+        body={t('import.rollbackBody')}
+        confirmLabel={t('import.rollback')}
+        cancelLabel={t('common.cancel')}
+        destructive
+        busy={rollingBack}
+        onConfirm={() => void onRollbackConfirmed()}
+        onCancel={() => {
+          if (!rollingBack) setRollbackTarget(null)
+        }}
+      />
+    </div>
+  )
+}
