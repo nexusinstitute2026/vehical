@@ -12,6 +12,7 @@ import {
 } from '@/components/ui'
 import { DateRangeFilter } from '@/components/DateRangeFilter'
 import { ALL_TIME_FILTER, type DateFilterValue } from '@/components/dateFilter'
+import { Icon } from '@/components/icons'
 import { Notice } from '@/components/Notice'
 import { ProofLink } from '@/components/ProofLink'
 import { errorMessageKey } from '@/components/errorMessage'
@@ -281,6 +282,7 @@ export function LedgerPage() {
       <PageHeader
         title={t('ledger.title')}
         subtitle={t('ledger.subtitle')}
+        icon="ledger"
         actions={
           <>
             <button
@@ -289,9 +291,11 @@ export function LedgerPage() {
               onClick={() => void handleExport()}
               disabled={exporting || summaryLoading}
             >
+              <Icon name="download" className="h-4.5 w-4.5" />
               {exporting ? t('common.loading') : t('ledger.exportXlsx')}
             </button>
             <Link to="/transactions/new" className="btn-primary">
+              <Icon name="plus" className="h-4.5 w-4.5" />
               {t('nav.addTransaction')}
             </Link>
           </>
@@ -305,7 +309,7 @@ export function LedgerPage() {
       )}
 
       {/* Filters */}
-      <div className="card space-y-3 p-3 sm:p-4">
+      <div className="card animate-pop space-y-4 p-4 sm:p-5">
         <DateRangeFilter value={filter} onChange={updateFilter} idPrefix="ledger-range" />
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div>
@@ -374,16 +378,16 @@ export function LedgerPage() {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <label className="flex min-h-10 cursor-pointer items-center gap-2.5 text-sm font-medium text-zinc-700">
+          <label className="flex min-h-10 cursor-pointer items-center gap-2.5 text-sm font-medium text-slate-700">
             <input
               type="checkbox"
-              className="h-4 w-4 rounded border-zinc-300 accent-brand-700"
+              className="h-4 w-4 rounded border-teal-900/15 accent-teal-600"
               checked={includePreLedger}
               onChange={(event) => updateIncludePreLedger(event.target.checked)}
             />
             {t('ledger.showPreLedger')}
           </label>
-          <p className="text-xs text-zinc-500">{t('ledger.searchCurrentPage')}</p>
+          <p className="text-xs text-slate-500">{t('ledger.searchCurrentPage')}</p>
         </div>
         {includePreLedger && (
           <Notice tone="warning">{t('ledger.preLedgerNote')}</Notice>
@@ -391,11 +395,11 @@ export function LedgerPage() {
       </div>
 
       {/* Account summary */}
-      <section className="card overflow-hidden">
-        <div className="flex flex-wrap items-start justify-between gap-2 border-b border-zinc-100 px-4 py-3">
+      <section className="card animate-pop overflow-hidden">
+        <div className="flex flex-wrap items-start justify-between gap-2 border-b border-teal-900/5 bg-gradient-to-r from-teal-50/90 via-white to-amber-50/90 px-5 py-4">
           <div>
-            <h2 className="text-sm font-semibold text-zinc-900">{t('ledger.summary')}</h2>
-            <p className="mt-0.5 text-xs text-zinc-500">{t('dashboard.preLedgerNote')}</p>
+            <h2 className="text-base font-extrabold tracking-tight text-teal-950">{t('ledger.summary')}</h2>
+            <p className="mt-0.5 text-xs text-slate-500">{t('dashboard.preLedgerNote')}</p>
           </div>
         </div>
         {summaryLoading ? (
@@ -409,7 +413,7 @@ export function LedgerPage() {
         ) : (
           <div className={`overflow-x-auto transition-opacity ${summaryQuery.loading ? 'opacity-60' : ''}`}>
             <table className="w-full min-w-[640px]">
-              <thead className="border-b border-zinc-100 bg-zinc-50/60">
+              <thead className="border-b border-teal-900/5 bg-teal-50/80">
                 <tr>
                   <th className="th">{t('common.account')}</th>
                   <th className="th text-right">{t('common.income')}</th>
@@ -419,35 +423,35 @@ export function LedgerPage() {
                   <th className="th text-right">{t('ledger.incomeShare')}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-zinc-100">
+              <tbody className="divide-y divide-teal-900/5">
                 {summaryRows.map((row) => {
                   const isTotal = row.accountId === '__total__'
                   return (
                     <tr
                       key={row.accountId}
-                      className={isTotal ? 'bg-brand-50/50 font-semibold' : 'hover:bg-zinc-50/60'}
+                      className={isTotal ? 'bg-gradient-to-r from-amber-100/80 to-teal-100/80 font-extrabold' : ''}
                     >
                       <td className="td">
-                        <span className={isTotal ? 'font-semibold text-zinc-900' : 'font-medium text-zinc-900'}>
+                        <span className={isTotal ? 'font-semibold text-teal-950' : 'font-medium text-teal-950'}>
                           {isTotal ? t('ledger.total') : row.name}
                         </span>
                         {!isTotal && (
-                          <span className="ml-2 text-xs text-zinc-500">
+                          <span className="ml-2 text-xs text-slate-500">
                             {t(accountTypeLabelKey(row.type))}
                           </span>
                         )}
                       </td>
-                      <td className="td tnum text-right text-brand-700">{formatLkr(row.income)}</td>
-                      <td className="td tnum text-right">{formatLkr(row.expenses)}</td>
+                      <td className="td tnum text-right font-extrabold text-emerald-700">{formatLkr(row.income)}</td>
+                      <td className="td tnum text-right font-bold text-rose-600">{formatLkr(row.expenses)}</td>
                       <td
                         className={`td tnum text-right ${
-                          row.net < 0 ? 'font-semibold text-red-600' : 'text-zinc-900'
+                          row.net < 0 ? 'font-extrabold text-rose-600' : 'font-extrabold text-teal-950'
                         }`}
                       >
                         {formatLkr(row.net)}
                       </td>
                       <td className="td tnum text-right">{row.count}</td>
-                      <td className="td tnum text-right text-zinc-600">
+                      <td className="td tnum text-right text-slate-600">
                         {formatPercent(row.incomeSharePct)}
                       </td>
                     </tr>
@@ -460,11 +464,11 @@ export function LedgerPage() {
       </section>
 
       {/* Transactions */}
-      <section className="card overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 px-4 py-3">
+      <section className="card animate-pop overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-teal-900/5 bg-gradient-to-r from-amber-50/90 via-white to-sky-50/90 px-5 py-4">
           <div>
-            <h2 className="text-sm font-semibold text-zinc-900">{t('ledger.transactions')}</h2>
-            <p className="mt-0.5 text-xs text-zinc-500">
+            <h2 className="text-base font-extrabold tracking-tight text-teal-950">{t('ledger.transactions')}</h2>
+            <p className="mt-0.5 text-xs text-slate-500">
               {t('ledger.pageLabel', { page: pageIndex + 1 })}
               {!pageLoading && ` · ${t('ledger.count', { count: visibleRows.length })}`}
             </p>
@@ -512,7 +516,7 @@ export function LedgerPage() {
             {/* Desktop table */}
             <div className="hidden overflow-x-auto md:block">
               <table className="w-full">
-                <thead className="border-b border-zinc-100 bg-zinc-50/60">
+                <thead className="border-b border-teal-900/5 bg-teal-50/80">
                   <tr>
                     <th className="th">{t('common.date')}</th>
                     <th className="th">{t('common.account')}</th>
@@ -527,19 +531,19 @@ export function LedgerPage() {
                     <th className="th text-right">{t('common.actions')}</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-zinc-100">
+                <tbody className="divide-y divide-teal-900/5">
                   {visibleRows.map((row) => {
                     const linked = Boolean(row.linkedVehicleLogId)
                     const excluded = !row.includeInAccountsLedger
                     return (
                       <tr
                         key={row.id}
-                        className={excluded ? 'bg-amber-50/50 hover:bg-amber-50' : 'hover:bg-zinc-50/60'}
+                        className={excluded ? 'bg-amber-50/50 hover:bg-amber-50' : 'hover:bg-teal-50/80'}
                       >
-                        <td className="td font-medium text-zinc-900 tnum">
+                        <td className="td font-medium text-teal-950 tnum">
                           {formatBusinessDate(row.businessDate, locale)}
                         </td>
-                        <td className="td font-medium text-zinc-900">
+                        <td className="td font-medium text-teal-950">
                           {accountNames.get(row.accountId) ?? row.accountId}
                         </td>
                         <td className="td">{row.category}</td>
@@ -553,7 +557,7 @@ export function LedgerPage() {
                         <td className="td tnum text-right">{formatLkr(row.amountLkr)}</td>
                         <td
                           className={`td tnum text-right font-medium ${
-                            row.netImpactLkr < 0 ? 'text-red-600' : 'text-brand-700'
+                            row.netImpactLkr < 0 ? 'text-red-600' : 'text-teal-700'
                           }`}
                         >
                           {formatSignedLkr(row.netImpactLkr)}
@@ -571,7 +575,7 @@ export function LedgerPage() {
                             <Badge tone="brand">{t('logs.ledgerYes')}</Badge>
                           )}
                         </td>
-                        <td className="td text-xs text-zinc-500">
+                        <td className="td text-xs text-slate-500">
                           {row.source === 'import' ? t('ledger.source.import') : t('ledger.source.app')}
                         </td>
                         <td className="td text-right">
@@ -611,14 +615,14 @@ export function LedgerPage() {
             </div>
 
             {/* Mobile cards */}
-            <div className="divide-y divide-zinc-100 md:hidden">
+            <div className="divide-y divide-teal-900/5 md:hidden">
               {visibleRows.map((row) => {
                 const linked = Boolean(row.linkedVehicleLogId)
                 const excluded = !row.includeInAccountsLedger
                 return (
                   <article key={row.id} className={`p-4 ${excluded ? 'bg-amber-50/50' : ''}`}>
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-sm font-semibold text-zinc-900 tnum">
+                      <p className="text-sm font-semibold text-teal-950 tnum">
                         {formatBusinessDate(row.businessDate, locale)}
                       </p>
                       <div className="flex flex-wrap gap-1.5">
@@ -630,26 +634,26 @@ export function LedgerPage() {
                         {excluded && <Badge tone="warning">{t('ledger.excluded')}</Badge>}
                       </div>
                     </div>
-                    <p className="mt-1 text-sm text-zinc-700">
+                    <p className="mt-1 text-sm text-slate-700">
                       <span className="font-medium">{accountNames.get(row.accountId) ?? row.accountId}</span>
                       {' · '}
                       {row.category}
                     </p>
                     <div className="mt-2 flex flex-wrap items-baseline justify-between gap-2">
-                      <p className="text-base font-semibold text-zinc-900 tnum">{formatLkr(row.amountLkr)}</p>
+                      <p className="text-base font-semibold text-teal-950 tnum">{formatLkr(row.amountLkr)}</p>
                       <p
                         className={`text-sm font-medium tnum ${
-                          row.netImpactLkr < 0 ? 'text-red-600' : 'text-brand-700'
+                          row.netImpactLkr < 0 ? 'text-red-600' : 'text-teal-700'
                         }`}
                       >
                         {formatSignedLkr(row.netImpactLkr)}
                       </p>
                     </div>
-                    {row.notes && <p className="mt-2 text-xs text-zinc-600">{row.notes}</p>}
-                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-zinc-100 pt-3">
+                    {row.notes && <p className="mt-2 text-xs text-slate-600">{row.notes}</p>}
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-teal-900/5 pt-3">
                       <div className="flex items-center gap-2">
                         <ProofLink url={row.proofUrl} />
-                        <span className="text-xs text-zinc-500">
+                        <span className="text-xs text-slate-500">
                           {row.source === 'import' ? t('ledger.source.import') : t('ledger.source.app')}
                         </span>
                       </div>

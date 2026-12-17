@@ -117,9 +117,9 @@ function SettingsCard({
 }) {
   return (
     <section id={id} className="card scroll-mt-24 overflow-hidden">
-      <div className="border-b border-zinc-100 px-4 py-3 sm:px-5">
-        <h2 className="text-base font-semibold tracking-tight text-zinc-900">{title}</h2>
-        {description && <p className="mt-0.5 text-xs text-zinc-500">{description}</p>}
+      <div className="border-b border-teal-900/5 px-4 py-3 sm:px-5">
+        <h2 className="text-base font-semibold tracking-tight text-teal-950">{title}</h2>
+        {description && <p className="mt-0.5 text-xs text-slate-500">{description}</p>}
       </div>
       <div className="p-4 sm:p-5">{children}</div>
     </section>
@@ -142,14 +142,14 @@ function ActiveToggle({
       aria-pressed={active}
       disabled={busy}
       onClick={onClick}
-      className={`pill min-h-9 px-3 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600/40 disabled:opacity-50 ${
+      className={`pill min-h-9 px-3 transition focus:outline-none focus-visible:ring-4 focus-visible:ring-amber-300/70 disabled:opacity-50 ${
         active
-          ? 'bg-brand-50 text-brand-800 hover:bg-brand-100'
-          : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'
+          ? 'bg-emerald-100 text-emerald-900 ring-1 ring-emerald-200 hover:bg-emerald-200'
+          : 'bg-teal-50 text-slate-600 hover:bg-zinc-200'
       }`}
     >
       <span
-        className={`h-2 w-2 rounded-full ${active ? 'bg-brand-600' : 'bg-zinc-400'}`}
+        className={`h-2 w-2 rounded-full ${active ? 'bg-gradient-to-r from-teal-500 to-emerald-500' : 'bg-zinc-400'}`}
         aria-hidden
       />
       {active ? t('settings.active') : t('settings.inactive')}
@@ -332,15 +332,15 @@ function RatesSection() {
             )}
 
             <div>
-              <h3 className="mb-2 text-sm font-semibold text-zinc-900">{t('settings.history')}</h3>
+              <h3 className="mb-2 text-sm font-semibold text-teal-950">{t('settings.history')}</h3>
               {history.length === 0 ? (
-                <p className="rounded-xl border border-dashed border-zinc-200 p-4 text-sm text-zinc-500">
+                <p className="rounded-2xl border border-dashed border-teal-900/10 p-4 text-sm text-slate-500">
                   {t('settings.noHistory')}
                 </p>
               ) : (
-                <div className="overflow-x-auto rounded-xl border border-zinc-200">
+                <div className="overflow-x-auto rounded-2xl border border-teal-900/10">
                   <table className="w-full min-w-[560px]">
-                    <thead className="border-b border-zinc-100 bg-zinc-50/60">
+                    <thead className="border-b border-teal-900/5 bg-teal-50/80">
                       <tr>
                         <th className="th">{t('settings.lastUpdated')}</th>
                         <th className="th text-right">{t('settings.efficiency')}</th>
@@ -349,10 +349,10 @@ function RatesSection() {
                         <th className="th">{t('settings.effectiveFrom')}</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-zinc-100">
+                    <tbody className="divide-y divide-teal-900/5">
                       {history.map((entry) => (
                         <tr key={entry.id}>
-                          <td className="td tnum text-zinc-600">
+                          <td className="td tnum text-slate-600">
                             {formatTimestamp(entry.changedAt, locale)}
                           </td>
                           <td className="td tnum text-right">
@@ -459,12 +459,12 @@ function AccountsSection() {
         ) : accounts.length === 0 ? (
           <EmptyState title={t('settings.noAccounts')} />
         ) : (
-          <ul className="divide-y divide-zinc-100 rounded-xl border border-zinc-200">
+          <ul className="divide-y divide-teal-900/5 rounded-2xl border border-teal-900/10">
             {accounts.map((account) => (
               <li key={account.id} className="flex flex-wrap items-center justify-between gap-3 p-3">
                 <div className="min-w-0">
-                  <p className="text-sm font-semibold text-zinc-900">{account.name}</p>
-                  <p className="text-xs text-zinc-500">
+                  <p className="text-sm font-semibold text-teal-950">{account.name}</p>
+                  <p className="text-xs text-slate-500">
                     <span className="font-mono">{account.id}</span> · {t(accountTypeLabelKey(account.type))}
                   </p>
                 </div>
@@ -478,8 +478,8 @@ function AccountsSection() {
           </ul>
         )}
 
-        <form onSubmit={onSubmit} noValidate className="rounded-xl bg-zinc-50 p-3 sm:p-4">
-          <h3 className="mb-3 text-sm font-semibold text-zinc-900">{t('settings.addAccount')}</h3>
+        <form onSubmit={onSubmit} noValidate className="rounded-2xl bg-teal-50/70 p-3 sm:p-4">
+          <h3 className="mb-3 text-sm font-semibold text-teal-950">{t('settings.addAccount')}</h3>
           <div className="grid gap-3 sm:grid-cols-3">
             <div>
               <label className="label text-xs" htmlFor="account-id">
@@ -626,12 +626,12 @@ function VehiclesSection() {
         ) : vehicles.length === 0 ? (
           <EmptyState title={t('settings.noVehicles')} />
         ) : (
-          <ul className="divide-y divide-zinc-100 rounded-xl border border-zinc-200">
+          <ul className="divide-y divide-teal-900/5 rounded-2xl border border-teal-900/10">
             {vehicles.map((vehicle) => (
               <li key={vehicle.id} className="flex flex-wrap items-center justify-between gap-3 p-3">
                 <div className="min-w-0">
-                  <p className="text-sm font-semibold text-zinc-900">{vehicle.plateNumber}</p>
-                  <p className="text-xs text-zinc-500">
+                  <p className="text-sm font-semibold text-teal-950">{vehicle.plateNumber}</p>
+                  <p className="text-xs text-slate-500">
                     {vehicle.driverName || '—'} · {t('settings.vehicleAccount')}:{' '}
                     {accountNames.get(vehicle.accountId) ?? vehicle.accountId}
                   </p>
@@ -646,8 +646,8 @@ function VehiclesSection() {
           </ul>
         )}
 
-        <form onSubmit={onSubmit} noValidate className="rounded-xl bg-zinc-50 p-3 sm:p-4">
-          <h3 className="mb-3 text-sm font-semibold text-zinc-900">{t('settings.addVehicle')}</h3>
+        <form onSubmit={onSubmit} noValidate className="rounded-2xl bg-teal-50/70 p-3 sm:p-4">
+          <h3 className="mb-3 text-sm font-semibold text-teal-950">{t('settings.addVehicle')}</h3>
           <div className="grid gap-3 sm:grid-cols-3">
             <div>
               <label className="label text-xs" htmlFor="vehicle-plate">
@@ -736,31 +736,31 @@ function CategoriesSection() {
       <div className="space-y-4">
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
-            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
               {t('common.income')}
             </h3>
             <ul className="flex flex-wrap gap-2">
               {incomeCategories.map((category) => (
-                <li key={category} className="pill bg-brand-50 text-brand-800">
+                <li key={category} className="pill bg-gradient-to-r from-teal-100 to-amber-100 text-teal-900 ring-1 ring-teal-200">
                   {category}
                 </li>
               ))}
             </ul>
           </div>
           <div>
-            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
               {t('common.expenses')}
             </h3>
             <ul className="flex flex-wrap gap-2">
               {expenseCategories.map((category) => (
-                <li key={category} className="pill bg-zinc-100 text-zinc-700">
+                <li key={category} className="pill bg-teal-50 text-slate-700">
                   {category}
                 </li>
               ))}
             </ul>
           </div>
         </div>
-        <p className="text-xs text-zinc-500">{t('settings.categoriesCustom')}</p>
+        <p className="text-xs text-slate-500">{t('settings.categoriesCustom')}</p>
       </div>
     </SettingsCard>
   )
@@ -817,7 +817,7 @@ function UsersSection() {
       description={t('settings.usersHelp')}
     >
       <div className="space-y-4">
-        <p className="rounded-xl bg-zinc-50 px-3 py-2 text-xs text-zinc-600">
+        <p className="rounded-2xl bg-teal-50/70 px-3 py-2 text-xs text-slate-600">
           {t('settings.firstAdminNote')}
         </p>
         {banner && (
@@ -836,20 +836,20 @@ function UsersSection() {
             {users.map((user) => {
               const busy = busyUid === user.uid
               return (
-                <li key={user.uid} className="rounded-xl border border-zinc-200 p-3 sm:p-4">
+                <li key={user.uid} className="rounded-2xl border border-teal-900/10 p-3 sm:p-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-semibold text-zinc-900">
+                      <p className="truncate text-sm font-semibold text-teal-950">
                         {user.displayName || user.email}
                       </p>
-                      <p className="truncate text-xs text-zinc-500">{user.email}</p>
-                      <p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-zinc-400">
+                      <p className="truncate text-xs text-slate-500">{user.email}</p>
+                      <p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-slate-400">
                         <span className="truncate font-mono" title={user.uid}>
                           {user.uid}
                         </span>
                         <button
                           type="button"
-                          className="shrink-0 rounded px-1.5 py-0.5 font-sans font-semibold text-zinc-500 hover:bg-zinc-100 hover:text-zinc-800"
+                          className="shrink-0 rounded px-1.5 py-0.5 font-sans font-semibold text-slate-500 hover:bg-teal-50 hover:text-teal-950/85"
                           onClick={() => copyUid(user.uid)}
                         >
                           {copiedUid === user.uid ? t('common.copied') : t('common.copy')}
@@ -1060,8 +1060,8 @@ function BackupSection() {
             {busy === 'logs' ? t('settings.backupBuilding') : t('settings.exportLogsCsv')}
           </button>
         </div>
-        <p className="text-xs text-zinc-500">{t('settings.csvBackupHelp')}</p>
-        <p className="text-xs text-zinc-500">{t('settings.auditNote')}</p>
+        <p className="text-xs text-slate-500">{t('settings.csvBackupHelp')}</p>
+        <p className="text-xs text-slate-500">{t('settings.auditNote')}</p>
       </div>
     </SettingsCard>
   )
@@ -1095,9 +1095,9 @@ function AuditLogSection() {
               {t('common.refresh')}
             </button>
           </div>
-          <div className="hidden overflow-x-auto rounded-xl border border-zinc-200 md:block">
+          <div className="hidden overflow-x-auto rounded-2xl border border-teal-900/10 md:block">
             <table className="w-full min-w-[560px]">
-              <thead className="border-b border-zinc-100 bg-zinc-50/60">
+              <thead className="border-b border-teal-900/5 bg-teal-50/80">
                 <tr>
                   <th className="th">{t('settings.auditTime')}</th>
                   <th className="th">{t('settings.auditAction')}</th>
@@ -1105,31 +1105,31 @@ function AuditLogSection() {
                   <th className="th">{t('settings.auditActor')}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-zinc-100">
+              <tbody className="divide-y divide-teal-900/5">
                 {entries.map((entry) => (
                   <tr key={entry.id}>
-                    <td className="td tnum text-zinc-600">{formatTimestamp(entry.at, locale)}</td>
-                    <td className="td font-mono text-xs font-medium text-zinc-900">{entry.action}</td>
-                    <td className="td font-mono text-xs text-zinc-600">
+                    <td className="td tnum text-slate-600">{formatTimestamp(entry.at, locale)}</td>
+                    <td className="td font-mono text-xs font-medium text-teal-950">{entry.action}</td>
+                    <td className="td font-mono text-xs text-slate-600">
                       {entry.collection}/{entry.docId}
                     </td>
-                    <td className="td font-mono text-xs text-zinc-500">{entry.actorUid}</td>
+                    <td className="td font-mono text-xs text-slate-500">{entry.actorUid}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          <ul className="divide-y divide-zinc-100 rounded-xl border border-zinc-200 md:hidden">
+          <ul className="divide-y divide-teal-900/5 rounded-2xl border border-teal-900/10 md:hidden">
             {entries.map((entry) => (
               <li key={entry.id} className="space-y-1 p-3 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-mono font-semibold text-zinc-900">{entry.action}</span>
-                  <span className="text-zinc-500 tnum">{formatTimestamp(entry.at, locale)}</span>
+                  <span className="font-mono font-semibold text-teal-950">{entry.action}</span>
+                  <span className="text-slate-500 tnum">{formatTimestamp(entry.at, locale)}</span>
                 </div>
-                <p className="break-all font-mono text-zinc-600">
+                <p className="break-all font-mono text-slate-600">
                   {entry.collection}/{entry.docId}
                 </p>
-                <p className="break-all font-mono text-zinc-400">{entry.actorUid}</p>
+                <p className="break-all font-mono text-slate-400">{entry.actorUid}</p>
               </li>
             ))}
           </ul>
@@ -1157,15 +1157,15 @@ export function SettingsPage() {
   const { t } = useI18n()
   return (
     <div className="space-y-5">
-      <PageHeader title={t('settings.title')} subtitle={t('app.tagline')} />
+      <PageHeader title={t('settings.title')} subtitle={t('app.tagline')} icon="settings" />
 
-      <nav aria-label={t('settings.title')} className="card p-2">
+      <nav aria-label={t('settings.title')} className="card animate-pop p-2.5">
         <ul className="-mx-0.5 flex gap-1.5 overflow-x-auto px-0.5">
           {NAV_ITEMS.map((item) => (
             <li key={item.href} className="shrink-0">
               <a
                 href={item.href}
-                className="inline-flex min-h-10 items-center rounded-full px-3.5 text-sm font-medium text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600/40"
+                className="inline-flex min-h-11 items-center rounded-full border-2 border-teal-600/10 bg-white px-4 text-sm font-extrabold text-teal-950/70 transition hover:border-amber-300 hover:bg-amber-50 hover:text-teal-950 focus:outline-none focus-visible:ring-4 focus-visible:ring-amber-300/70"
               >
                 {t(item.label)}
               </a>

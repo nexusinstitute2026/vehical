@@ -7,14 +7,14 @@ export function LanguageToggle() {
     <div
       role="group"
       aria-label={t('common.language')}
-      className="inline-flex overflow-hidden rounded-full border border-zinc-300 bg-white text-xs font-semibold"
+      className="inline-flex shrink-0 overflow-hidden rounded-full border-2 border-teal-600/15 bg-white/90 p-0.5 text-xs font-extrabold shadow-sm"
     >
       <button
         type="button"
         aria-pressed={lang === 'en'}
         onClick={() => setLang('en')}
-        className={`min-h-9 px-3 transition ${
-          lang === 'en' ? 'bg-brand-700 text-white' : 'text-zinc-600 hover:bg-zinc-100'
+        className={`min-h-9 rounded-full px-3 transition ${
+          lang === 'en' ? 'bg-gradient-to-r from-teal-600 to-emerald-500 text-white shadow-md shadow-emerald-600/30' : 'text-teal-950/60 hover:bg-teal-50'
         }`}
       >
         EN
@@ -23,8 +23,8 @@ export function LanguageToggle() {
         type="button"
         aria-pressed={lang === 'si'}
         onClick={() => setLang('si')}
-        className={`min-h-9 px-3 transition ${
-          lang === 'si' ? 'bg-brand-700 text-white' : 'text-zinc-600 hover:bg-zinc-100'
+        className={`min-h-9 rounded-full px-3 transition ${
+          lang === 'si' ? 'bg-gradient-to-r from-amber-400 to-orange-500 text-white shadow-md shadow-orange-500/30' : 'text-teal-950/60 hover:bg-amber-50'
         }`}
       >
         සිං

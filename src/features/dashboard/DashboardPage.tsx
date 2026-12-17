@@ -13,6 +13,7 @@ import {
   YAxis,
 } from 'recharts'
 import { EmptyState, ErrorState, KpiCard, LoadingState, PageHeader } from '@/components/ui'
+import { Icon } from '@/components/icons'
 import { DateRangeFilter } from '@/components/DateRangeFilter'
 import { ALL_TIME_FILTER, type DateFilterValue } from '@/components/dateFilter'
 import { errorMessageKey } from '@/components/errorMessage'
@@ -31,12 +32,14 @@ const EMPTY_TXNS: Transaction[] = []
 const EMPTY_LOGS: VehicleLog[] = []
 
 const COLORS = {
-  income: '#0f766e',
-  fuel: '#d97706',
-  remain: '#dc2626',
-  grid: '#e4e4e7',
-  axis: '#71717a',
+  income: '#059669',
+  fuel: '#f59e0b',
+  remain: '#0284c7',
+  grid: '#ccfbf1',
+  axis: '#5b7a72',
 }
+
+const CATEGORY_COLORS = ['#0d9488', '#f59e0b', '#0ea5e9', '#f43f5e', '#8b5cf6', '#84cc16', '#fb923c']
 
 function ChartPanel({
   title,
@@ -53,16 +56,16 @@ function ChartPanel({
 }) {
   const { t } = useI18n()
   return (
-    <section className="card p-4 sm:p-5">
+    <section className="card animate-pop overflow-hidden p-5 sm:p-6">
       <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
-          <h2 className="text-sm font-semibold text-zinc-900">{title}</h2>
-          {subtitle && <p className="mt-0.5 text-xs text-zinc-500">{subtitle}</p>}
+          <h2 className="flex items-center gap-2 text-base font-extrabold tracking-tight text-teal-950"><span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full bg-gradient-to-br from-amber-400 to-rose-400" />{title}</h2>
+          {subtitle && <p className="mt-0.5 text-xs text-slate-500">{subtitle}</p>}
         </div>
         {actions}
       </div>
       {isEmpty ? (
-        <p className="flex h-52 items-center justify-center rounded-xl border border-dashed border-zinc-200 px-4 text-center text-sm text-zinc-500">
+        <p className="flex h-52 items-center justify-center rounded-3xl border-[3px] border-dashed border-teal-500/30 bg-teal-50/60 px-4 text-center text-sm font-bold text-teal-900/60">
           {t('dashboard.chartEmpty')}
         </p>
       ) : (
@@ -138,10 +141,10 @@ export function DashboardPage() {
       type="button"
       aria-pressed={metric === key}
       onClick={() => setMetric(key)}
-      className={`min-h-9 rounded-full px-3 text-xs font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600/40 ${
+      className={`min-h-11 rounded-full px-4 text-xs font-extrabold transition focus:outline-none focus-visible:ring-4 focus-visible:ring-amber-300/70 active:scale-[0.97] ${
         metric === key
-          ? 'bg-brand-700 text-white'
-          : 'border border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-50'
+          ? 'bg-gradient-to-r from-teal-600 to-emerald-500 text-white shadow-lg shadow-emerald-600/30'
+          : 'border-2 border-teal-600/15 bg-white text-teal-950/70 hover:border-teal-500/40 hover:bg-teal-50'
       }`}
     >
       {label}
@@ -150,11 +153,11 @@ export function DashboardPage() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title={t('dashboard.title')} subtitle={t('dashboard.subtitle')} />
+      <PageHeader title={t('dashboard.title')} subtitle={t('dashboard.subtitle')} icon="dashboard" />
 
-      <div className="card space-y-1 p-3 sm:p-4">
+      <div className="card animate-pop space-y-1.5 p-4 sm:p-5">
         <DateRangeFilter value={filter} onChange={setFilter} idPrefix="dash-range" />
-        <p className="px-1 text-xs text-zinc-500">{t('dashboard.preLedgerNote')}</p>
+        <p className="px-1 text-xs text-slate-500">{t('dashboard.preLedgerNote')}</p>
       </div>
 
       {query.loading && !query.data ? (
@@ -172,32 +175,73 @@ export function DashboardPage() {
             <ErrorState message={t(errorMessageKey(query.error))} onRetry={query.reload} />
           )}
 
+          <section className="animate-pop relative overflow-hidden rounded-[2rem] bg-gradient-to-br from-teal-700 via-emerald-600 to-sky-600 p-6 text-white shadow-2xl shadow-emerald-900/30 sm:p-8">
+            <span aria-hidden className="absolute -right-14 -top-20 h-60 w-60 rounded-full bg-amber-300/35 blur-3xl" />
+            <span aria-hidden className="absolute -bottom-24 left-1/3 h-56 w-56 rounded-full bg-sky-300/30 blur-3xl" />
+            <div className="relative flex flex-wrap items-end justify-between gap-5">
+              <div className="min-w-0">
+                <p className="flex items-center gap-2 text-xs font-black uppercase tracking-[0.18em] text-teal-100">
+                  <Icon name="scale" className="h-4 w-4" />
+                  {t('dashboard.netBalance')}
+                  <span className="rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] tracking-wide ring-1 ring-white/30">
+                    KE0595
+                  </span>
+                </p>
+                <p className="tnum mt-2 break-words text-4xl font-black leading-none tracking-tight sm:text-5xl">
+                  {formatLkr(ledger.net)}
+                </p>
+                <p className="mt-2.5 text-sm font-bold text-teal-50/90">
+                  {formatNumber(ledger.count, 0)} {t('ledger.transactions')} ·{' '}
+                  {formatNumber(fleet.daysRecorded, 0)} {t('common.days')}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2.5">
+                <span className="inline-flex items-center gap-2 rounded-full bg-emerald-400/90 px-4 py-2.5 text-sm font-black text-emerald-950 shadow-lg shadow-emerald-950/20">
+                  <Icon name="wallet" className="h-4.5 w-4.5" />
+                  {t('common.income')} · <span className="tnum">{formatLkr(ledger.income)}</span>
+                </span>
+                <span className="inline-flex items-center gap-2 rounded-full bg-rose-400/95 px-4 py-2.5 text-sm font-black text-white shadow-lg shadow-rose-950/20">
+                  <Icon name="receipt" className="h-4.5 w-4.5" />
+                  {t('common.expenses')} · <span className="tnum">{formatLkr(ledger.expenses)}</span>
+                </span>
+                <span className="inline-flex items-center gap-2 rounded-full bg-amber-300 px-4 py-2.5 text-sm font-black text-amber-950 shadow-lg shadow-amber-950/20">
+                  <Icon name="route" className="h-4.5 w-4.5" />
+                  <span className="tnum">{formatKm(fleet.distanceKm)}</span>
+                </span>
+              </div>
+            </div>
+          </section>
+
           <section
             aria-label={t('dashboard.title')}
-            className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-5"
+            className="grid grid-cols-1 gap-3.5 min-[480px]:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-5"
           >
-            <KpiCard label={t('dashboard.totalIncome')} value={formatLkr(ledger.income)} tone="positive" />
-            <KpiCard label={t('dashboard.totalExpenses')} value={formatLkr(ledger.expenses)} />
+            <KpiCard label={t('dashboard.totalIncome')} value={formatLkr(ledger.income)} tone="positive" icon="wallet" />
+            <KpiCard label={t('dashboard.totalExpenses')} value={formatLkr(ledger.expenses)} tone="rose" icon="receipt" />
             <KpiCard
               label={t('dashboard.netBalance')}
               value={formatLkr(ledger.net)}
-              tone={ledger.net < 0 ? 'negative' : 'default'}
+              tone={ledger.net < 0 ? 'negative' : 'teal'}
+              icon="scale"
               hint={`${formatNumber(ledger.count, 0)} ${t('ledger.transactions')}`}
             />
             <KpiCard
               label={t('dashboard.totalDistance')}
               value={formatKm(fleet.distanceKm)}
+              tone="sky"
+              icon="route"
               hint={`${formatNumber(fleet.daysRecorded, 0)} ${t('common.days')}`}
             />
-            <KpiCard label={t('dashboard.totalPetrol')} value={formatLiters(fleet.petrolLiters)} />
-            <KpiCard label={t('dashboard.totalDriverIncome')} value={formatLkr(fleet.driverIncome)} />
-            <KpiCard label={t('dashboard.totalFuelCost')} value={formatLkr(fleet.fuelCost)} />
+            <KpiCard label={t('dashboard.totalPetrol')} value={formatLiters(fleet.petrolLiters)} tone="amber" icon="fuel" />
+            <KpiCard label={t('dashboard.totalDriverIncome')} value={formatLkr(fleet.driverIncome)} tone="violet" icon="driver" />
+            <KpiCard label={t('dashboard.totalFuelCost')} value={formatLkr(fleet.fuelCost)} tone="amber" icon="fuel" />
             <KpiCard
               label={t('dashboard.totalRemain')}
               value={formatLkr(fleet.driverRemain)}
-              tone={fleet.driverRemain < 0 ? 'negative' : 'default'}
+              tone={fleet.driverRemain < 0 ? 'negative' : 'positive'}
+              icon="coins"
             />
-            <KpiCard label={t('dashboard.totalRent')} value={formatLkr(fleet.vehicleRent)} />
+            <KpiCard label={t('dashboard.totalRent')} value={formatLkr(fleet.vehicleRent)} tone="sky" icon="truck" />
           </section>
 
           <ChartPanel
@@ -244,7 +288,7 @@ export function DashboardPage() {
                   <Tooltip
                     formatter={(value) => formatTrend(Number(value))}
                     labelFormatter={(label) => formatBusinessDate(String(label), locale)}
-                    contentStyle={{ borderRadius: 12, borderColor: COLORS.grid, fontSize: 12 }}
+                    contentStyle={{ borderRadius: 16, border: '2px solid #ccfbf1', boxShadow: '0 16px 36px -16px rgba(4,80,64,.4)', fontSize: 12, fontWeight: 700 }}
                   />
                   <Line
                     type="monotone"
@@ -298,13 +342,13 @@ export function DashboardPage() {
                     <Tooltip
                       formatter={(value) => formatLkr(Number(value))}
                       labelFormatter={(label) => formatBusinessDate(String(label), locale)}
-                      contentStyle={{ borderRadius: 12, borderColor: COLORS.grid, fontSize: 12 }}
-                      cursor={{ fill: 'rgba(15, 118, 110, 0.06)' }}
+                      contentStyle={{ borderRadius: 16, border: '2px solid #ccfbf1', boxShadow: '0 16px 36px -16px rgba(4,80,64,.4)', fontSize: 12, fontWeight: 700 }}
+                      cursor={{ fill: 'rgba(245, 158, 11, 0.12)' }}
                     />
                     <Legend wrapperStyle={{ fontSize: 12 }} />
-                    <Bar dataKey="driverIncome" name={t('common.driverIncome')} fill={COLORS.income} radius={[4, 4, 0, 0]} />
-                    <Bar dataKey="fuelCost" name={t('common.fuelCost')} fill={COLORS.fuel} radius={[4, 4, 0, 0]} />
-                    <Bar dataKey="driverRemain" name={t('common.driverRemain')} fill={COLORS.remain} radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="driverIncome" name={t('common.driverIncome')} fill={COLORS.income} radius={[7, 7, 0, 0]} />
+                    <Bar dataKey="fuelCost" name={t('common.fuelCost')} fill={COLORS.fuel} radius={[7, 7, 0, 0]} />
+                    <Bar dataKey="driverRemain" name={t('common.driverRemain')} fill={COLORS.remain} radius={[7, 7, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
@@ -338,7 +382,7 @@ export function DashboardPage() {
                       type="category"
                       dataKey="category"
                       width={104}
-                      tick={{ fontSize: 11, fill: '#3f3f46' }}
+                      tick={{ fontSize: 11, fill: '#134e4a', fontWeight: 700 }}
                       tickLine={false}
                       axisLine={false}
                       tickFormatter={(value) => {
@@ -348,14 +392,14 @@ export function DashboardPage() {
                     />
                     <Tooltip
                       formatter={(value) => formatLkr(Number(value))}
-                      contentStyle={{ borderRadius: 12, borderColor: COLORS.grid, fontSize: 12 }}
-                      cursor={{ fill: 'rgba(15, 118, 110, 0.06)' }}
+                      contentStyle={{ borderRadius: 16, border: '2px solid #ccfbf1', boxShadow: '0 16px 36px -16px rgba(4,80,64,.4)', fontSize: 12, fontWeight: 700 }}
+                      cursor={{ fill: 'rgba(245, 158, 11, 0.12)' }}
                     />
                     <Bar dataKey="amount" name={t('common.expenses')} radius={[0, 6, 6, 0]} barSize={22}>
                       {categories.map((entry, index) => (
                         <Cell
                           key={entry.category}
-                          fill={index === 0 ? COLORS.income : '#5eead4'}
+                          fill={CATEGORY_COLORS[index % CATEGORY_COLORS.length]}
                         />
                       ))}
                     </Bar>
@@ -366,16 +410,16 @@ export function DashboardPage() {
           </div>
 
           <section className="card overflow-hidden">
-            <div className="border-b border-zinc-100 px-4 py-3">
-              <h2 className="text-sm font-semibold text-zinc-900">{t('dashboard.expenseBreakdown')}</h2>
-              <p className="mt-0.5 text-xs text-zinc-500">{t('dashboard.preLedgerNote')}</p>
+            <div className="border-b border-teal-900/5 bg-gradient-to-r from-teal-50/90 via-white to-amber-50/90 px-5 py-4">
+              <h2 className="text-base font-extrabold tracking-tight text-teal-950">{t('dashboard.expenseBreakdown')}</h2>
+              <p className="mt-0.5 text-xs text-slate-500">{t('dashboard.preLedgerNote')}</p>
             </div>
             {categories.length === 0 ? (
-              <p className="p-4 text-sm text-zinc-500">{t('dashboard.chartEmpty')}</p>
+              <p className="p-4 text-sm text-slate-500">{t('dashboard.chartEmpty')}</p>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[420px]">
-                  <thead className="border-b border-zinc-100">
+                  <thead className="border-b border-teal-900/5">
                     <tr>
                       <th className="th">{t('common.category')}</th>
                       <th className="th text-right">{t('common.amount')}</th>
@@ -385,9 +429,9 @@ export function DashboardPage() {
                   <tbody>
                     {categories.map((row) => (
                       <tr key={row.category} className="border-b border-zinc-50 last:border-0">
-                        <td className="td font-medium text-zinc-900">{row.category}</td>
+                        <td className="td font-medium text-teal-950">{row.category}</td>
                         <td className="td tnum text-right">{formatLkr(row.amount)}</td>
-                        <td className="td tnum text-right text-zinc-500">
+                        <td className="td tnum text-right text-slate-500">
                           {ledger.expenses > 0
                             ? `${formatNumber((row.amount / ledger.expenses) * 100, 1)}%`
                             : '—'}

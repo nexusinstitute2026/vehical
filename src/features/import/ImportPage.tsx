@@ -93,7 +93,7 @@ function CutoffToggle({
   t: Translate
 }) {
   return (
-    <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border border-zinc-200 bg-white p-3 text-sm text-zinc-700">
+    <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-2xl border border-teal-900/10 bg-white p-3 text-sm text-slate-700">
       <input
         type="checkbox"
         className="mt-0.5 h-4 w-4 shrink-0 accent-teal-700"
@@ -123,15 +123,15 @@ function Stepper({ step, t }: { step: Step; t: Translate }) {
             <span
               className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-semibold ${
                 active
-                  ? 'bg-brand-700 text-white'
+                  ? 'bg-gradient-to-br from-teal-600 to-emerald-500 text-white shadow-lg shadow-emerald-600/35'
                   : done
-                    ? 'bg-brand-100 text-brand-800'
-                    : 'bg-zinc-100 text-zinc-500'
+                    ? 'bg-emerald-100 text-emerald-900 ring-1 ring-emerald-200'
+                    : 'bg-teal-50 text-slate-500'
               }`}
             >
               {index + 1}
             </span>
-            <span className={active ? 'font-semibold text-zinc-900' : 'text-zinc-500'}>
+            <span className={active ? 'font-semibold text-teal-950' : 'text-slate-500'}>
               {item.label}
             </span>
             {index < steps.length - 1 && <span className="mx-1 h-px w-6 bg-zinc-300" aria-hidden="true" />}
@@ -155,23 +155,23 @@ function CompareRow({
 }) {
   return (
     <tr>
-      <td className="td font-medium text-zinc-800">{label}</td>
-      <td className={`td tnum text-right font-semibold ${ok ? 'text-brand-700' : 'text-red-600'}`}>
+      <td className="td font-medium text-teal-950/85">{label}</td>
+      <td className={`td tnum text-right font-semibold ${ok ? 'text-teal-700' : 'text-red-600'}`}>
         {actual}
       </td>
-      <td className="td tnum text-right text-zinc-500">{expected}</td>
+      <td className="td tnum text-right text-slate-500">{expected}</td>
     </tr>
   )
 }
 
 function WarningsTable({ warnings, t }: { warnings: SanitizeWarning[]; t: Translate }) {
   if (warnings.length === 0) {
-    return <p className="text-sm text-zinc-500">{t('import.noWarnings')}</p>
+    return <p className="text-sm text-slate-500">{t('import.noWarnings')}</p>
   }
   return (
-    <div className="max-h-64 overflow-auto rounded-xl border border-zinc-200">
-      <table className="min-w-full divide-y divide-zinc-200">
-        <thead className="sticky top-0 bg-zinc-50">
+    <div className="max-h-64 overflow-auto rounded-2xl border border-teal-900/10">
+      <table className="min-w-full divide-y divide-teal-900/10">
+        <thead className="sticky top-0 bg-teal-50/70">
           <tr>
             <th className="th">{t('import.sheet')}</th>
             <th className="th">{t('import.row')}</th>
@@ -180,14 +180,14 @@ function WarningsTable({ warnings, t }: { warnings: SanitizeWarning[]; t: Transl
             <th className="th">{t('import.detail')}</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-zinc-100">
+        <tbody className="divide-y divide-teal-900/5">
           {warnings.map((warning, index) => (
             <tr key={`${warning.sheetName}-${warning.rowIndex}-${warning.column}-${index}`}>
               <td className="td">{warning.sheetName}</td>
               <td className="td tnum">{warning.rowIndex}</td>
               <td className="td">{warning.column}</td>
               <td className="td font-mono text-xs">{warning.raw || '—'}</td>
-              <td className="td whitespace-normal text-zinc-500">{warning.message}</td>
+              <td className="td whitespace-normal text-slate-500">{warning.message}</td>
             </tr>
           ))}
         </tbody>
@@ -198,12 +198,12 @@ function WarningsTable({ warnings, t }: { warnings: SanitizeWarning[]; t: Transl
 
 function ConflictsTable({ conflicts, t }: { conflicts: ImportConflict[]; t: Translate }) {
   if (conflicts.length === 0) {
-    return <p className="text-sm text-zinc-500">{t('import.noConflicts')}</p>
+    return <p className="text-sm text-slate-500">{t('import.noConflicts')}</p>
   }
   return (
-    <div className="overflow-x-auto rounded-xl border border-zinc-200">
-      <table className="min-w-full divide-y divide-zinc-200">
-        <thead className="bg-zinc-50">
+    <div className="overflow-x-auto rounded-2xl border border-teal-900/10">
+      <table className="min-w-full divide-y divide-teal-900/10">
+        <thead className="bg-teal-50/70">
           <tr>
             <th className="th">{t('import.sheet')}</th>
             <th className="th">{t('import.row')}</th>
@@ -211,7 +211,7 @@ function ConflictsTable({ conflicts, t }: { conflicts: ImportConflict[]; t: Tran
             <th className="th">{t('import.detail')}</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-zinc-100">
+        <tbody className="divide-y divide-teal-900/5">
           {conflicts.map((conflict, index) => (
             <tr key={`${conflict.sheetName}-${conflict.rowIndex}-${conflict.type}-${index}`}>
               <td className="td">{conflict.sheetName}</td>
@@ -221,7 +221,7 @@ function ConflictsTable({ conflicts, t }: { conflicts: ImportConflict[]; t: Tran
                   {t(conflictKey(conflict.type))}
                 </Badge>
               </td>
-              <td className="td whitespace-normal text-zinc-600">{conflict.message}</td>
+              <td className="td whitespace-normal text-slate-600">{conflict.message}</td>
             </tr>
           ))}
         </tbody>
@@ -430,7 +430,7 @@ export function ImportPage() {
   if (!isAdmin) {
     return (
       <div>
-        <PageHeader title={t('import.title')} subtitle={t('import.subtitle')} />
+        <PageHeader title={t('import.title')} subtitle={t('import.subtitle')} icon="import" />
         <Notice tone="warning">{t('import.adminOnly')}</Notice>
       </div>
     )
@@ -438,7 +438,7 @@ export function ImportPage() {
 
   return (
     <div>
-      <PageHeader title={t('import.title')} subtitle={t('import.subtitle')} />
+      <PageHeader title={t('import.title')} subtitle={t('import.subtitle')} icon="import" />
       <Stepper step={step} t={t} />
 
       {notice && (
@@ -451,7 +451,7 @@ export function ImportPage() {
 
       {/* ------------------------------------------------------------ Upload */}
       {step === 'upload' && (
-        <SectionCard title={t('import.step1')}>
+        <SectionCard title={t('import.step1')} icon="import">
           <div
             onDragOver={(event) => {
               event.preventDefault()
@@ -460,10 +460,10 @@ export function ImportPage() {
             onDragLeave={() => setDragging(false)}
             onDrop={onDrop}
             className={`flex flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed px-6 py-10 text-center transition ${
-              dragging ? 'border-brand-500 bg-brand-50' : 'border-zinc-300 bg-zinc-50/60'
+              dragging ? 'border-amber-400 bg-amber-50' : 'border-teal-500/40 bg-teal-50/70'
             }`}
           >
-            <p className="text-sm text-zinc-600">{t('import.dropHint')}</p>
+            <p className="text-sm text-slate-600">{t('import.dropHint')}</p>
             <input
               ref={inputRef}
               id="import-file"
@@ -481,9 +481,9 @@ export function ImportPage() {
               {file ? t('import.changeFile') : t('import.chooseFile')}
             </button>
             {file && (
-              <p className="text-xs text-zinc-500">
+              <p className="text-xs text-slate-500">
                 {t('import.selectedFile')}:{' '}
-                <span className="font-medium text-zinc-700">{file.name}</span>
+                <span className="font-medium text-slate-700">{file.name}</span>
               </p>
             )}
           </div>
@@ -553,30 +553,33 @@ export function ImportPage() {
                 label={t('import.totalIncome')}
                 value={formatLkr(plan.totals.income)}
                 tone="positive"
+                icon="wallet"
               />
-              <KpiCard label={t('import.totalExpenses')} value={formatLkr(plan.totals.expenses)} />
+              <KpiCard label={t('import.totalExpenses')} value={formatLkr(plan.totals.expenses)} tone="rose" icon="receipt" />
               <KpiCard
                 label={t('import.net')}
                 value={formatLkr(plan.totals.net)}
-                tone={plan.totals.net < 0 ? 'negative' : 'default'}
+                tone={plan.totals.net < 0 ? 'negative' : 'teal'}
+              icon="scale"
               />
               <KpiCard
-                label={t('import.records')}
+                icon="ledger"
+              label={t('import.records')}
                 value={formatNumber(plan.totals.count, 0)}
                 hint={`${t('import.expectedExpenseCount')}: ${formatNumber(plan.totals.expenseCount, 0)}`}
               />
             </div>
 
-            <div className="mt-5 overflow-x-auto rounded-xl border border-zinc-200">
-              <table className="min-w-full divide-y divide-zinc-200">
-                <thead className="bg-zinc-50">
+            <div className="mt-5 overflow-x-auto rounded-2xl border border-teal-900/10">
+              <table className="min-w-full divide-y divide-teal-900/10">
+                <thead className="bg-teal-50/70">
                   <tr>
                     <th className="th">{t('import.metric')}</th>
                     <th className="th text-right">{t('import.calculated')}</th>
                     <th className="th text-right">{t('import.expected')}</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-zinc-100">
+                <tbody className="divide-y divide-teal-900/5">
                   <CompareRow
                     label={t('import.totalIncome')}
                     actual={formatLkr(plan.totals.income)}
@@ -605,10 +608,10 @@ export function ImportPage() {
               </table>
             </div>
 
-            <h3 className="mt-6 text-sm font-semibold text-zinc-900">{t('import.sheetStats')}</h3>
-            <div className="mt-2 overflow-x-auto rounded-xl border border-zinc-200">
-              <table className="min-w-full divide-y divide-zinc-200">
-                <thead className="bg-zinc-50">
+            <h3 className="mt-6 text-sm font-semibold text-teal-950">{t('import.sheetStats')}</h3>
+            <div className="mt-2 overflow-x-auto rounded-2xl border border-teal-900/10">
+              <table className="min-w-full divide-y divide-teal-900/10">
+                <thead className="bg-teal-50/70">
                   <tr>
                     <th className="th">{t('import.sheet')}</th>
                     <th className="th text-right">{t('import.detected')}</th>
@@ -618,10 +621,10 @@ export function ImportPage() {
                     <th className="th text-right">{t('import.errors')}</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-zinc-100">
+                <tbody className="divide-y divide-teal-900/5">
                   {sheetRows.map(([sheetName, stats]) => (
                     <tr key={sheetName}>
-                      <td className="td font-medium text-zinc-800">{sheetName}</td>
+                      <td className="td font-medium text-teal-950/85">{sheetName}</td>
                       <td className="td tnum text-right">{stats.detected}</td>
                       <td className="td tnum text-right">{stats.create}</td>
                       <td className="td tnum text-right">{stats.update}</td>
@@ -634,26 +637,26 @@ export function ImportPage() {
             </div>
 
             {plan.ignoredSheets.length > 0 && (
-              <div className="mt-4 rounded-xl bg-zinc-50 px-3.5 py-2.5 text-sm text-zinc-600">
+              <div className="mt-4 rounded-2xl bg-teal-50/70 px-3.5 py-2.5 text-sm text-slate-600">
                 <p>
-                  <span className="font-medium text-zinc-800">{t('import.ignoredSheets')}:</span>{' '}
+                  <span className="font-medium text-teal-950/85">{t('import.ignoredSheets')}:</span>{' '}
                   {plan.ignoredSheets.join(', ')}
                 </p>
-                <p className="mt-0.5 text-xs text-zinc-500">{t('import.ignoredSheetsHelp')}</p>
+                <p className="mt-0.5 text-xs text-slate-500">{t('import.ignoredSheetsHelp')}</p>
               </div>
             )}
 
-            <h3 className="mt-6 text-sm font-semibold text-zinc-900">
+            <h3 className="mt-6 text-sm font-semibold text-teal-950">
               {t('import.warnings')}{' '}
-              <span className="font-normal text-zinc-500">({warnings.length})</span>
+              <span className="font-normal text-slate-500">({warnings.length})</span>
             </h3>
             <div className="mt-2">
               <WarningsTable warnings={warnings} t={t} />
             </div>
 
-            <h3 className="mt-6 text-sm font-semibold text-zinc-900">
+            <h3 className="mt-6 text-sm font-semibold text-teal-950">
               {t('import.conflicts')}{' '}
-              <span className="font-normal text-zinc-500">({plan.conflicts.length})</span>
+              <span className="font-normal text-slate-500">({plan.conflicts.length})</span>
             </h3>
             <div className="mt-2">
               <ConflictsTable conflicts={plan.conflicts} t={t} />
@@ -661,12 +664,12 @@ export function ImportPage() {
 
             {plan.driverIncomeChecks.length > 0 && (
               <>
-                <h3 className="mt-6 text-sm font-semibold text-zinc-900">
+                <h3 className="mt-6 text-sm font-semibold text-teal-950">
                   {t('import.driverChecks')}
                 </h3>
-                <div className="mt-2 overflow-x-auto rounded-xl border border-zinc-200">
-                  <table className="min-w-full divide-y divide-zinc-200">
-                    <thead className="bg-zinc-50">
+                <div className="mt-2 overflow-x-auto rounded-2xl border border-teal-900/10">
+                  <table className="min-w-full divide-y divide-teal-900/10">
+                    <thead className="bg-teal-50/70">
                       <tr>
                         <th className="th">{t('import.sheetRow')}</th>
                         <th className="th text-right">{t('import.sheetKm')}</th>
@@ -676,7 +679,7 @@ export function ImportPage() {
                         <th className="th">{t('import.status')}</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-zinc-100">
+                    <tbody className="divide-y divide-teal-900/5">
                       {plan.driverIncomeChecks.map((check) => (
                         <tr key={check.sheetRow}>
                           <td className="td tnum">{check.sheetRow}</td>
@@ -718,7 +721,7 @@ export function ImportPage() {
               </div>
             )}
 
-            <div className="mt-5 flex flex-col-reverse gap-2 border-t border-zinc-100 pt-4 sm:flex-row sm:justify-end">
+            <div className="mt-5 flex flex-col-reverse gap-2 border-t border-teal-900/5 pt-4 sm:flex-row sm:justify-end">
               <button
                 type="button"
                 className="btn-secondary"
@@ -767,6 +770,8 @@ export function ImportPage() {
               tone="positive"
             />
             <KpiCard
+              tone="rose"
+              icon="receipt"
               label={t('import.totalExpenses')}
               value={formatLkr(summary.totalsAfter.expenses)}
               hint={t('import.totalsAfter')}
@@ -775,27 +780,29 @@ export function ImportPage() {
               label={t('import.net')}
               value={formatLkr(summary.totalsAfter.net)}
               hint={t('import.totalsAfter')}
-              tone={summary.totalsAfter.net < 0 ? 'negative' : 'default'}
+              tone={summary.totalsAfter.net < 0 ? 'negative' : 'teal'}
+              icon="scale"
             />
             <KpiCard
+              icon="ledger"
               label={t('import.records')}
               value={formatNumber(summary.totalsAfter.count, 0)}
               hint={t('import.totalsAfter')}
             />
           </div>
 
-          <dl className="mt-4 grid gap-x-6 gap-y-2 rounded-xl bg-zinc-50 px-3.5 py-3 text-sm sm:grid-cols-2">
+          <dl className="mt-4 grid gap-x-6 gap-y-2 rounded-2xl bg-teal-50/70 px-3.5 py-3 text-sm sm:grid-cols-2">
             <div className="flex justify-between gap-3">
-              <dt className="text-zinc-500">{t('import.batch')}</dt>
-              <dd className="break-all font-mono text-xs text-zinc-800">{summary.batchId}</dd>
+              <dt className="text-slate-500">{t('import.batch')}</dt>
+              <dd className="break-all font-mono text-xs text-teal-950/85">{summary.batchId}</dd>
             </div>
             <div className="flex justify-between gap-3">
-              <dt className="text-zinc-500">{t('import.file')}</dt>
-              <dd className="truncate font-medium text-zinc-800">{summary.fileName}</dd>
+              <dt className="text-slate-500">{t('import.file')}</dt>
+              <dd className="truncate font-medium text-teal-950/85">{summary.fileName}</dd>
             </div>
             <div className="flex justify-between gap-3">
-              <dt className="text-zinc-500">{t('import.counts')}</dt>
-              <dd className="tnum font-medium text-zinc-800">
+              <dt className="text-slate-500">{t('import.counts')}</dt>
+              <dd className="tnum font-medium text-teal-950/85">
                 {summary.counts.created} / {summary.counts.updated} / {summary.counts.skipped} /{' '}
                 {summary.counts.errors}
               </dd>
@@ -828,7 +835,7 @@ export function ImportPage() {
 
       {/* ----------------------------------------------------------- History */}
       <div className="mt-6">
-        <SectionCard title={t('import.history')}>
+        <SectionCard title={t('import.history')} icon="calendar">
           {history.loading && !history.data ? (
             <LoadingState />
           ) : history.error ? (
@@ -839,9 +846,9 @@ export function ImportPage() {
           ) : batches.length === 0 ? (
             <EmptyState title={t('import.noHistory')} />
           ) : (
-            <div className="overflow-x-auto rounded-xl border border-zinc-200">
-              <table className="min-w-full divide-y divide-zinc-200">
-                <thead className="bg-zinc-50">
+            <div className="overflow-x-auto rounded-2xl border border-teal-900/10">
+              <table className="min-w-full divide-y divide-teal-900/10">
+                <thead className="bg-teal-50/70">
                   <tr>
                     <th className="th">{t('import.when')}</th>
                     <th className="th">{t('import.file')}</th>
@@ -851,15 +858,15 @@ export function ImportPage() {
                     <th className="th">{t('common.actions')}</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-zinc-100">
+                <tbody className="divide-y divide-teal-900/5">
                   {batches.map((batch) => (
                     <tr key={batch.id}>
-                      <td className="td whitespace-normal text-zinc-500">
+                      <td className="td whitespace-normal text-slate-500">
                         {formatWhen(batch.startedAt, locale)}
                       </td>
                       <td className="td">
-                        <p className="font-medium text-zinc-800">{batch.fileName}</p>
-                        <p className="font-mono text-[11px] text-zinc-400">{batch.id}</p>
+                        <p className="font-medium text-teal-950/85">{batch.fileName}</p>
+                        <p className="font-mono text-[11px] text-slate-400">{batch.id}</p>
                       </td>
                       <td className="td">
                         <Badge tone={statusTone(batch.status)}>
@@ -872,7 +879,7 @@ export function ImportPage() {
                       </td>
                       <td className="td tnum whitespace-normal">
                         <span className="block">{formatLkr(batch.totalsAfter.income)}</span>
-                        <span className="block text-zinc-500">
+                        <span className="block text-slate-500">
                           {formatLkr(batch.totalsAfter.expenses)} → {formatLkr(batch.totalsAfter.net)}
                         </span>
                       </td>
@@ -889,7 +896,7 @@ export function ImportPage() {
                             {t('import.rollback')}
                           </button>
                         ) : (
-                          <span className="text-zinc-400">—</span>
+                          <span className="text-slate-400">—</span>
                         )}
                       </td>
                     </tr>

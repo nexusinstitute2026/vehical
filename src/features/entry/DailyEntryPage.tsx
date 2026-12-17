@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useProfile } from '@/app/authContext'
 import { EmptyState, ErrorState, InlineError, LoadingState, PageHeader } from '@/components/ui'
+import { Icon } from '@/components/icons'
 import { Notice } from '@/components/Notice'
 import { ProofInput } from '@/components/ProofInput'
 import { EMPTY_PROOF, type ProofValue } from '@/components/proof'
@@ -317,6 +318,7 @@ function DailyEntryForm({
       <PageHeader
         title={title}
         subtitle={subtitle}
+        icon="entry"
         actions={
           <>
             {isEdit && (
@@ -398,8 +400,13 @@ function DailyEntryForm({
       {saveError && <InlineError message={saveError} />}
 
       <form onSubmit={onSubmit} noValidate className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
-        <section className="card p-4 sm:p-5">
-          <div className="grid gap-4 sm:grid-cols-2">
+        <section className="card animate-pop relative overflow-hidden p-5 sm:p-7">
+          <span aria-hidden className="absolute inset-x-0 top-0 h-2 bg-gradient-to-r from-teal-500 via-emerald-400 to-amber-400" />
+          <h2 className="mb-5 flex items-center gap-3 text-lg font-black tracking-tight text-teal-950">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-teal-500 to-emerald-500 text-sm font-black text-white shadow-md shadow-teal-600/30">1</span>
+            {t('entry.stepDetails')}
+          </h2>
+          <div className="grid gap-5 sm:grid-cols-2">
             <div>
               <label className="label" htmlFor="entry-date">
                 {t('entry.date')}
@@ -480,7 +487,7 @@ function DailyEntryForm({
               <label className="label" htmlFor="entry-rent">
                 {t('entry.rent')}
                 {lang === 'en' && (
-                  <span className="ml-1.5 font-normal text-zinc-500">(මුදල)</span>
+                  <span className="ml-1.5 font-normal text-slate-500">(මුදල)</span>
                 )}
               </label>
               <input
@@ -488,7 +495,7 @@ function DailyEntryForm({
                 type="text"
                 inputMode="decimal"
                 autoComplete="off"
-                className="input tnum"
+                className="input tnum border-amber-300/70 bg-amber-50/70 py-4 text-2xl font-black text-teal-950 focus:border-amber-400 focus:ring-amber-300/50"
                 placeholder="0"
                 value={rentInput}
                 disabled={formDisabled}
@@ -504,7 +511,7 @@ function DailyEntryForm({
               <label className="label" htmlFor="entry-odometer">
                 {t('entry.odometer')}
                 {lang === 'en' && (
-                  <span className="ml-1.5 font-normal text-zinc-500">(මනු කියැවීම)</span>
+                  <span className="ml-1.5 font-normal text-slate-500">(මනු කියැවීම)</span>
                 )}
               </label>
               <input
@@ -512,7 +519,7 @@ function DailyEntryForm({
                 type="text"
                 inputMode="decimal"
                 autoComplete="off"
-                className="input tnum"
+                className="input tnum border-sky-300/70 bg-sky-50/70 py-4 text-2xl font-black text-teal-950 focus:border-sky-400 focus:ring-sky-300/50"
                 value={odometerInput}
                 disabled={formDisabled}
                 onChange={(event) => {
@@ -521,9 +528,9 @@ function DailyEntryForm({
                 }}
               />
               <FieldError message={errors.odometerReading} />
-              <p className="mt-1 text-xs text-zinc-500">
+              <p className="mt-1 text-xs text-slate-500">
                 {t('entry.previousOdometer')}:{' '}
-                <span className="font-medium text-zinc-700 tnum">
+                <span className="font-medium text-slate-700 tnum">
                   {prevLoading
                     ? '…'
                     : previousOdometer !== null
@@ -535,10 +542,10 @@ function DailyEntryForm({
 
             <div>
               <p className="label">{t('entry.dayKm')}</p>
-              <div className="flex min-h-11 items-center rounded-xl border border-zinc-200 bg-zinc-50 px-3 text-base font-semibold text-zinc-900 tnum">
+              <div className="tnum flex min-h-[4.25rem] items-center rounded-2xl border-2 border-emerald-200 bg-gradient-to-r from-emerald-50 to-teal-50 px-4 text-2xl font-black text-emerald-800">
                 {resolution.dayKm !== null ? formatKm(resolution.dayKm) : '—'}
                 {resolution.source === 'manual' && (
-                  <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-900">
+                  <span className="ml-2.5 rounded-full bg-amber-300 px-2.5 py-1 text-[11px] font-black text-amber-950">
                     {t('logs.manual')}
                   </span>
                 )}
@@ -549,7 +556,7 @@ function DailyEntryForm({
           {showResolutionError && resolutionMessage && (
             <p
               role="alert"
-              className={`mt-3 rounded-xl px-3 py-2 text-sm ${
+              className={`mt-3 rounded-2xl px-3 py-2 text-sm ${
                 resolution.error === 'odometer_missing_previous' && manualAllowed
                   ? 'bg-amber-50 text-amber-900'
                   : 'bg-red-50 text-red-700'
@@ -560,11 +567,11 @@ function DailyEntryForm({
           )}
 
           {manualAllowed && (
-            <div className="mt-4 rounded-xl border border-zinc-200 bg-zinc-50 p-3">
-              <label className="flex min-h-9 cursor-pointer items-center gap-2.5 text-sm font-medium text-zinc-800">
+            <div className="mt-5 rounded-3xl border-2 border-dashed border-amber-300 bg-amber-50/70 p-4">
+              <label className="flex min-h-9 cursor-pointer items-center gap-2.5 text-sm font-medium text-teal-950/85">
                 <input
                   type="checkbox"
-                  className="h-4 w-4 rounded border-zinc-300 accent-brand-700"
+                  className="h-4 w-4 rounded border-teal-900/15 accent-teal-600"
                   checked={manualEnabled}
                   disabled={formDisabled}
                   onChange={(event) => {
@@ -593,13 +600,17 @@ function DailyEntryForm({
                     }}
                   />
                   <FieldError message={errors.manualDayKm} />
-                  <p className="mt-1 text-xs text-zinc-500">{t('entry.manualHelp')}</p>
+                  <p className="mt-1 text-xs text-slate-500">{t('entry.manualHelp')}</p>
                 </div>
               )}
             </div>
           )}
 
-          <div className="mt-4">
+          <h2 className="mb-4 mt-8 flex items-center gap-3 text-lg font-black tracking-tight text-teal-950">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 text-sm font-black text-white shadow-md shadow-orange-500/30">2</span>
+            {t('entry.stepProof')}
+          </h2>
+          <div>
             <label className="label" htmlFor="entry-notes">
               {t('entry.notes')}
             </label>
@@ -622,7 +633,7 @@ function DailyEntryForm({
             <p className="label">
               {t('entry.proof')}
               {lang === 'en' && (
-                <span className="ml-1.5 font-normal text-zinc-500">(සනාත කිරීම)</span>
+                <span className="ml-1.5 font-normal text-slate-500">(සනාත කිරීම)</span>
               )}
             </p>
             <ProofInput
@@ -638,62 +649,63 @@ function DailyEntryForm({
             <FieldError message={errors.proofUrl} />
           </div>
 
-          <div className="sticky bottom-0 z-10 -mx-4 mt-5 border-t border-zinc-200 bg-white/95 px-4 py-3 backdrop-blur sm:static sm:mx-0 sm:border-0 sm:bg-transparent sm:p-0 sm:backdrop-blur-none">
-            <button type="submit" className="btn-primary w-full sm:w-auto sm:min-w-40" disabled={formDisabled}>
+          <div className="sticky bottom-24 z-10 -mx-2 mt-6 rounded-[1.6rem] bg-white/90 p-2 shadow-[0_18px_40px_-18px_rgba(4,80,64,0.5)] ring-1 ring-teal-900/10 backdrop-blur lg:static lg:mx-0 lg:bg-transparent lg:p-0 lg:shadow-none lg:ring-0 lg:backdrop-blur-none">
+            <button type="submit" className="btn-primary min-h-14 w-full text-base lg:w-auto lg:min-w-48" disabled={formDisabled}>
+              <Icon name="check" className="h-5 w-5" />
               {saving ? t('common.saving') : t('common.save')}
             </button>
           </div>
         </section>
 
-        <aside className="card overflow-hidden lg:sticky lg:top-20">
-          <div className="border-b border-zinc-100 bg-brand-50/60 px-4 py-3">
-            <h2 className="text-sm font-semibold text-brand-900">{t('entry.calc')}</h2>
+        <aside className="card animate-pop overflow-hidden lg:sticky lg:top-28">
+          <div className="relative overflow-hidden bg-gradient-to-r from-teal-600 via-emerald-500 to-sky-500 px-5 py-4">
+            <h2 className="flex items-center gap-2 text-base font-black tracking-tight text-white"><Icon name="coins" className="h-5 w-5" />{t('entry.calc')}</h2>
           </div>
-          <dl className="divide-y divide-zinc-100">
-            <div className="flex items-center justify-between gap-3 px-4 py-3">
-              <dt className="text-sm text-zinc-600">{t('entry.dayKm')}</dt>
-              <dd className="text-sm font-semibold text-zinc-900 tnum">
+          <dl className="divide-y divide-teal-900/5">
+            <div className="flex items-center justify-between gap-3 px-5 py-3.5">
+              <dt className="text-sm font-bold text-slate-500">{t('entry.dayKm')}</dt>
+              <dd className="tnum text-base font-extrabold text-teal-950">
                 {resolution.dayKm !== null ? formatKm(resolution.dayKm) : '—'}
               </dd>
             </div>
-            <div className="flex items-center justify-between gap-3 px-4 py-3">
-              <dt className="text-sm text-zinc-600">{t('entry.petrol')}</dt>
-              <dd className="text-sm font-semibold text-zinc-900 tnum">
+            <div className="flex items-center justify-between gap-3 px-5 py-3.5">
+              <dt className="text-sm font-bold text-slate-500">{t('entry.petrol')}</dt>
+              <dd className="tnum text-base font-extrabold text-teal-950">
                 {formatLiters(economics.petrolSpendLiters)}
               </dd>
             </div>
-            <div className="flex items-center justify-between gap-3 px-4 py-3">
-              <dt className="text-sm text-zinc-600">{t('entry.driverGross')}</dt>
-              <dd className="text-sm font-semibold text-zinc-900 tnum">
+            <div className="flex items-center justify-between gap-3 px-5 py-3.5">
+              <dt className="text-sm font-bold text-slate-500">{t('entry.driverGross')}</dt>
+              <dd className="tnum text-base font-extrabold text-teal-950">
                 {formatLkr(economics.driverGrossIncomeLkr)}
               </dd>
             </div>
-            <div className="flex items-center justify-between gap-3 px-4 py-3">
-              <dt className="text-sm text-zinc-600">{t('entry.fuelCost')}</dt>
-              <dd className="text-sm font-semibold text-zinc-900 tnum">
+            <div className="flex items-center justify-between gap-3 px-5 py-3.5">
+              <dt className="text-sm font-bold text-slate-500">{t('entry.fuelCost')}</dt>
+              <dd className="tnum text-base font-extrabold text-teal-950">
                 {formatLkr(economics.fuelCostLkr)}
               </dd>
             </div>
-            <div className="px-4 py-3">
+            <div className="bg-gradient-to-r from-emerald-50 via-teal-50 to-amber-50 px-5 py-4">
               <div className="flex items-center justify-between gap-3">
-                <dt className="text-sm font-medium text-zinc-700">{t('entry.remain')}</dt>
+                <dt className="text-sm font-extrabold text-teal-950">{t('entry.remain')}</dt>
                 <dd
-                  className={`text-base font-semibold tnum ${
-                    remainNegative ? 'text-red-600' : 'text-zinc-900'
+                  className={`tnum text-2xl font-black tracking-tight ${
+                    remainNegative ? 'text-rose-600' : 'text-emerald-700'
                   }`}
                 >
                   {formatLkr(economics.driverNetRemainLkr)}
                 </dd>
               </div>
               {remainNegative && (
-                <p className="mt-1.5 rounded-lg bg-red-50 px-2.5 py-1.5 text-xs text-red-700">
+                <p className="mt-1.5 rounded-xl bg-red-50 px-2.5 py-1.5 text-xs text-red-700">
                   {t('entry.remainNegative')}
                 </p>
               )}
             </div>
           </dl>
-          <div className="border-t border-zinc-100 px-4 py-3">
-            <p className="text-xs text-zinc-500">
+          <div className="border-t border-teal-900/5 px-5 py-4">
+            <p className="text-xs text-slate-500">
               {t('entry.rateSnapshot', {
                 eff: effectiveRates.fuelEfficiencyKmPerLiter,
                 rate: effectiveRates.driverRatePerKmLkr,
@@ -701,7 +713,7 @@ function DailyEntryForm({
               })}
             </p>
             {isEdit && log && (
-              <p className="mt-1 text-xs text-zinc-500">
+              <p className="mt-1 text-xs text-slate-500">
                 {t('logs.ledger')}: {log.includeInAccountsLedger ? t('logs.ledgerYes') : t('logs.ledgerNo')}
               </p>
             )}
@@ -741,7 +753,7 @@ export function DailyEntryPage() {
   if (isEdit && logQuery.loading && !logQuery.data) {
     return (
       <div>
-        <PageHeader title={t('logs.editTitle')} subtitle={t('entry.subtitle')} />
+        <PageHeader title={t('logs.editTitle')} subtitle={t('entry.subtitle')} icon="entry" />
         <LoadingState />
       </div>
     )
@@ -749,7 +761,7 @@ export function DailyEntryPage() {
   if (isEdit && logQuery.error) {
     return (
       <div>
-        <PageHeader title={t('logs.editTitle')} subtitle={t('entry.subtitle')} />
+        <PageHeader title={t('logs.editTitle')} subtitle={t('entry.subtitle')} icon="entry" />
         <ErrorState message={t('entry.loadError')} onRetry={logQuery.reload} />
       </div>
     )
@@ -757,7 +769,7 @@ export function DailyEntryPage() {
   if (isEdit && !logQuery.loading && !logQuery.data) {
     return (
       <div>
-        <PageHeader title={t('logs.editTitle')} subtitle={t('entry.subtitle')} />
+        <PageHeader title={t('logs.editTitle')} subtitle={t('entry.subtitle')} icon="entry" />
         <EmptyState title={t('entry.notFound')} />
       </div>
     )
@@ -765,7 +777,7 @@ export function DailyEntryPage() {
   if (vehiclesQuery.error && vehicles.length === 0) {
     return (
       <div>
-        <PageHeader title={t('entry.title')} subtitle={t('entry.subtitle')} />
+        <PageHeader title={t('entry.title')} subtitle={t('entry.subtitle')} icon="entry" />
         <ErrorState message={t(errorMessageKey(vehiclesQuery.error))} onRetry={vehiclesQuery.reload} />
       </div>
     )
@@ -773,7 +785,7 @@ export function DailyEntryPage() {
   if (!isEdit && vehiclesQuery.loading && !vehiclesQuery.data) {
     return (
       <div>
-        <PageHeader title={t('entry.title')} subtitle={t('entry.subtitle')} />
+        <PageHeader title={t('entry.title')} subtitle={t('entry.subtitle')} icon="entry" />
         <LoadingState />
       </div>
     )
@@ -785,7 +797,7 @@ export function DailyEntryPage() {
   if (!isEdit && vehiclesQuery.data !== null && (vehicles.length === 0 || driverMissingVehicle)) {
     return (
       <div>
-        <PageHeader title={t('entry.title')} subtitle={t('entry.subtitle')} />
+        <PageHeader title={t('entry.title')} subtitle={t('entry.subtitle')} icon="entry" />
         <EmptyState
           title={driverMissingVehicle ? t('entry.driverVehicleMissing') : t('entry.noVehicles')}
         />

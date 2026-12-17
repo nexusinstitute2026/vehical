@@ -2,6 +2,7 @@ import { useMemo, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useProfile } from '@/app/authContext'
 import { EmptyState, ErrorState, InlineError, LoadingState, PageHeader } from '@/components/ui'
+import { Icon } from '@/components/icons'
 import { Notice } from '@/components/Notice'
 import { ProofInput } from '@/components/ProofInput'
 import { EMPTY_PROOF, type ProofValue } from '@/components/proof'
@@ -169,6 +170,7 @@ function TransactionForm({
       <PageHeader
         title={isEdit ? t('ledger.editTitle') : t('txn.newTitle')}
         subtitle={t('txn.subtitle')}
+        icon="plus"
         actions={
           <Link to="/ledger" className="btn-secondary">
             {t('common.back')}
@@ -207,7 +209,8 @@ function TransactionForm({
         </div>
       )}
 
-      <form onSubmit={onSubmit} noValidate className="card space-y-5 p-4 sm:p-6">
+      <form onSubmit={onSubmit} noValidate className="card animate-pop relative space-y-6 overflow-hidden p-5 sm:p-7">
+        <span aria-hidden className="absolute inset-x-0 top-0 h-2 bg-gradient-to-r from-rose-400 via-amber-400 to-emerald-400" />
         {/* Type toggle */}
         <div>
           <p className="label">{t('common.type')}</p>
@@ -217,12 +220,13 @@ function TransactionForm({
               aria-pressed={type === 'expense'}
               disabled={disabled}
               onClick={() => chooseType('expense')}
-              className={`min-h-12 rounded-xl border px-3 text-sm font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600/40 disabled:opacity-60 ${
+              className={`flex min-h-16 items-center justify-center gap-2 rounded-3xl border-[3px] px-3 text-base font-black transition focus:outline-none focus-visible:ring-4 focus-visible:ring-rose-300/70 active:scale-[0.98] disabled:opacity-60 ${
                 type === 'expense'
-                  ? 'border-brand-700 bg-brand-700 text-white shadow-sm'
-                  : 'border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-50'
+                  ? 'border-transparent bg-gradient-to-br from-rose-500 to-orange-500 text-white shadow-xl shadow-rose-500/35'
+                  : 'border-rose-200 bg-rose-50/70 text-rose-700 hover:border-rose-300 hover:bg-rose-50'
               }`}
             >
+              <Icon name="receipt" className="h-6 w-6" />
               {t('txn.typeExpense')}
             </button>
             <button
@@ -230,12 +234,13 @@ function TransactionForm({
               aria-pressed={type === 'income'}
               disabled={disabled}
               onClick={() => chooseType('income')}
-              className={`min-h-12 rounded-xl border px-3 text-sm font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600/40 disabled:opacity-60 ${
+              className={`flex min-h-16 items-center justify-center gap-2 rounded-3xl border-[3px] px-3 text-base font-black transition focus:outline-none focus-visible:ring-4 focus-visible:ring-emerald-300/70 active:scale-[0.98] disabled:opacity-60 ${
                 type === 'income'
-                  ? 'border-brand-700 bg-brand-700 text-white shadow-sm'
-                  : 'border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-50'
+                  ? 'border-transparent bg-gradient-to-br from-emerald-500 to-teal-500 text-white shadow-xl shadow-emerald-600/35'
+                  : 'border-emerald-200 bg-emerald-50/70 text-emerald-700 hover:border-emerald-300 hover:bg-emerald-50'
               }`}
             >
+              <Icon name="wallet" className="h-6 w-6" />
               {t('txn.typeIncome')}
             </button>
           </div>
@@ -324,7 +329,7 @@ function TransactionForm({
                 {isAdmin && <option value={NEW_CATEGORY}>+ {t('txn.addCategory')}</option>}
               </select>
             )}
-            {!isAdmin && <p className="mt-1 text-xs text-zinc-500">{t('txn.categoryAddHint')}</p>}
+            {!isAdmin && <p className="mt-1 text-xs text-slate-500">{t('txn.categoryAddHint')}</p>}
             <FieldError message={errors.category} />
           </div>
 
@@ -401,7 +406,7 @@ function TransactionForm({
           <FieldError message={errors.proofUrl} />
         </div>
 
-        <div className="flex flex-col-reverse gap-2 border-t border-zinc-100 pt-4 sm:flex-row sm:justify-end">
+        <div className="flex flex-col-reverse gap-2 border-t border-teal-900/5 pt-4 sm:flex-row sm:justify-end">
           <Link to="/ledger" className="btn-secondary">
             {t('common.cancel')}
           </Link>
@@ -440,7 +445,7 @@ export function TransactionFormPage() {
   if (isEdit && txnQuery.loading && !txnQuery.data) {
     return (
       <div>
-        <PageHeader title={t('ledger.editTitle')} subtitle={t('txn.subtitle')} />
+        <PageHeader title={t('ledger.editTitle')} subtitle={t('txn.subtitle')} icon="plus" />
         <LoadingState />
       </div>
     )
@@ -448,7 +453,7 @@ export function TransactionFormPage() {
   if (isEdit && txnQuery.error) {
     return (
       <div>
-        <PageHeader title={t('ledger.editTitle')} subtitle={t('txn.subtitle')} />
+        <PageHeader title={t('ledger.editTitle')} subtitle={t('txn.subtitle')} icon="plus" />
         <ErrorState message={t('txn.loadError')} onRetry={txnQuery.reload} />
       </div>
     )
@@ -456,7 +461,7 @@ export function TransactionFormPage() {
   if (isEdit && !txnQuery.loading && !txnQuery.data) {
     return (
       <div>
-        <PageHeader title={t('ledger.editTitle')} subtitle={t('txn.subtitle')} />
+        <PageHeader title={t('ledger.editTitle')} subtitle={t('txn.subtitle')} icon="plus" />
         <EmptyState title={t('txn.notFound')} />
       </div>
     )

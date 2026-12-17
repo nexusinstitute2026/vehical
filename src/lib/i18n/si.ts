@@ -84,6 +84,7 @@ export const si: Record<MessageKey, string> = {
   'nav.driverReport': 'රියදුරු වාර්තාව',
   'nav.import': 'ආයාත කිරීම',
   'nav.settings': 'සැකසුම්',
+  'nav.more': 'තවත්',
 
   'auth.title': 'පිවිසීම',
   'auth.email': 'විද්‍යුත් තැපෑල',
@@ -140,6 +141,8 @@ export const si: Record<MessageKey, string> = {
   'entry.uploadProof': 'සනාත උඩුගත කරන්න',
   'entry.notes': 'සටහන්',
   'entry.calc': 'සුරැකීමට පෙර ගණනය',
+  'entry.stepDetails': 'දවසේ විස්තර',
+  'entry.stepProof': 'සටහන් සහ සාක්ෂි',
   'entry.petrol': 'පෙට්‍රල්',
   'entry.driverGross': 'රියදුරු මුළු ආදායම',
   'entry.fuelCost': 'ඉන්ධන වියදම',

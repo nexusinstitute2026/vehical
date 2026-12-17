@@ -5,7 +5,14 @@ import type { LogStatus } from '@/types/models'
 /** Day status pill with its translated label. */
 export function StatusBadge({ status }: { status: LogStatus }) {
   const { t } = useI18n()
-  const tone = status === 'received' ? 'brand' : status === 'pending' ? 'warning' : 'neutral'
+  const tone =
+    status === 'received'
+      ? 'emerald'
+      : status === 'pending'
+        ? 'amber'
+        : status === 'repair_day'
+          ? 'rose'
+          : 'sky'
   const labelKey =
     status === 'received'
       ? 'entry.status.received'

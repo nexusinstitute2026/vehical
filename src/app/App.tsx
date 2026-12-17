@@ -40,9 +40,10 @@ const SettingsPage = lazy(() =>
 function Splash() {
   const { t } = useI18n()
   return (
-    <div className="flex min-h-screen items-center justify-center bg-zinc-50 px-4">
-      <div className="flex items-center gap-3 text-sm text-zinc-500">
-        <span className="h-5 w-5 animate-spin rounded-full border-2 border-zinc-300 border-t-brand-700" />
+    <div className="flex min-h-screen items-center justify-center px-4">
+      <div className="card animate-pop flex items-center gap-4 px-6 py-5 text-sm font-extrabold text-teal-950">
+        <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-300 via-orange-400 to-rose-400 text-base font-black text-white shadow-lg shadow-orange-400/40">LK</span>
+        <span className="h-5 w-5 animate-spin rounded-full border-[3px] border-teal-200 border-t-teal-600" />
         {t('common.loading')}
       </div>
     </div>
@@ -59,14 +60,15 @@ function MessageScreen({
   children?: ReactNode
 }) {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-zinc-50 px-4">
-      <div className="card w-full max-w-md p-6">
-        <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-xl bg-brand-700 text-sm font-black text-white">
+    <div className="flex min-h-screen items-center justify-center px-4 py-8">
+      <div className="card animate-pop relative w-full max-w-md overflow-hidden p-7">
+        <span aria-hidden className="absolute inset-x-0 top-0 h-2 bg-gradient-to-r from-teal-500 via-emerald-400 to-amber-400" />
+        <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-[1.3rem] bg-gradient-to-br from-amber-300 via-orange-400 to-rose-400 text-lg font-black text-white shadow-xl shadow-orange-400/40">
           LK
         </div>
-        <h1 className="text-lg font-semibold tracking-tight text-zinc-900">{title}</h1>
-        {body && <p className="mt-2 break-words text-sm leading-relaxed text-zinc-600">{body}</p>}
-        {children && <div className="mt-4 space-y-3 text-sm text-zinc-600">{children}</div>}
+        <h1 className="text-2xl font-black tracking-tight text-teal-950">{title}</h1>
+        {body && <p className="mt-2 break-words text-sm leading-relaxed text-slate-600">{body}</p>}
+        {children && <div className="mt-4 space-y-3 text-sm text-slate-600">{children}</div>}
       </div>
     </div>
   )
@@ -79,7 +81,7 @@ function GateScreens() {
   if (status === 'unconfigured') {
     return (
       <MessageScreen title={t('auth.configMissing')} body={t('auth.configHelp')}>
-        <code className="block rounded-lg bg-zinc-100 p-3 text-xs">
+        <code className="block rounded-2xl bg-teal-50 p-4 text-xs font-bold text-teal-900">
           VITE_FIREBASE_API_KEY
           <br />
           VITE_FIREBASE_AUTH_DOMAIN
@@ -102,7 +104,7 @@ function GateScreens() {
   if (status === 'no-profile') {
     return (
       <MessageScreen title={t('auth.noProfile')} body={t('auth.noProfileHelp')}>
-        <code className="block select-all rounded-lg bg-zinc-100 p-3 text-xs">{firebaseUser?.uid}</code>
+        <code className="block select-all break-all rounded-2xl bg-amber-50 p-4 text-xs font-bold text-amber-900">{firebaseUser?.uid}</code>
         <button type="button" className="btn-secondary" onClick={() => void signOut()}>
           {t('common.logout')}
         </button>

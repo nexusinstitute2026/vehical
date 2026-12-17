@@ -82,6 +82,7 @@ export const en = {
   'nav.driverReport': 'Driver Report',
   'nav.import': 'Import',
   'nav.settings': 'Settings',
+  'nav.more': 'More',
 
   'auth.title': 'Sign in',
   'auth.email': 'Email',
@@ -138,6 +139,8 @@ export const en = {
   'entry.uploadProof': 'Upload proof',
   'entry.notes': 'Notes',
   'entry.calc': 'Calculated before saving',
+  'entry.stepDetails': 'Day details',
+  'entry.stepProof': 'Notes & proof',
   'entry.petrol': 'Petrol',
   'entry.driverGross': 'Driver gross income',
   'entry.fuelCost': 'Fuel cost',

@@ -2,6 +2,7 @@ import { useRef, useState, type ChangeEvent } from 'react'
 import { useI18n } from '@/lib/i18n'
 import { uploadProof, validateProofFile } from '@/services/storage'
 import { errorMessageKey } from '@/components/errorMessage'
+import { Icon } from '@/components/icons'
 import { isImageUrl, isPdfUrl, type ProofValue } from '@/components/proof'
 
 /**
@@ -64,13 +65,13 @@ export function ProofInput({
   return (
     <div className="space-y-2">
       {value.url && (
-        <div className="flex items-start gap-3 rounded-xl border border-zinc-200 bg-zinc-50 p-3">
+        <div className="flex items-start gap-3 rounded-3xl border-2 border-emerald-200 bg-gradient-to-r from-emerald-50 to-amber-50 p-3.5">
           {isImage ? (
             <a href={value.url} target="_blank" rel="noreferrer" className="shrink-0">
               <img
                 src={value.url}
                 alt={t('entry.proof')}
-                className="h-20 w-20 rounded-lg border border-zinc-200 bg-white object-cover"
+                className="h-20 w-20 rounded-2xl border-2 border-white bg-white object-cover shadow-md"
               />
             </a>
           ) : (
@@ -78,20 +79,20 @@ export function ProofInput({
               href={value.url}
               target="_blank"
               rel="noreferrer"
-              className="flex h-20 w-20 shrink-0 items-center justify-center rounded-lg border border-zinc-200 bg-white px-1 text-center text-xs font-semibold text-brand-700"
+              className="flex h-20 w-20 shrink-0 items-center justify-center rounded-xl border border-teal-900/10 bg-white px-1 text-center text-xs font-semibold text-teal-700"
             >
               {isPdf ? 'PDF' : t('entry.proofLinkBadge')}
             </a>
           )}
           <div className="min-w-0 flex-1">
-            <p className="text-xs font-medium text-zinc-700">
+            <p className="text-xs font-medium text-slate-700">
               {uploaded ? t('entry.uploadProof') : t('entry.proofUrl')}
             </p>
             <a
               href={value.url}
               target="_blank"
               rel="noreferrer"
-              className="mt-0.5 block truncate text-xs text-brand-700 hover:underline"
+              className="mt-0.5 block truncate text-xs text-teal-700 hover:underline"
             >
               {value.url}
             </a>
@@ -123,14 +124,15 @@ export function ProofInput({
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
-          className="btn-secondary"
+          className="flex min-h-16 w-full flex-col items-center justify-center gap-1 rounded-3xl border-[3px] border-dashed border-teal-500/40 bg-teal-50/70 px-4 py-3 text-sm font-extrabold text-teal-900 transition hover:border-amber-400 hover:bg-amber-50 focus:outline-none focus-visible:ring-4 focus-visible:ring-amber-300/70 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto sm:min-w-56"
           disabled={disabled || busy}
           onClick={() => fileRef.current?.click()}
         >
+          <Icon name="import" className="h-6 w-6 text-teal-600" />
           {busy ? t('entry.uploading') : t('entry.uploadProof')}
         </button>
         {busy && progress !== null && (
-          <span className="self-center text-xs font-medium text-zinc-600 tnum">{progress}%</span>
+          <span className="self-center text-xs font-medium text-slate-600 tnum">{progress}%</span>
         )}
       </div>
       {busy && progress !== null && (
@@ -142,7 +144,7 @@ export function ProofInput({
           aria-valuenow={progress}
         >
           <div
-            className="h-full rounded-full bg-brand-600 transition-all"
+            className="h-full rounded-full bg-gradient-to-r from-teal-500 to-emerald-500 transition-all"
             style={{ width: `${progress}%` }}
           />
         </div>
@@ -168,7 +170,7 @@ export function ProofInput({
         </div>
       )}
 
-      <p className="text-xs text-zinc-500">{t('entry.proofHelp')}</p>
+      <p className="text-xs text-slate-500">{t('entry.proofHelp')}</p>
       {error && (
         <p role="alert" className="text-xs font-medium text-red-600">
           {error}
