@@ -341,6 +341,8 @@ export async function commitImport(
         lastImportedAt: now,
         updatedAt: now,
         deletedAt: null,
+        // Clear the admin reset marker when an import resurrects a record.
+        deletedBy: null,
       }
       if (log.action === 'create') {
         batch.set(doc(db, LOGS, log.id), {
@@ -362,6 +364,8 @@ export async function commitImport(
         lastImportedAt: now,
         updatedAt: now,
         deletedAt: null,
+        // Clear the admin reset marker when an import resurrects a record.
+        deletedBy: null,
       }
       if (txn.action === 'create') {
         batch.set(doc(db, TXNS, txn.id), {

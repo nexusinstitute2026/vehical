@@ -882,4 +882,35 @@ export const si: Record<MessageKey, string> = {
   'settings.driverPhoneInvalid': 'නිවැරදි දුරකථන අංකයක් ටයිප් කරන්න, උදාහරණයක් ලෙස 077 123 4567.',
   'settings.driverPhoneSaved': 'රියදුරු දුරකථනය සුරකින ලදී.',
   'settings.savePhone': 'දුරකථනය සුරකින්න',
+
+  // Remove old business data / start fresh (admin only)
+  'settings.resetTitle': 'පැරණි ව්‍යාපාර දත්ත ඉවත් කරන්න',
+  'settings.resetHelp':
+    'පැතුරුම්පත නැවත ආනයනය කිරීමට පෙර අලුතින් පටන් ගන්න. මෙය සෑම දෛනික සටහනක්ම, ආදායම් සහ වියදම් වාර්තාවක්ම, ණයක්ම, සිහි කිරීමක්ම සහ දත්ත පරීක්ෂාවක්ම ඉවත් කරයි. වාර්තා මෘදු ලෙස මකනු ලබන අතර ඉවත් කිරීම විගණන ලොගයේ සටහන් වේ.',
+  'settings.resetKeep':
+    'තබා ගනී: වාහන, ගිණුම්, වර්ග, අනුපාත, පරිශීලකයින්, සැකසුම් සහ විගණන ලොගය.',
+  'settings.resetCountLogs': 'දෛනික සටහන්',
+  'settings.resetCountTransactions': 'ආදායම් සහ වියදම් වාර්තා',
+  'settings.resetCountLoans': 'ණය',
+  'settings.resetCountReminders': 'සිහි කිරීම්',
+  'settings.resetCountDataChecks': 'දත්ත පරීක්ෂා',
+  'settings.resetCountTotal': 'ඉවත් කිරීමට ඇති එකතුව',
+  'settings.resetCountsFailed': 'වාර්තා ගණන පූරණය කිරීමට නොහැකි විය.',
+  'settings.resetBackupFirst':
+    'පළමුව ඉහත සම්පූර්ණ උපස්ථය බාගන්න. උපස්ථය බාගත වූ පසු ඉවත් කිරීමේ බොත්තම විවෘත වේ.',
+  'settings.resetBackupReady': 'උපස්ථය බාගත විය. දැන් පැරණි දත්ත ඉවත් කළ හැක.',
+  'settings.resetButton': 'පැරණි දත්ත ඉවත් කරන්න…',
+  'settings.resetNothing': 'ඉවත් කිරීමට පැරණි ව්‍යාපාර දත්ත නැත.',
+  'settings.resetConfirmTitle': 'වාර්තා {total}ක් ඉවත් කරන්නද?',
+  'settings.resetConfirmBody':
+    'සෑම දෛනික සටහනක්ම, ආදායම් සහ වියදම් වාර්තාවක්ම, ණයක්ම, සිහි කිරීමක්ම සහ දත්ත පරීක්ෂාවක්ම ඉවත් වේ. වාහන, ගිණුම්, වර්ග, අනුපාත, පරිශීලකයින් සහ සැකසුම් රැඳේ. මෙය විගණන ලොගයේ සටහන් වේ. ඉන්පසු Settings → Import data වෙතින් පැතුරුම්පත ආනයනය කරන්න.',
+  'settings.resetTypeLabel': 'තහවුරු කිරීමට REMOVE ටයිප් කරන්න',
+  'settings.resetRemoving': 'ඉවත් කරමින්… {total} න් {done}',
+  'settings.resetDone':
+    'පැරණි දත්ත ඉවත් විය: වාර්තා {total}කි. දැන් Settings → Import data වෙතින් පැතුරුම්පත ආනයනය කරන්න.',
+  'settings.resetDoneNoAudit':
+    'පැරණි දත්ත ඉවත් විය: වාර්තා {total}කි, නමුත් විගණන සටහන ලිවීමට නොහැකි විය. දැන් Settings → Import data වෙතින් පැතුරුම්පත ආනයනය කරන්න.',
+  'settings.resetPartial':
+    'ඉවත් කිරීම මැද නැවතුණි: වාර්තා {removed}ක් ඉවත් විය. අවසන් කිරීමට නැවත ඉවත් කරන්න ඔබන්න — දැනටමත් ඉවත් කළ වාර්තා මඟ හැරේ.',
+  'settings.resetFailed': 'පැරණි දත්ත ඉවත් කිරීමට නොහැකි විය. කිසිවක් වෙනස් නොවීය; නැවත උත්සාහ කරන්න.',
 }
