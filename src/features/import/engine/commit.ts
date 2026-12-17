@@ -32,6 +32,7 @@ import type { ImportBatch, LedgerTotals } from '@/types/models'
 import { parseWorkbookFile } from './parse'
 import {
   emptyExistingIndex,
+  liveLogKey,
   planImport,
   type ExistingIndex,
   type ImportOptions,
@@ -54,6 +55,8 @@ type TxnLike = Parameters<typeof summarizeLedger>[0][number]
 export interface PlannedIds {
   logIds: string[]
   transactionIds: string[]
+  /** Planned vehicle logs, so the loader can find live logs for the same vehicle+date. */
+  plannedLogs: { id: string; vehicleId: string; businessDate: string }[]
 }
 
 /** Injection point for tests / alternative index sources. */
@@ -110,23 +113,77 @@ async function existingIds(
 }
 
 /**
+ * Live vehicle logs for the planned vehicles over the planned date range,
+ * keyed `${vehicleId}|${businessDate}` → existing log id. Soft-deleted logs
+ * are ignored (a deleted day may be re-imported). When several live logs share
+ * a vehicle+date, an id different from the planned import id wins, so the
+ * planner reports the duplicate instead of hiding it behind its own id.
+ * Uses the existing vehicleId+businessDate index; no new index needed.
+ */
+export async function loadLiveLogIdByVehicleDate(
+  plannedLogs: PlannedIds['plannedLogs'],
+  db: Firestore = getDb(),
+): Promise<Map<string, string>> {
+  const byVehicle = new Map<string, { from: string; to: string; plannedIdByKey: Map<string, string> }>()
+  for (const log of plannedLogs) {
+    const entry = byVehicle.get(log.vehicleId) ?? {
+      from: log.businessDate,
+      to: log.businessDate,
+      plannedIdByKey: new Map<string, string>(),
+    }
+    if (log.businessDate < entry.from) entry.from = log.businessDate
+    if (log.businessDate > entry.to) entry.to = log.businessDate
+    entry.plannedIdByKey.set(liveLogKey(log.vehicleId, log.businessDate), log.id)
+    byVehicle.set(log.vehicleId, entry)
+  }
+
+  const result = new Map<string, string>()
+  for (const [vehicleId, range] of byVehicle.entries()) {
+    const snap = await getDocs(
+      query(
+        collection(db, LOGS),
+        where('vehicleId', '==', vehicleId),
+        where('businessDate', '>=', range.from),
+        where('businessDate', '<=', range.to),
+        limit(5000),
+      ),
+    )
+    for (const d of snap.docs) {
+      const data = d.data()
+      if (data.deletedAt) continue
+      if (typeof data.businessDate !== 'string') continue
+      const key = liveLogKey(vehicleId, data.businessDate)
+      const current = result.get(key)
+      const plannedId = range.plannedIdByKey.get(key)
+      if (!current || (current === plannedId && d.id !== current)) {
+        result.set(key, d.id)
+      }
+    }
+  }
+  return result
+}
+
+/**
  * Reads which planned document ids already exist (live OR soft-deleted, so a
  * rollback followed by a re-import updates in place instead of duplicating),
- * and identifies live documents that were edited since the last import.
+ * identifies live documents edited since the last import, and loads live
+ * vehicle logs by vehicle+date for the duplicate guard.
  */
 export async function loadExistingIndexFromFirestore(
   ids: PlannedIds,
   db: Firestore = getDb(),
 ): Promise<ExistingIndex> {
-  const [logs, txns] = await Promise.all([
+  const [logs, txns, liveLogIdByVehicleDate] = await Promise.all([
     existingIds(db, LOGS, ids.logIds),
     existingIds(db, TXNS, ids.transactionIds),
+    loadLiveLogIdByVehicleDate(ids.plannedLogs, db),
   ])
   return {
     logIds: new Set(logs.found),
     transactionIds: new Set(txns.found),
     editedLogIds: new Set(logs.edited),
     editedTransactionIds: new Set(txns.edited),
+    liveLogIdByVehicleDate,
   }
 }
 
@@ -159,6 +216,11 @@ export async function previewImport(
   const ids: PlannedIds = {
     logIds: draft.logs.map((log) => log.id),
     transactionIds: draft.transactions.map((txn) => txn.id),
+    plannedLogs: draft.logs.map((log) => ({
+      id: log.id,
+      vehicleId: log.fields.vehicleId,
+      businessDate: log.fields.businessDate,
+    })),
   }
   const loader =
     existingIndexLoader ?? ((needed: PlannedIds) => loadExistingIndexFromFirestore(needed, db))
@@ -244,6 +306,29 @@ export async function commitImport(
 ): Promise<CommitResult> {
   if (!actorUid) throw new Error('commitImport needs the signed-in admin uid')
   const startedAt = Timestamp.now()
+
+  // Re-check the duplicate guard at commit time: a day entered in the app
+  // between preview and commit must not be doubled by this import. Nothing
+  // has been written yet, so aborting here is clean; re-running the preview
+  // will show the day as a skipped conflict.
+  const liveNow = await loadLiveLogIdByVehicleDate(
+    plan.logs.map((log) => ({
+      id: log.id,
+      vehicleId: log.fields.vehicleId,
+      businessDate: log.fields.businessDate,
+    })),
+    db,
+  )
+  const duplicates = plan.logs.filter((log) => {
+    const existingId = liveNow.get(liveLogKey(log.fields.vehicleId, log.fields.businessDate))
+    return existingId !== undefined && existingId !== log.id
+  })
+  if (duplicates.length > 0) {
+    const days = duplicates.map((log) => log.fields.businessDate).join(', ')
+    throw new Error(
+      `Import stopped: ${duplicates.length} day(s) (${days}) already exist in the app under a different record. Run the preview again — those days will be shown as conflicts and skipped.`,
+    )
+  }
 
   const totalsBefore = await readLedgerTotals(db)
 

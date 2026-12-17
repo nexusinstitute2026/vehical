@@ -67,6 +67,8 @@ function conflictKey(type: ImportConflict['type']): MessageKey {
       return 'import.conflict.ambiguous_form'
     case 'calc_mismatch':
       return 'import.conflict.calc_mismatch'
+    case 'duplicate_log':
+      return 'import.conflict.duplicate_log'
     default:
       return 'import.conflict.invalid_row'
   }

@@ -21,6 +21,7 @@ import {
   COLUMN_MAP,
   EXPECTED_TOTALS,
   emptyExistingIndex,
+  liveLogKey,
   planImport,
   type ExistingIndex,
   type ImportOptions,
@@ -498,6 +499,71 @@ describe('planImport — defensive cases', () => {
     )
     expect(plan.perSheet[SHEET.googleForm]).toMatchObject({ detected: 1, update: 0, skip: 1 })
     expect(plan.logs.every((log) => log.fields.proofUrl === null)).toBe(true)
+  })
+
+  it('skips a sheet day that already exists in the app under a different id', () => {
+    const workbook: ParsedWorkbook = {
+      fileName: 'dup-day.xlsx',
+      sheets: [
+        {
+          name: SHEET.ke0595Income,
+          rows: [
+            ['DAY', 46000, 'AMOUNT', 'NOTES', 'PROOF', '', 'ODOMETER'],
+            [1, '2026-11-24', 9000, '', null, null, 1000],
+            [2, '2026-11-25', 9500, '', null, null, 1180],
+          ],
+        },
+      ],
+    }
+    const existing: ExistingIndex = {
+      ...emptyExistingIndex(),
+      // 2026-11-24 was typed into the app by hand before this import.
+      liveLogIdByVehicleDate: new Map([[liveLogKey('KE0595', '2026-11-24'), 'app-entered-log']]),
+    }
+    const plan = planImport(workbook, CUTOFF_ON, existing, 'imp_dup_day')
+
+    // The duplicate day and its rent transaction are both skipped...
+    expect(plan.logs.map((log) => log.fields.businessDate)).toEqual(['2026-11-25'])
+    expect(plan.transactions.map((txn) => txn.fields.businessDate)).toEqual(['2026-11-25'])
+    expect(plan.totals.income).toBe(9500)
+    // ...reported as a conflict in the preview...
+    expect(plan.conflicts).toContainEqual(
+      expect.objectContaining({
+        sheetName: SHEET.ke0595Income,
+        type: 'duplicate_log',
+        rowIndex: 2,
+      }),
+    )
+    expect(plan.perSheet[SHEET.ke0595Income]).toMatchObject({ detected: 2, create: 2, skip: 1 })
+    // ...and the following day still gets its km from the sheet odometer chain.
+    expect(plan.logs[0].fields.dayKm).toBe(180)
+  })
+
+  it('still updates its own imported day instead of calling it a duplicate', () => {
+    const workbook: ParsedWorkbook = {
+      fileName: 'reimport.xlsx',
+      sheets: [
+        {
+          name: SHEET.ke0595Income,
+          rows: [
+            ['DAY', 46000, 'AMOUNT', 'NOTES', 'PROOF', '', 'ODOMETER'],
+            [1, '2026-11-24', 9000, '', null, null, 1000],
+          ],
+        },
+      ],
+    }
+    const existing: ExistingIndex = {
+      logIds: new Set(['imp_ke0595_income_r2']),
+      transactionIds: new Set(['imp_ke0595_income_r2_tx']),
+      liveLogIdByVehicleDate: new Map([
+        [liveLogKey('KE0595', '2026-11-24'), 'imp_ke0595_income_r2'],
+      ]),
+    }
+    const plan = planImport(workbook, CUTOFF_ON, existing, 'imp_reimport')
+    expect(plan.logs).toHaveLength(1)
+    expect(plan.logs[0].action).toBe('update')
+    expect(plan.transactions).toHaveLength(1)
+    expect(plan.conflicts.some((c) => c.type === 'duplicate_log')).toBe(false)
   })
 
   it('documents the KE0595 INCOME column map used for the fixture', () => {

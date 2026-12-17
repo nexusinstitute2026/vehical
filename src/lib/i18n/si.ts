@@ -284,6 +284,7 @@ export const si: Record<MessageKey, string> = {
   'import.conflict.ambiguous_form': 'අපැහැදිලි පෝරම පිළිතුර',
   'import.conflict.calc_mismatch': 'ගණනය නොගැලපේ',
   'import.conflict.invalid_row': 'වලංගු නොවන පේළිය',
+  'import.conflict.duplicate_log': 'දැනටමත් ඇතුළත් කර ඇත — මඟ හැරියා',
   'import.driverChecks': 'රියදුරු ආදායම් සත්‍යාපනය',
   'import.sheetRow': 'පත්‍ර පේළිය',
   'import.sheetKm': 'පත්‍රයේ කි.මී.',

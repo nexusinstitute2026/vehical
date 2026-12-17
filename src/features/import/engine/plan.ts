@@ -40,6 +40,18 @@ export interface ExistingIndex {
   transactionIds: Set<string>
   editedLogIds?: Set<string>
   editedTransactionIds?: Set<string>
+  /**
+   * Live vehicle logs already in the app, keyed `${vehicleId}|${businessDate}`
+   * with the existing log id as the value. A planned log whose vehicle+date is
+   * already held by a DIFFERENT id (e.g. a day typed into the app) is a
+   * duplicate: it is reported as a conflict and skipped with its rent
+   * transaction, so importing never doubles a day.
+   */
+  liveLogIdByVehicleDate?: Map<string, string>
+}
+
+export function liveLogKey(vehicleId: string, businessDate: string): string {
+  return `${vehicleId}|${businessDate}`
 }
 
 export function emptyExistingIndex(): ExistingIndex {
@@ -48,6 +60,7 @@ export function emptyExistingIndex(): ExistingIndex {
     transactionIds: new Set(),
     editedLogIds: new Set(),
     editedTransactionIds: new Set(),
+    liveLogIdByVehicleDate: new Map(),
   }
 }
 
@@ -117,6 +130,7 @@ export type ConflictType =
   | 'ambiguous_form'
   | 'calc_mismatch'
   | 'invalid_row'
+  | 'duplicate_log'
 
 export interface ImportConflict {
   sheetName: string
@@ -557,6 +571,9 @@ export function planImport(
   const ordered = [...incomeRows].sort((a, b) =>
     a.businessDate === b.businessDate ? a.rowIndex - b.rowIndex : a.businessDate < b.businessDate ? -1 : 1,
   )
+  // Every planned day's fields, including duplicates skipped below, so the
+  // driver-income validation sheet can still be checked against the sheet row.
+  const plannedFieldsByDate = new Map<string, PlannedLogFields>()
   let previousOdometer: number | null = null
   for (const row of ordered) {
     const logId = `imp_ke0595_income_r${row.rowIndex}`
@@ -586,36 +603,53 @@ export function planImport(
       rowIndex: row.rowIndex,
     }
 
+    const fields: PlannedLogFields = {
+      businessDate: row.businessDate,
+      vehicleId: 'KE0595',
+      accountId: 'KE0595',
+      status,
+      vehicleRentLkr: row.rent,
+      odometerReading: row.odometer,
+      previousOdometerReading: resolution.previousOdometerReading,
+      dayKm: resolution.dayKm,
+      dayKmSource: resolution.source,
+      petrolSpendLiters: economics.petrolSpendLiters,
+      driverGrossIncomeLkr: economics.driverGrossIncomeLkr,
+      fuelCostLkr: economics.fuelCostLkr,
+      driverNetRemainLkr: economics.driverNetRemainLkr,
+      rateSnapshot: { ...DEFAULT_RATES },
+      notes: row.notes,
+      proofUrl: row.proofUrl,
+      proofStoragePath: null,
+      includeInAccountsLedger: includeInLedger,
+      linkedTransactionId,
+      source: 'import',
+      importRef,
+    }
+    plannedFieldsByDate.set(row.businessDate, fields)
+
+    // Duplicate guard: a live log for this vehicle+date under a different id
+    // (typically a day already entered in the app) wins. Skip this sheet row
+    // AND its rent transaction so the day is never counted twice. The sheet's
+    // odometer still feeds the chain for the following days.
+    const existingLiveId = existing.liveLogIdByVehicleDate?.get(
+      liveLogKey(fields.vehicleId, row.businessDate),
+    )
+    if (existingLiveId && existingLiveId !== logId) {
+      conflicts.push({
+        sheetName: SHEET.ke0595Income,
+        rowIndex: row.rowIndex,
+        type: 'duplicate_log',
+        message: `KE0595 on ${row.businessDate} is already in the app; this sheet row and its rent were skipped so the day is not counted twice.`,
+      })
+      stats(SHEET.ke0595Income).skip += 1
+      if (row.odometer !== null) previousOdometer = row.odometer
+      continue
+    }
+
     const logAction = actionFor(logId, 'log')
     stats(SHEET.ke0595Income)[logAction] += 1
-
-    logs.push({
-      id: logId,
-      action: logAction,
-      fields: {
-        businessDate: row.businessDate,
-        vehicleId: 'KE0595',
-        accountId: 'KE0595',
-        status,
-        vehicleRentLkr: row.rent,
-        odometerReading: row.odometer,
-        previousOdometerReading: resolution.previousOdometerReading,
-        dayKm: resolution.dayKm,
-        dayKmSource: resolution.source,
-        petrolSpendLiters: economics.petrolSpendLiters,
-        driverGrossIncomeLkr: economics.driverGrossIncomeLkr,
-        fuelCostLkr: economics.fuelCostLkr,
-        driverNetRemainLkr: economics.driverNetRemainLkr,
-        rateSnapshot: { ...DEFAULT_RATES },
-        notes: row.notes,
-        proofUrl: row.proofUrl,
-        proofStoragePath: null,
-        includeInAccountsLedger: includeInLedger,
-        linkedTransactionId,
-        source: 'import',
-        importRef,
-      },
-    })
+    logs.push({ id: logId, action: logAction, fields })
 
     if (linkedTransactionId) {
       const txAction = actionFor(linkedTransactionId, 'transaction')
@@ -873,7 +907,7 @@ export function planImport(
   if (driverSheet) {
     const cols = resolveColumns(driverSheet)
     const sheetStats = stats(SHEET.driverIncome)
-    const logByDate = new Map(logs.map((log) => [log.fields.businessDate, log.fields]))
+    const logByDate = plannedFieldsByDate
     for (let i = 1; i < driverSheet.rows.length; i += 1) {
       const row = driverSheet.rows[i]
       const rowIndex = i + 1
