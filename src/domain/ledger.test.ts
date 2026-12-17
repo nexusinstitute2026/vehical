@@ -3,6 +3,7 @@ import {
   accountSummary,
   dailySeries,
   expenseByCategory,
+  profitSplit,
   summarizeLedger,
   vehicleTotals,
 } from '@/domain/ledger'
@@ -85,6 +86,55 @@ describe('summarizeLedger', () => {
       txn({ amountLkr: 50, type: 'expense' }),
     ]
     expect(summarizeLedger(rows)).toEqual({ income: 0, expenses: 50, net: -50, count: 1 })
+  })
+})
+
+describe('profitSplit', () => {
+  const accounts = [
+    { id: 'KE0595', type: 'vehicle' as const },
+    { id: 'LOAN', type: 'loan' as const },
+    { id: 'INVESTMENTS', type: 'investment' as const },
+    { id: 'CASH', type: 'cash' as const },
+  ]
+
+  it('does not count borrowed money as profit (spec example)', () => {
+    const rows = [
+      txn({ amountLkr: 85_500, type: 'income', accountId: 'KE0595' }),
+      txn({ amountLkr: 80_000, type: 'income', accountId: 'LOAN' }),
+      txn({ amountLkr: 137_600, type: 'expense', accountId: 'KE0595' }),
+    ]
+    // summarizeLedger still reports the old headline numbers, unchanged.
+    expect(summarizeLedger(rows)).toMatchObject({ income: 165_500, expenses: 137_600, net: 27_900 })
+    expect(profitSplit(accounts, rows)).toEqual({
+      earned: 85_500,
+      spent: 137_600,
+      profit: -52_100,
+      borrowed: 80_000,
+    })
+  })
+
+  it('treats investment income as financing and cash/unknown accounts as operating', () => {
+    const rows = [
+      txn({ amountLkr: 50_000, type: 'income', accountId: 'INVESTMENTS' }),
+      txn({ amountLkr: 5_000, type: 'income', accountId: 'CASH' }),
+      txn({ amountLkr: 2_500, type: 'income', accountId: 'PETTY' }),
+      txn({ amountLkr: 1_000, type: 'expense', accountId: 'LOAN' }),
+    ]
+    expect(profitSplit(accounts, rows)).toEqual({
+      earned: 7_500,
+      spent: 1_000,
+      profit: 6_500,
+      borrowed: 50_000,
+    })
+  })
+
+  it('ignores soft-deleted, pre-ledger and non-positive rows', () => {
+    const rows = [
+      txn({ amountLkr: 80_000, type: 'income', accountId: 'LOAN', includeInAccountsLedger: false }),
+      txn({ amountLkr: 10_000, type: 'income', deletedAt: {} as Transaction['deletedAt'] }),
+      txn({ amountLkr: 0, type: 'expense' }),
+    ]
+    expect(profitSplit(accounts, rows)).toEqual({ earned: 0, spent: 0, profit: 0, borrowed: 0 })
   })
 })
 

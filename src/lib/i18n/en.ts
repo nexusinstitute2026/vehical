@@ -282,6 +282,7 @@ export const en = {
   'import.conflict.ambiguous_form': 'Ambiguous form answer',
   'import.conflict.calc_mismatch': 'Calculation mismatch',
   'import.conflict.invalid_row': 'Invalid row',
+  'import.conflict.duplicate_log': 'Already entered — skipped',
   'import.driverChecks': 'Driver income validation',
   'import.sheetRow': 'Sheet row',
   'import.sheetKm': 'Sheet km',

@@ -47,6 +47,53 @@ export function summarizeLedger(transactions: TxnLike[]): LedgerTotals {
   }
 }
 
+export interface ProfitSplitTotals {
+  /** Operating income: money the business earned (vehicle, cash and unknown accounts). */
+  earned: number
+  /** All expenses. Phase 7 later splits loan repayments into principal vs interest. */
+  spent: number
+  /** Earned − Spent. Borrowed money never inflates this. */
+  profit: number
+  /** Financing income: money received into loan or investment accounts. */
+  borrowed: number
+}
+
+/**
+ * Splits ledger income into operating vs financing using the type of each
+ * transaction's account, so borrowed money is never counted as profit.
+ * Same inclusion rules as summarizeLedger (live, ledger-included, positive);
+ * that function and the stored data are unchanged. An accountId with no
+ * matching account is treated as operating, matching accountSummary's
+ * fallback of typing unseen accounts as cash.
+ */
+export function profitSplit(
+  accounts: Pick<Account, 'id' | 'type'>[],
+  transactions: (TxnLike & { accountId: string })[],
+): ProfitSplitTotals {
+  const typeByAccount = new Map(accounts.map((account) => [account.id, account.type]))
+  let earned = 0
+  let borrowed = 0
+  let spent = 0
+  for (const txn of transactions) {
+    if (txn.deletedAt) continue
+    if (!txn.includeInAccountsLedger) continue
+    if (!Number.isFinite(txn.amountLkr) || txn.amountLkr <= 0) continue
+    if (txn.type === 'expense') {
+      spent += txn.amountLkr
+      continue
+    }
+    const accountType = typeByAccount.get(txn.accountId)
+    if (accountType === 'loan' || accountType === 'investment') borrowed += txn.amountLkr
+    else earned += txn.amountLkr
+  }
+  return {
+    earned: round2(earned),
+    spent: round2(spent),
+    profit: round2(earned - spent),
+    borrowed: round2(borrowed),
+  }
+}
+
 export interface AccountSummaryRow {
   accountId: string
   name: string
