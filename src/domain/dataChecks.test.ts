@@ -489,3 +489,22 @@ describe('sheetCompare', () => {
     expect(isMonthKey(null)).toBe(false)
   })
 })
+
+describe('sheetCompare loan proceeds', () => {
+  it('income with loanId is Borrowed, excluded from app income', () => {
+    const result = sheetCompare({
+      month: '2026-12',
+      transactions: [
+        txn({ id: 'rent', amountLkr: 6000, businessDate: '2026-12-05' }),
+        txn({
+          id: 'proceeds', linkedVehicleLogId: null, amountLkr: 70000,
+          businessDate: '2026-12-06', category: 'Other Income', loanId: 'loan1',
+        }),
+      ],
+      sheetIncome: 6000,
+      sheetExpenses: 0,
+    })
+    expect(result.appIncome).toBe(6000)
+    expect(result.incomeDifference).toBe(0)
+  })
+})

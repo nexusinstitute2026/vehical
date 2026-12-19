@@ -51,6 +51,10 @@ export const transactionInputSchema = z
     interestLkr: z.number().min(0).max(100_000_000).nullable().optional(),
     /** Phase 8: loan this repayment belongs to. */
     loanId: z.string().trim().min(1).max(128).nullable().optional(),
+    cashImpactLkr: z.number().min(-100_000_000).max(100_000_000).nullable().optional(),
+    driverPaidLkr: z.number().min(0).max(100_000_000).nullable().optional(),
+    loanFundedLkr: z.number().min(0).max(100_000_000).nullable().optional(),
+    fundedByLoanId: z.string().trim().min(1).max(128).nullable().optional(),
     notes: z.string().max(2000),
     proofUrl: optionalUrl.nullable(),
     proofStoragePath: z.string().nullable(),
@@ -67,13 +71,26 @@ export const transactionInputSchema = z
       })
       return
     }
-    if (value.type !== 'expense' && value.loanId) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['loanId'],
-        message: 'Only an expense repayment can be linked to a loan.',
-      })
-      return
+    // Income with loanId = loan money received (Borrowed, never earned).
+    const cash = value.cashImpactLkr ?? null
+    const driverPaid = value.driverPaidLkr ?? null
+    const loanFunded = value.loanFundedLkr ?? null
+    const fundedBy = value.fundedByLoanId ?? null
+    if ((loanFunded === null) !== (fundedBy === null)) {
+      ctx.addIssue({ code: 'custom', path: ['loanFundedLkr'], message: 'Loan-funded amount and loan must be set together.' })
+    }
+    if (value.type === 'income') {
+      if (driverPaid !== null || loanFunded !== null || fundedBy !== null) {
+        ctx.addIssue({ code: 'custom', path: ['driverPaidLkr'], message: 'Funding split is for expenses only.' })
+      }
+      if (cash !== null && Math.abs(cash - value.amountLkr) > 0.01) {
+        ctx.addIssue({ code: 'custom', path: ['cashImpactLkr'], message: 'Income cash impact must equal the amount.' })
+      }
+    } else if (cash !== null || driverPaid !== null || loanFunded !== null || fundedBy !== null) {
+      const total = (driverPaid ?? 0) + Math.abs(cash ?? 0) + (loanFunded ?? 0)
+      if (cash === null || cash > 0 || Math.abs(total - value.amountLkr) > 0.01) {
+        ctx.addIssue({ code: 'custom', path: ['cashImpactLkr'], message: 'Driver paid + business cash + loan funded must equal the amount.' })
+      }
     }
     if (interest !== null && interest > value.amountLkr) {
       ctx.addIssue({

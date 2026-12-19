@@ -121,6 +121,22 @@ function TransactionForm({
   const [interestInput, setInterestInput] = useState(() =>
     txn && txn.interestLkr != null ? String(txn.interestLkr) : '',
   )
+  /* Phase 1: who paid this expense — business cash, driver, or split. */
+  const [whoPaid, setWhoPaid] = useState<'business' | 'driver' | 'split'>(() => {
+    if (!txn || txn.type !== 'expense') return 'business'
+    const driverPaid = txn.driverPaidLkr ?? 0
+    const loanFunded = txn.loanFundedLkr ?? 0
+    if (driverPaid > 0 && driverPaid >= txn.amountLkr && loanFunded === 0) return 'driver'
+    if (driverPaid > 0 || loanFunded > 0) return 'split'
+    return 'business'
+  })
+  const [driverPaidInput, setDriverPaidInput] = useState(() =>
+    txn?.driverPaidLkr != null ? String(txn.driverPaidLkr) : '',
+  )
+  const [loanFundedInput, setLoanFundedInput] = useState(() =>
+    txn?.loanFundedLkr != null ? String(txn.loanFundedLkr) : '',
+  )
+  const [fundedByLoanId, setFundedByLoanId] = useState(() => txn?.fundedByLoanId ?? '')
   const [businessDate, setBusinessDate] = useState(
     () => txn?.businessDate ?? todayBusinessDate(),
   )
@@ -169,6 +185,22 @@ function TransactionForm({
       ? round2(amountValue - interestValue)
       : null
 
+  const driverPaidValue =
+    whoPaid === 'driver'
+      ? amountValue
+      : whoPaid === 'split' && driverPaidInput.trim() !== ''
+        ? parseNumberInput(driverPaidInput)
+        : 0
+  const loanFundedValue =
+    whoPaid === 'split' && loanFundedInput.trim() !== ''
+      ? parseNumberInput(loanFundedInput)
+      : null
+  const businessCashPart =
+    type === 'expense' && amountValue !== null && amountValue > 0 &&
+    driverPaidValue !== null && (loanFundedInput.trim() === '' || loanFundedValue !== null)
+      ? round2(amountValue - driverPaidValue - (loanFundedValue ?? 0))
+      : null
+
   function chooseType(next: TxnType) {
     setType(next)
     if (!isEdit && !accountTouched) {
@@ -210,7 +242,22 @@ function TransactionForm({
           ? round2(amount - interest)
           : null,
       interestLkr: isRepayment ? interest : null,
-      loanId: type === 'expense' && loanId !== '' ? loanId : null,
+      loanId: loanId !== '' ? loanId : null,
+      cashImpactLkr:
+        type === 'income'
+          ? amount
+          : amount !== null
+            ? -round2(amount - (driverPaidValue ?? 0) - (loanFundedValue ?? 0))
+            : null,
+      driverPaidLkr: type === 'expense' ? (driverPaidValue ?? Number.NaN) : null,
+      loanFundedLkr:
+        type === 'expense' && loanFundedValue !== null && loanFundedValue > 0
+          ? loanFundedValue
+          : null,
+      fundedByLoanId:
+        type === 'expense' && loanFundedValue !== null && fundedByLoanId !== ''
+          ? fundedByLoanId
+          : null,
       notes,
       proofUrl: proof.url,
       proofStoragePath: proof.path,
@@ -228,6 +275,16 @@ function TransactionForm({
     ) {
       nextErrors.interestLkr = t('txn.interestInvalid')
     }
+    if (
+      type === 'expense' &&
+      (driverPaidValue === null ||
+        driverPaidValue < 0 ||
+        (loanFundedInput.trim() !== '' && (loanFundedValue === null || loanFundedValue < 0)) ||
+        (loanFundedValue !== null && loanFundedValue > 0 && fundedByLoanId === '') ||
+        (businessCashPart !== null && businessCashPart < 0))
+    ) {
+      nextErrors.driverPaidLkr = t('txn.fundingInvalid')
+    }
     if (!parsed.success) {
       const raw = fieldErrors(parsed.error)
       const map: Record<string, string> = {
@@ -237,6 +294,9 @@ function TransactionForm({
         amountLkr: t('txn.amountPositive'),
         interestLkr: t('txn.interestInvalid'),
         principalLkr: t('txn.interestInvalid'),
+        driverPaidLkr: t('txn.fundingInvalid'),
+        loanFundedLkr: t('txn.fundingInvalid'),
+        cashImpactLkr: t('txn.fundingInvalid'),
         notes: t('error.invalid'),
         proofUrl: t('entry.proofUrlInvalid'),
       }
@@ -475,6 +535,65 @@ function TransactionForm({
             <FieldError message={errors.accountId} />
           </div>
         </div>
+
+        {type === 'expense' && (
+          <div className="space-y-4 rounded-xl border border-line bg-subtle p-4">
+            <div>
+              <p className="label">{t('txn.whoPaid')}</p>
+              <div className="grid grid-cols-3 gap-0.5 rounded-lg bg-surface p-0.5 ring-1 ring-line" role="group" aria-label={t('txn.whoPaid')}>
+                {(['business', 'driver', 'split'] as const).map((option) => (
+                  <button
+                    key={option}
+                    type="button"
+                    aria-pressed={whoPaid === option}
+                    disabled={disabled}
+                    onClick={() => setWhoPaid(option)}
+                    className={`flex min-h-11 items-center justify-center rounded-md px-3 text-sm font-medium transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 disabled:opacity-60 ${
+                      whoPaid === option ? 'bg-primary text-white shadow-sm' : 'text-ink-500 hover:text-ink-900'
+                    }`}
+                  >
+                    {t(option === 'business' ? 'txn.paidBusiness' : option === 'driver' ? 'txn.paidDriver' : 'txn.paidSplit')}
+                  </button>
+                ))}
+              </div>
+              <p className="mt-1.5 text-xs text-ink-500">{t('txn.whoPaidHelp')}</p>
+            </div>
+            {whoPaid === 'split' && (
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="label" htmlFor="txn-driver-paid">{t('txn.driverPaidAmount')}</label>
+                  <input id="txn-driver-paid" type="text" inputMode="decimal" autoComplete="off" className="input tnum min-h-12 text-lg font-semibold" placeholder="0.00" value={driverPaidInput} disabled={disabled} onChange={(event) => { setDriverPaidInput(event.target.value); setErrors((prev) => ({ ...prev, driverPaidLkr: '' })) }} />
+                </div>
+                <div>
+                  <label className="label" htmlFor="txn-loan-funded">{t('txn.loanFundedAmount')}</label>
+                  <input id="txn-loan-funded" type="text" inputMode="decimal" autoComplete="off" className="input tnum min-h-12 text-lg font-semibold" placeholder="0.00" value={loanFundedInput} disabled={disabled} onChange={(event) => { setLoanFundedInput(event.target.value); setErrors((prev) => ({ ...prev, driverPaidLkr: '' })) }} />
+                </div>
+                {(loanFundedValue ?? 0) > 0 && (
+                  <div className="sm:col-span-2">
+                    <label className="label" htmlFor="txn-funded-by">{t('txn.fundedByLoan')}</label>
+                    <select id="txn-funded-by" className="input" value={fundedByLoanId} disabled={disabled} onChange={(event) => setFundedByLoanId(event.target.value)}>
+                      <option value="">{t('txn.fundedByLoan')}…</option>
+                      {loans.map((loan) => (
+                        <option key={loan.id} value={loan.id}>
+                          {loan.name}{loan.lender ? ` · ${loan.lender}` : ''}{loan.isActive === false ? ` (${t('settings.inactive')})` : ''}
+                        </option>
+                      ))}
+                      {fundedByLoanId !== '' && !loans.some((loan) => loan.id === fundedByLoanId) && (
+                        <option value={fundedByLoanId}>{fundedByLoanId}</option>
+                      )}
+                    </select>
+                  </div>
+                )}
+              </div>
+            )}
+            {businessCashPart !== null && businessCashPart >= 0 && (
+              <p className="tnum text-sm font-medium text-ink-900">
+                {t('txn.businessCashPart', { amount: formatLkr(businessCashPart) })}
+              </p>
+            )}
+            <FieldError message={errors.driverPaidLkr} />
+          </div>
+        )}
 
         {isRepayment && (
           <div className="space-y-4 rounded-xl border border-line bg-subtle p-4">

@@ -242,6 +242,10 @@ export function TransactionListPage({ kind }: { kind: TransactionListKind }) {
         Proof: row.proofUrl ?? '',
         Source: row.source,
         ID: row.id,
+        CashImpactLkr: row.cashImpactLkr ?? '',
+        DriverPaidLkr: row.driverPaidLkr ?? '',
+        LoanFundedLkr: row.loanFundedLkr ?? '',
+        FundedByLoanId: row.fundedByLoanId ?? '',
       }))
       const sheet = XLSX.utils.json_to_sheet(sheetRows)
       const book = XLSX.utils.book_new()

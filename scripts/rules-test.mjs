@@ -571,6 +571,25 @@ async function main() {
     await pair.batch.commit()
   })
 
+  await denied('driver rent txn cannot carry loanId (loan proceeds)', async () => {
+    const pair = linkedPairBatch(
+      driver,
+      `loanid_txn_log_${RUN}`,
+      { createdBy: driverUid },
+      { createdBy: driverUid, loanId: 'some-loan' },
+    )
+    await pair.batch.commit()
+  })
+  await denied('driver rent txn cannot set driverPaid/cash funding fields', async () => {
+    const pair = linkedPairBatch(
+      driver,
+      `funding_txn_log_${RUN}`,
+      { createdBy: driverUid },
+      { createdBy: driverUid, cashImpactLkr: 0, driverPaidLkr: 9500 },
+    )
+    await pair.batch.commit()
+  })
+
   await allowed('driver edit own log within the 12h window', () =>
     updateDoc(doc(driver.db, 'vehicleLogs', driverLogId), { notes: 'edited by driver' }),
   )
@@ -873,6 +892,50 @@ async function main() {
       }),
     ),
   )
+  await allowed('manager create loan-proceeds income (income with loanId)', () =>
+    setDoc(
+      doc(manager.db, 'transactions', `loan_proceeds_${RUN}`),
+      txnData({
+        createdBy: managerUid,
+        type: 'income',
+        category: 'Other Income',
+        amountLkr: 70000,
+        netImpactLkr: 70000,
+        loanId,
+        cashImpactLkr: 70000,
+      }),
+    ),
+  )
+  await allowed('manager create driver-paid repair (cash impact 0)', () =>
+    setDoc(
+      doc(manager.db, 'transactions', `driver_paid_repair_${RUN}`),
+      txnData({
+        createdBy: managerUid,
+        type: 'expense',
+        category: 'Maintenance',
+        amountLkr: 10000,
+        netImpactLkr: -10000,
+        cashImpactLkr: 0,
+        driverPaidLkr: 10000,
+      }),
+    ),
+  )
+  await allowed('manager create split-funded repair (driver 10k + loan 70k = 80k)', () =>
+    setDoc(
+      doc(manager.db, 'transactions', `split_repair_${RUN}`),
+      txnData({
+        createdBy: managerUid,
+        type: 'expense',
+        category: 'Maintenance',
+        amountLkr: 80000,
+        netImpactLkr: -80000,
+        cashImpactLkr: 0,
+        driverPaidLkr: 10000,
+        loanFundedLkr: 70000,
+        fundedByLoanId: loanId,
+      }),
+    ),
+  )
   await allowed('manager link an old repayment to a loan (loanId only update)', () =>
     updateDoc(doc(manager.db, 'transactions', `repayment_unknown_${RUN}`), { loanId }),
   )
@@ -1143,7 +1206,6 @@ async function main() {
       },
     ],
     // Phase 8 loan link shapes.
-    ['income linked to a loan', { loanId: 'some-loan' }],
     [
       'empty loanId',
       {
@@ -1153,6 +1215,26 @@ async function main() {
         netImpactLkr: -45000,
         loanId: '',
       },
+    ],
+    [
+      'funding split does not add up',
+      { type: 'expense', category: 'Maintenance', amountLkr: 10000, netImpactLkr: -10000, cashImpactLkr: 0, driverPaidLkr: 5000 },
+    ],
+    [
+      'loanFunded without fundedByLoanId',
+      { type: 'expense', category: 'Maintenance', amountLkr: 80000, netImpactLkr: -80000, cashImpactLkr: -10000, driverPaidLkr: 0, loanFundedLkr: 70000 },
+    ],
+    [
+      'fundedByLoanId without loanFunded',
+      { type: 'expense', category: 'Maintenance', amountLkr: 80000, netImpactLkr: -80000, cashImpactLkr: -80000, driverPaidLkr: 0, fundedByLoanId: 'some-loan' },
+    ],
+    [
+      'income with driverPaid funding',
+      { cashImpactLkr: 9500, driverPaidLkr: 9500 },
+    ],
+    [
+      'expense with positive cash impact',
+      { type: 'expense', category: 'Maintenance', amountLkr: 10000, netImpactLkr: -10000, cashImpactLkr: 10000, driverPaidLkr: 0 },
     ],
     [
       'numeric loanId',

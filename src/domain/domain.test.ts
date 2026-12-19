@@ -154,7 +154,7 @@ describe('Zod schemas & parseNumberInput', () => {
       }).success,
     ).toBe(false)
 
-    // Phase 8: expense may link to a loan; income may not.
+    // Expense loanId = repayment; income loanId = loan proceeds (Borrowed).
     expect(
       transactionInputSchema.safeParse({
         ...repayment,
@@ -166,7 +166,7 @@ describe('Zod schemas & parseNumberInput', () => {
     expect(
       transactionInputSchema.safeParse({ ...repayment, type: 'income', loanId: 'loan-1' })
         .success,
-    ).toBe(false)
+    ).toBe(true)
 
     expect(parseNumberInput('LKR 12,500.50')).toBe(12500.5)
     expect(parseNumberInput('')).toBeNull()
@@ -235,7 +235,8 @@ describe('backup CSV export helpers', () => {
     expect(txnCsv).toContain('\r\n')
     // principalLkr/interestLkr columns are empty for a non-repayment row.
     expect(txnCsv).toContain('principalLkr,interestLkr,loanId')
-    expect(txnCsv).toContain(',5500,5500,,,,true,l1,"Line 1, ""quoted""\nLine 2",,import')
+    expect(txnCsv).toContain(',5500,5500,,,,true,l1,"Line 1, ""quoted""\nLine 2",,import,,,,')
+    expect(txnCsv).toContain('cashImpactLkr,driverPaidLkr,loanFundedLkr,fundedByLoanId')
 
     const logs: VehicleLog[] = [
       {

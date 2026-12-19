@@ -81,6 +81,7 @@ type TxnLike = Pick<
   | 'proofUrl'
   | 'includeInAccountsLedger'
   | 'linkedVehicleLogId'
+  | 'loanId'
 > & { deletedAt?: unknown }
 
 function median(values: number[]): number {
@@ -418,8 +419,8 @@ export function splitDismissedWarnings(
 
 export interface SheetCompare<T extends TxnLike = TxnLike> {
   month: string
-  /** App totals: live ledger transactions in the month (borrowed money
-   * included, matching the sheet's money-in / money-out totals). */
+  /** App totals: live ledger transactions in the month. Loan proceeds
+   * (income with loanId) are Borrowed, never headline income. */
   appIncome: number
   appExpenses: number
   appNet: number
@@ -468,7 +469,7 @@ export function sheetCompare<T extends TxnLike>(input: {
   let appIncome = 0
   let appExpenses = 0
   for (const txn of records) {
-    if (txn.type === 'income') appIncome += txn.amountLkr
+    if (txn.type === 'income' && !txn.loanId) appIncome += txn.amountLkr
     else appExpenses += txn.amountLkr
   }
   appIncome = round2(appIncome)

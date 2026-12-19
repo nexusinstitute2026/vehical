@@ -519,3 +519,73 @@ describe('otherIncomeSplit', () => {
     expect(split).toEqual({ total: 1000, operating: 1000, borrowed: 0, investment: 0, count: 1 })
   })
 })
+
+describe('Phase 1 loan proceeds + cash truth', () => {
+  const accounts = [
+    { id: 'KE0595', name: 'KE0595', type: 'vehicle' as const },
+    { id: 'CASH', name: 'Cash', type: 'cash' as const },
+  ]
+  const proceeds = txn({
+    amountLkr: 70_000,
+    type: 'income',
+    accountId: 'CASH',
+    category: 'Other Income',
+    loanId: 'loan1',
+    cashImpactLkr: 70_000,
+  })
+  const rent = txn({ amountLkr: 6_000, type: 'income', linkedVehicleLogId: 'log1' })
+  const repair = txn({
+    amountLkr: 10_000,
+    type: 'expense',
+    category: 'Maintenance',
+    cashImpactLkr: 0,
+    driverPaidLkr: 10_000,
+  })
+
+  it('loan proceeds are Borrowed, never earned/headline, whatever the account', () => {
+    const rows = [rent, proceeds, repair]
+    expect(summarizeLedger(rows)).toEqual({ income: 6_000, expenses: 10_000, net: -4_000, count: 2 })
+    expect(profitSplit(accounts, rows)).toEqual({
+      earned: 6_000, spent: 10_000, profit: -4_000, borrowed: 70_000,
+    })
+    const profit = trueProfit(accounts, rows)
+    expect(profit.earned).toBe(6_000)
+    expect(profit.borrowed).toBe(70_000)
+    expect(profit.businessProfit).toBe(-4_000)
+    // Cash: rent 6,000 + loan 70,000 in; driver-paid repair moves no cash.
+    expect(profit.cashIn).toBe(76_000)
+    expect(profit.cashOut).toBe(0)
+    expect(profit.cashLeft).toBe(76_000)
+  })
+
+  it('excluded from otherIncomeSplit operating, dailySeries and categoryTotals income', () => {
+    expect(otherIncomeSplit(accounts, [proceeds])).toEqual({
+      total: 70_000, operating: 0, borrowed: 70_000, investment: 0, count: 1,
+    })
+    const series = dailySeries([], [rent, proceeds, repair], { from: null, to: null })
+    expect(series).toHaveLength(1)
+    expect(series[0]).toMatchObject({ income: 6_000, expenses: 10_000 })
+    expect(categoryTotals([rent, proceeds], 'income')).toEqual([
+      { category: 'KE0595 Income', total: 6_000, count: 1, sharePct: 100 },
+    ])
+  })
+
+  it('accountSummary is cash truth: driver-paid repair is not cash out', () => {
+    const rows = accountSummary(accounts, [rent, proceeds, repair])
+    const vehicle = rows.find((r) => r.accountId === 'KE0595')!
+    expect(vehicle).toMatchObject({ income: 6_000, expenses: 0, net: 6_000, cashNet: 6_000 })
+    const total = rows.find((r) => r.accountId === '__total__')!
+    expect(total).toMatchObject({ income: 76_000, expenses: 0, net: 76_000 })
+  })
+
+  it('imported baseline unchanged: 165,500 / 137,600 / 27,900', () => {
+    const rows = [
+      txn({ amountLkr: 85_500, type: 'income' }),
+      txn({ amountLkr: 80_000, type: 'income', accountId: 'LOAN' }),
+      txn({ amountLkr: 137_600, type: 'expense' }),
+    ]
+    expect(summarizeLedger(rows)).toEqual({
+      income: 165_500, expenses: 137_600, net: 27_900, count: 3,
+    })
+  })
+})

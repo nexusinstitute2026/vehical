@@ -138,6 +138,10 @@ const TXN_CSV_COLUMNS = [
   'notes',
   'proofUrl',
   'source',
+  'cashImpactLkr',
+  'driverPaidLkr',
+  'loanFundedLkr',
+  'fundedByLoanId',
 ] as const
 
 const LOG_CSV_COLUMNS = [

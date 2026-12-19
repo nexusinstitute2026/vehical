@@ -146,6 +146,13 @@ export interface Transaction extends BaseDoc {
    * counts as a repayment for true profit whatever its category.
    */
   loanId?: string | null
+  /** Actual business-cash effect; absent on old rows (= netImpactLkr). */
+  cashImpactLkr?: number | null
+  /** Part of an expense paid from the driver's own money (owed back). */
+  driverPaidLkr?: number | null
+  /** Part paid directly by a lender; always paired with fundedByLoanId. */
+  loanFundedLkr?: number | null
+  fundedByLoanId?: string | null
   notes: string
   proofUrl: string | null
   proofStoragePath: string | null

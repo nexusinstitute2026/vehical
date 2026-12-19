@@ -111,11 +111,51 @@ service cloud.firestore {
         && (data.type == 'expense' || (principal == null && interest == null));
     }
 
-    // Phase 8 loan link: optional loanId on expense transactions only.
+    // Loan link: expense loanId = repayment; income loanId = loan money
+    // received (Borrowed, never earned). Drivers are blocked separately in
+    // the driver rent functions below.
     function validLoanLink(data) {
       let loanId = data.get('loanId', null);
-      return (loanId == null || (loanId is string && loanId.size() > 0 && loanId.size() <= 128))
-        && (data.type == 'expense' || loanId == null);
+      return loanId == null
+        || (loanId is string && loanId.size() > 0 && loanId.size() <= 128);
+    }
+
+    // Phase 1 cash/funding fields. Absent/null on old rows. Income cash is
+    // the full amount and income never carries a funding split. For an
+    // expense using funding fields:
+    //   driverPaidLkr + abs(cashImpactLkr) + loanFundedLkr == amountLkr
+    // loanFundedLkr and fundedByLoanId are both present or both absent.
+    function validCashFields(data) {
+      let cash = data.get('cashImpactLkr', null);
+      let driverPaid = data.get('driverPaidLkr', null);
+      let loanFunded = data.get('loanFundedLkr', null);
+      let fundedBy = data.get('fundedByLoanId', null);
+      return (cash == null || cash is number)
+        && (driverPaid == null || (driverPaid is number && driverPaid >= 0 && driverPaid <= data.amountLkr))
+        && (loanFunded == null || (loanFunded is number && loanFunded >= 0 && loanFunded <= data.amountLkr))
+        && (fundedBy == null || (fundedBy is string && fundedBy.size() > 0 && fundedBy.size() <= 128))
+        && ((loanFunded == null) == (fundedBy == null))
+        && (data.type != 'income'
+            || (driverPaid == null && loanFunded == null && fundedBy == null
+                && (cash == null || math.abs(cash - data.amountLkr) < 0.01)))
+        && (data.type != 'expense'
+            || (cash == null && driverPaid == null && loanFunded == null && fundedBy == null)
+            || (cash != null && cash <= 0
+                && math.abs((driverPaid == null ? 0 : driverPaid)
+                    + math.abs(cash)
+                    + (loanFunded == null ? 0 : loanFunded)
+                    - data.amountLkr) < 0.01));
+    }
+
+    // A driver's rent transaction never carries loan/funding fields; its
+    // cash is the full rent (Phase 2 offsets are admin/manager only).
+    function driverRentCashClean(data) {
+      let cash = data.get('cashImpactLkr', null);
+      return data.get('loanId', null) == null
+        && data.get('driverPaidLkr', null) == null
+        && data.get('loanFundedLkr', null) == null
+        && data.get('fundedByLoanId', null) == null
+        && (cash == null || cash == data.amountLkr);
     }
 
     function txnShape(data) {
@@ -136,7 +176,8 @@ service cloud.firestore {
         && data.createdBy.size() > 0
         && (data.linkedVehicleLogId == null || data.linkedVehicleLogId is string)
         && validRepaymentSplit(data)
-        && validLoanLink(data);
+        && validLoanLink(data)
+        && validCashFields(data);
     }
 
     // Phase 8 loan shape. Remaining is calculated in the app, never stored.
@@ -270,7 +311,8 @@ service cloud.firestore {
         && data.businessDate == log.businessDate
         && data.accountId == log.accountId
         && data.amountLkr == log.vehicleRentLkr
-        && data.netImpactLkr == data.amountLkr;
+        && data.netImpactLkr == data.amountLkr
+        && driverRentCashClean(data);
     }
 
     // A driver editing their own log within the 12h window keeps the linked rent
@@ -303,6 +345,7 @@ service cloud.firestore {
         && data.accountId == log.accountId
         && data.amountLkr == log.vehicleRentLkr
         && data.netImpactLkr == data.amountLkr
+        && driverRentCashClean(data)
         && request.time < resource.data.createdAt + duration.value(12, 'h');
     }
 
