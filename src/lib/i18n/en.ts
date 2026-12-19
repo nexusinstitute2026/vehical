@@ -1067,6 +1067,14 @@ export const en = {
   'settings.openingBalanceSaved': 'Opening balance saved.',
   'settings.openingBalanceInvalid': 'Enter both the opening balance and its date, or leave both empty.',
   'settings.saveOpeningBalance': 'Save opening balance',
+  'settings.alreadyExists': 'That record already exists. Nothing was overwritten.',
+  'settings.accountExists': 'An account with this ID already exists. Nothing was overwritten.',
+  'settings.vehicleExists': 'A vehicle with this plate number already exists. Nothing was overwritten.',
+  'settings.selfLockoutBlocked': 'You cannot change your own role or active status.',
+  'settings.lastAdminBlocked': 'At least one active admin is required.',
+  'settings.selfRoleNote': 'You cannot change your own role or deactivate yourself.',
+  'settings.lastAdminNote': 'Last active admin cannot be demoted or deactivated.',
+  'settings.auditChanges': 'Changes',
 } as const
 
 export type MessageKey = keyof typeof en

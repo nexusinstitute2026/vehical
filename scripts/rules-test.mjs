@@ -1717,6 +1717,18 @@ async function main() {
     deleteObject(ref(driver.storage, ownPath)),
   )
 
+  // --------------------------------------------------- admin self-lockout guard
+  console.log('\nUsers: admin cannot change own role or active flag')
+  await denied('admin cannot demote themselves', () =>
+    updateDoc(doc(admin.db, 'users', adminUid), { role: 'manager' }),
+  )
+  await denied('admin cannot deactivate themselves', () =>
+    updateDoc(doc(admin.db, 'users', adminUid), { isActive: false }),
+  )
+  await allowed('admin can update own displayName without changing role/active', () =>
+    updateDoc(doc(admin.db, 'users', adminUid), { displayName: 'Admin Updated' }),
+  )
+
   // ------------------------------------------------------------------ summary
   console.log(`\n${passed} passed, ${failures.length} failed`)
   if (failures.length > 0) {

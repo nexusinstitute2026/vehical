@@ -14,6 +14,9 @@ export type AppErrorCode =
   | 'offset_exceeds_owed'
   | 'settlement_exceeds_owed'
   | 'deposit_exceeds_held'
+  | 'already_exists'
+  | 'self_lockout'
+  | 'last_admin'
   | 'unknown'
 
 export class AppError extends Error {

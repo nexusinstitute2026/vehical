@@ -459,7 +459,11 @@ service cloud.firestore {
     match /users/{uid} {
       allow get: if isSignedIn() && (request.auth.uid == uid || isAdmin());
       allow list: if isAdmin();
-      allow create, update, delete: if isAdmin();
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin()
+        && (request.auth.uid != uid
+            || (request.resource.data.role == resource.data.role
+                && request.resource.data.get('isActive', true) == resource.data.get('isActive', true)));
     }
 
     // --------------------------------------------------------- catalog documents

@@ -11,6 +11,8 @@ import {
 import { Notice, type NoticeTone } from '@/components/Notice'
 import { errorMessageKey } from '@/components/errorMessage'
 import { useAsyncData } from '@/hooks/useAsync'
+import { toAppError } from '@/lib/errors'
+import { checkUserUpdateGuard, countActiveAdmins, isActiveAdmin } from '@/domain/settingsGuards'
 import { fieldErrors, parseNumberInput } from '@/domain/schemas'
 import { isValidDriverPhone } from '@/domain/driver'
 import { accountInputSchema, ratesInputSchema, vehicleInputSchema } from '@/domain/schemas'
@@ -459,7 +461,14 @@ function AccountsSection() {
       setBanner({ tone: 'success', text: t('settings.accountAdded') })
       query.reload()
     } catch (reason) {
-      setBanner({ tone: 'error', text: errorText(t, reason, 'settings.accountError') })
+      const code = toAppError(reason).code
+      setBanner({
+        tone: 'error',
+        text:
+          code === 'already_exists'
+            ? t('settings.accountExists')
+            : errorText(t, reason, 'settings.accountError'),
+      })
     } finally {
       setSaving(false)
     }
@@ -469,10 +478,17 @@ function AccountsSection() {
     setBanner(null)
     setBusyId(account.id)
     try {
-      await setAccountActive(account.id, account.isActive === false)
+      await setAccountActive(account.id, account.isActive === false, profile.uid)
       query.reload()
     } catch (reason) {
-      setBanner({ tone: 'error', text: errorText(t, reason, 'settings.accountError') })
+      const code = toAppError(reason).code
+      setBanner({
+        tone: 'error',
+        text:
+          code === 'already_exists'
+            ? t('settings.accountExists')
+            : errorText(t, reason, 'settings.accountError'),
+      })
     } finally {
       setBusyId(null)
     }
@@ -493,11 +509,18 @@ function AccountsSection() {
     setBanner(null)
     setBusyId(account.id)
     try {
-      await updateAccountOpeningBalance(account.id, amount, date)
+      await updateAccountOpeningBalance(account.id, amount, date, profile.uid)
       setBanner({ tone: 'success', text: t('settings.openingBalanceSaved') })
       query.reload()
     } catch (reason) {
-      setBanner({ tone: 'error', text: errorText(t, reason, 'settings.accountError') })
+      const code = toAppError(reason).code
+      setBanner({
+        tone: 'error',
+        text:
+          code === 'already_exists'
+            ? t('settings.accountExists')
+            : errorText(t, reason, 'settings.accountError'),
+      })
     } finally {
       setBusyId(null)
     }
@@ -778,7 +801,14 @@ function VehiclesSection() {
       setBanner({ tone: 'success', text: t('settings.vehicleAdded') })
       query.reload()
     } catch (reason) {
-      setBanner({ tone: 'error', text: errorText(t, reason, 'settings.vehicleError') })
+      const code = toAppError(reason).code
+      setBanner({
+        tone: 'error',
+        text:
+          code === 'already_exists'
+            ? t('settings.vehicleExists')
+            : errorText(t, reason, 'settings.vehicleError'),
+      })
     } finally {
       setSaving(false)
     }
@@ -788,10 +818,17 @@ function VehiclesSection() {
     setBanner(null)
     setBusyId(vehicle.id)
     try {
-      await setVehicleActive(vehicle.id, vehicle.isActive === false)
+      await setVehicleActive(vehicle.id, vehicle.isActive === false, profile.uid)
       query.reload()
     } catch (reason) {
-      setBanner({ tone: 'error', text: errorText(t, reason, 'settings.vehicleError') })
+      const code = toAppError(reason).code
+      setBanner({
+        tone: 'error',
+        text:
+          code === 'already_exists'
+            ? t('settings.vehicleExists')
+            : errorText(t, reason, 'settings.vehicleError'),
+      })
     } finally {
       setBusyId(null)
     }
@@ -807,7 +844,7 @@ function VehiclesSection() {
     setPhoneErrorId(null)
     setBusyId(vehicle.id)
     try {
-      await updateVehicleDriverPhone(vehicle.id, value)
+      await updateVehicleDriverPhone(vehicle.id, value, profile.uid)
       setPhoneEdits((prev) => {
         const next = { ...prev }
         delete next[vehicle.id]
@@ -816,7 +853,14 @@ function VehiclesSection() {
       setBanner({ tone: 'success', text: t('settings.driverPhoneSaved') })
       query.reload()
     } catch (reason) {
-      setBanner({ tone: 'error', text: errorText(t, reason, 'settings.vehicleError') })
+      const code = toAppError(reason).code
+      setBanner({
+        tone: 'error',
+        text:
+          code === 'already_exists'
+            ? t('settings.vehicleExists')
+            : errorText(t, reason, 'settings.vehicleError'),
+      })
     } finally {
       setBusyId(null)
     }
@@ -837,7 +881,7 @@ function VehiclesSection() {
     setTargetErrorId(null)
     setBusyId(vehicle.id)
     try {
-      await updateVehicleDepositTarget(vehicle.id, value)
+      await updateVehicleDepositTarget(vehicle.id, value, profile.uid)
       setTargetEdits((prev) => {
         const next = { ...prev }
         delete next[vehicle.id]
@@ -846,7 +890,14 @@ function VehiclesSection() {
       setBanner({ tone: 'success', text: t('settings.depositTargetSaved') })
       query.reload()
     } catch (reason) {
-      setBanner({ tone: 'error', text: errorText(t, reason, 'settings.vehicleError') })
+      const code = toAppError(reason).code
+      setBanner({
+        tone: 'error',
+        text:
+          code === 'already_exists'
+            ? t('settings.vehicleExists')
+            : errorText(t, reason, 'settings.vehicleError'),
+      })
     } finally {
       setBusyId(null)
     }
@@ -1226,12 +1277,14 @@ function CategoriesSection() {
 
 function UsersSection() {
   const { t } = useI18n()
+  const profile = useProfile()
   const query = useAsyncData(async () => {
     const [users, vehicles] = await Promise.all([listUsers(), listVehicles(true)])
     return { users, vehicles }
   }, [])
   const users: AppUser[] = query.data?.users ?? EMPTY_USERS
   const vehicles: Vehicle[] = query.data?.vehicles ?? EMPTY_VEHICLES
+  const activeAdminCount = countActiveAdmins(users)
 
   const [banner, setBanner] = useState<Banner | null>(null)
   const [busyUid, setBusyUid] = useState<string | null>(null)
@@ -1241,10 +1294,19 @@ function UsersSection() {
     uid: string,
     patch: Partial<Pick<AppUser, 'role' | 'isActive' | 'vehicleId'>>,
   ) {
+    const guard = checkUserUpdateGuard(uid, patch, profile.uid, users)
+    if (guard === 'self_lockout') {
+      setBanner({ tone: 'error', text: t('settings.selfLockoutBlocked') })
+      return
+    }
+    if (guard === 'last_admin') {
+      setBanner({ tone: 'error', text: t('settings.lastAdminBlocked') })
+      return
+    }
     setBanner(null)
     setBusyUid(uid)
     try {
-      await updateUserFlags(uid, patch)
+      await updateUserFlags(uid, patch, profile.uid)
       setBanner({ tone: 'success', text: t('settings.userUpdated') })
       query.reload()
     } catch (reason) {
@@ -1291,6 +1353,9 @@ function UsersSection() {
           <ul className="space-y-3">
             {users.map((user) => {
               const busy = busyUid === user.uid
+              const isSelf = user.uid === profile.uid
+              const isLastAdmin = isActiveAdmin(user) && activeAdminCount <= 1
+              const lockRoleOrActive = isSelf || isLastAdmin
               return (
                 <li key={user.uid} className="rounded-xl border border-line p-3 sm:p-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1314,10 +1379,15 @@ function UsersSection() {
                     </div>
                     <ActiveToggle
                       active={user.isActive !== false}
-                      busy={busy}
+                      busy={busy || lockRoleOrActive}
                       onClick={() => void patchUser(user.uid, { isActive: user.isActive === false })}
                     />
                   </div>
+                  {(isSelf || isLastAdmin) && (
+                    <p className="mt-2 text-xs text-ink-500">
+                      {isSelf ? t('settings.selfRoleNote') : t('settings.lastAdminNote')}
+                    </p>
+                  )}
                   <div className="mt-3 grid gap-3 sm:grid-cols-2">
                     <div>
                       <label className="label text-xs" htmlFor={`role-${user.uid}`}>
@@ -1326,7 +1396,7 @@ function UsersSection() {
                       <select
                         id={`role-${user.uid}`}
                         className="input"
-                        disabled={busy}
+                        disabled={busy || lockRoleOrActive}
                         value={user.role}
                         onChange={(event) =>
                           void patchUser(user.uid, { role: event.target.value as Role })
@@ -1691,6 +1761,19 @@ function BackupSection() {
 
 /* --------------------------------------------------------------- Audit Log */
 
+function formatAuditValue(value: unknown): string {
+  if (value == null) return '—'
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+    return String(value)
+  }
+  try {
+    const json = JSON.stringify(value)
+    return json.length > 120 ? `${json.slice(0, 117)}...` : json
+  } catch {
+    return '—'
+  }
+}
+
 function AuditLogSection() {
   const { t, locale } = useI18n()
   const query = useAsyncData(() => listRecentAudit(30), [])
@@ -1718,12 +1801,13 @@ function AuditLogSection() {
             </button>
           </div>
           <div className="hidden overflow-x-auto rounded-xl border border-line md:block">
-            <table className="w-full min-w-[560px]">
+            <table className="w-full min-w-[680px]">
               <thead>
                 <tr>
                   <th className="th">{t('settings.auditTime')}</th>
                   <th className="th">{t('settings.auditAction')}</th>
                   <th className="th">{t('settings.auditTarget')}</th>
+                  <th className="th">{t('settings.auditChanges')}</th>
                   <th className="th">{t('settings.auditActor')}</th>
                 </tr>
               </thead>
@@ -1734,6 +1818,9 @@ function AuditLogSection() {
                     <td className="td font-mono text-xs font-medium text-ink-900">{entry.action}</td>
                     <td className="td font-mono text-xs text-ink-700">
                       {entry.collection}/{entry.docId}
+                    </td>
+                    <td className="td max-w-xs break-all font-mono text-[11px] text-ink-500">
+                      {formatAuditValue(entry.before)} → {formatAuditValue(entry.after)}
                     </td>
                     <td className="td font-mono text-xs text-ink-500">{entry.actorUid}</td>
                   </tr>
@@ -1750,6 +1837,9 @@ function AuditLogSection() {
                 </div>
                 <p className="break-all font-mono text-ink-700">
                   {entry.collection}/{entry.docId}
+                </p>
+                <p className="break-all font-mono text-[11px] text-ink-500">
+                  {formatAuditValue(entry.before)} → {formatAuditValue(entry.after)}
                 </p>
                 <p className="break-all font-mono text-ink-400">{entry.actorUid}</p>
               </li>

@@ -1070,5 +1070,13 @@ export const si: Record<MessageKey, string> = {
   'settings.openingBalanceSaved': 'ආරම්භක ශේෂය සුරකින ලදී.',
   'settings.openingBalanceInvalid': 'ආරම්භක ශේෂය සහ දිනය දෙකම දාන්න, නැත්නම් දෙකම හිස්ව තබන්න.',
   'settings.saveOpeningBalance': 'ආරම්භක ශේෂය සුරකින්න',
+  'settings.alreadyExists': 'එම වාර්තාව දැනටමත් පවතී. කිසිවක් වෙනස් කළේ නැත.',
+  'settings.accountExists': 'මෙම ID එක සහිත ගිණුමක් දැනටමත් පවතී. කිසිවක් වෙනස් කළේ නැත.',
+  'settings.vehicleExists': 'මෙම අංක තහඩුව සහිත වාහනයක් දැනටමත් පවතී. කිසිවක් වෙනස් කළේ නැත.',
+  'settings.selfLockoutBlocked': 'ඔබේම භූමිකාව හෝ සක්‍රීය තත්ත්වය වෙනස් කළ නොහැක.',
+  'settings.lastAdminBlocked': 'අවම වශයෙන් එක් සක්‍රීය admin කෙනෙකු අවශ්‍යයි.',
+  'settings.selfRoleNote': 'ඔබේම භූමිකාව වෙනස් කිරීමට හෝ ඔබවම අක්‍රීය කිරීමට නොහැක.',
+  'settings.lastAdminNote': 'අවසන් සක්‍රීය admin ඉවත් කිරීමට හෝ අක්‍රීය කිරීමට නොහැක.',
+  'settings.auditChanges': 'වෙනස්කම්',
 
 }

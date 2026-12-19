@@ -34,6 +34,12 @@ export function errorMessageKey(reason: unknown, fallback: MessageKey = 'error.u
       return 'driverAccount.settlementExceedsOwed'
     case 'deposit_exceeds_held':
       return 'driverAccount.depositExceedsHeld'
+    case 'already_exists':
+      return 'settings.alreadyExists'
+    case 'self_lockout':
+      return 'settings.selfLockoutBlocked'
+    case 'last_admin':
+      return 'settings.lastAdminBlocked'
     default:
       return fallback
   }
