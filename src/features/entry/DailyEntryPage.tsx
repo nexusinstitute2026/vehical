@@ -228,9 +228,12 @@ function DailyEntryForm({
   const accountId =
     selectedVehicle?.accountId ?? (log && log.vehicleId === effectiveVehicleId ? log.accountId : '')
 
-  // Extra cash received above today's rent when Admin/Manager uses Split/Cash mode.
+  // Extra cash received above today's rent when Admin/Manager enters cash in Cash or Split mode.
   const cashEnteredForExtra =
-    !isDriver && (status === 'received' || status === 'pending') && settlementMode === 'split'
+    !isDriver &&
+    (status === 'received' || status === 'pending') &&
+    (settlementMode === 'cash' || settlementMode === 'split') &&
+    settlementCashInput.trim() !== ''
       ? parseNumberInput(settlementCashInput)
       : null
   const deductEnteredForExtra =
@@ -305,8 +308,16 @@ function DailyEntryForm({
         return { rentCashReceivedLkr: undefined, rentOffsetLkr: undefined }
       }
       switch (settlementMode) {
-        case 'cash':
-          return { rentCashReceivedLkr: rent, rentOffsetLkr: 0 }
+        case 'cash': {
+          if (settlementCashInput.trim() === '') {
+            return { rentCashReceivedLkr: rent, rentOffsetLkr: 0 }
+          }
+          const rawCash = parseNumberInput(settlementCashInput) ?? 0
+          return {
+            rentCashReceivedLkr: rawCash > rent + 0.01 ? rent : rawCash,
+            rentOffsetLkr: 0,
+          }
+        }
         case 'deduct':
           return { rentCashReceivedLkr: 0, rentOffsetLkr: rent }
         case 'not_paid':
@@ -330,9 +341,10 @@ function DailyEntryForm({
     const extraToApply =
       !isDriver &&
       rent !== null &&
-      settlementMode === 'split' &&
+      (settlementMode === 'cash' || settlementMode === 'split') &&
+      settlementCashInput.trim() !== '' &&
       (parseNumberInput(settlementCashInput) ?? 0) +
-        (parseNumberInput(settlementDeductInput) ?? 0) >
+        (settlementMode === 'split' ? (parseNumberInput(settlementDeductInput) ?? 0) : 0) >
         rent + 0.01
         ? unpaidDays
             .map((day) => {
@@ -747,6 +759,28 @@ function DailyEntryForm({
                     </button>
                   ))}
                 </div>
+                {settlementMode === 'cash' && (
+                  <div className="mt-3 max-w-xs">
+                    <label className="label text-xs" htmlFor="entry-cash-today">
+                      {t('driver.cashPaidLabel')}
+                    </label>
+                    <input
+                      id="entry-cash-today"
+                      type="text"
+                      inputMode="decimal"
+                      autoComplete="off"
+                      className="input tnum"
+                      placeholder={rentNumber !== null ? String(rentNumber) : String(defaultDailyRent)}
+                      value={settlementCashInput}
+                      disabled={formDisabled}
+                      onChange={(event) => {
+                        setSettlementCashInput(event.target.value)
+                        setExtraAllocEdits(null)
+                      }}
+                    />
+                    <p className="mt-1 text-xs text-ink-500">{t('driver.cashPaidHelp')}</p>
+                  </div>
+                )}
                 {settlementMode === 'split' && (
                   <div className="mt-3 grid gap-3 sm:grid-cols-2">
                     <div>
@@ -792,7 +826,9 @@ function DailyEntryForm({
                   (() => {
                     const cashPart =
                       settlementMode === 'cash'
-                        ? rentNumber
+                        ? settlementCashInput.trim() === ''
+                          ? rentNumber
+                          : Math.min(rentNumber, parseNumberInput(settlementCashInput) ?? 0)
                         : settlementMode === 'split'
                           ? (parseNumberInput(settlementCashInput) ?? 0)
                           : 0
