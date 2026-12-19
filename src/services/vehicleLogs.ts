@@ -20,7 +20,8 @@ import type { DateRange } from '@/lib/dates'
 import { getRates } from '@/services/settings'
 import { serverNow } from '@/services/users'
 import { writeAudit } from '@/services/audit'
-import { linkedTransactionIdFor } from '@/services/transactions'
+import { linkedTransactionIdFor, listLedgerTransactions } from '@/services/transactions'
+import { driverPayableOwed, resolveRentSettlement } from '@/domain/driverAccount'
 import type {
   RateSnapshot,
   Transaction,
@@ -189,6 +190,57 @@ export async function saveVehicleLog(
     : snapshotFrom(await getRates())
   const economics = calculateDriverEconomics(resolution.dayKm, rent, rates)
 
+  // Phase 2 rent settlement: cash / deducted from money owed to the driver /
+  // not paid yet. Only admin/manager may set an offset; a driver edit keeps
+  // any settlement a manager already recorded. Income stays the full rent;
+  // the linked transaction's cashImpact is only the cash part, and an offset
+  // creates no expense and no extra income.
+  const settlement = resolveRentSettlement({
+    rentLkr: rent,
+    status: input.status,
+    rentCashReceivedLkr: input.rentCashReceivedLkr,
+    rentOffsetLkr: input.rentOffsetLkr,
+    existing,
+  })
+  if (
+    input.rentCashReceivedLkr != null &&
+    input.rentOffsetLkr != null &&
+    round2(input.rentCashReceivedLkr + input.rentOffsetLkr) > rent + 0.01
+  ) {
+    throw new AppError('invalid', 'Cash received + deducted cannot be more than the rent')
+  }
+  if (settlement.rentOffsetLkr > 0) {
+    if (!actor.allowManual) {
+      throw new AppError('invalid', 'Only an admin or manager can deduct rent from money owed to the driver')
+    }
+    // Validate against the real payable balance (this log excluded, so
+    // editing an offset does not count against itself). Deposit and unpaid
+    // rent never count towards what an offset may use.
+    const [allTxns, allLogs] = await Promise.all([
+      listLedgerTransactions({ from: null, to: null }),
+      listVehicleLogs({ from: null, to: null }),
+    ])
+    const available = driverPayableOwed({
+      transactions: allTxns,
+      logs: allLogs.filter((log) => log.id !== existing?.id),
+    })
+    if (settlement.rentOffsetLkr > available + 0.01) {
+      throw new AppError(
+        'offset_exceeds_owed',
+        'Deducted amount is more than the money owed to the driver',
+        { owedLkr: available },
+      )
+    }
+  }
+  // Status follows the settlement for ordinary rent days: anything still
+  // unpaid is pending; fully settled (cash and/or offset) is received.
+  const effectiveStatus =
+    rent > 0 && (input.status === 'received' || input.status === 'pending')
+      ? settlement.rentReceivableLkr > 0
+        ? 'pending'
+        : 'received'
+      : input.status
+
   const logRef = existing ? doc(db, LOGS, existing.id) : doc(collection(db, LOGS))
   const logId = logRef.id
 
@@ -206,8 +258,10 @@ export async function saveVehicleLog(
     businessDate: input.businessDate,
     vehicleId: input.vehicleId,
     accountId: input.accountId,
-    status: input.status,
+    status: effectiveStatus,
     vehicleRentLkr: rent,
+    rentCashReceivedLkr: settlement.rentCashReceivedLkr,
+    rentOffsetLkr: settlement.rentOffsetLkr,
     odometerReading: input.odometerReading,
     previousOdometerReading: resolution.previousOdometerReading,
     dayKm: resolution.dayKm,
@@ -250,6 +304,11 @@ export async function saveVehicleLog(
       category: normalizeCategory(`${input.accountId} Income`),
       amountLkr: rent,
       netImpactLkr: rent,
+      cashImpactLkr: settlement.rentCashReceivedLkr,
+      driverPaidLkr: null,
+      loanFundedLkr: null,
+      fundedByLoanId: null,
+      loanId: null,
       notes: `Vehicle rent ${input.vehicleId} ${input.businessDate}`,
       proofUrl: input.proofUrl ?? null,
       proofStoragePath: input.proofStoragePath ?? null,
@@ -397,6 +456,11 @@ async function recomputeNextLog(
       batch.update(doc(db, TXNS, next.linkedTransactionId), {
         amountLkr: next.vehicleRentLkr,
         netImpactLkr: next.vehicleRentLkr,
+        cashImpactLkr: resolveRentSettlement({
+          rentLkr: next.vehicleRentLkr,
+          status: next.status,
+          existing: next,
+        }).rentCashReceivedLkr,
         updatedAt: serverTimestamp(),
       })
     }

@@ -105,6 +105,13 @@ export interface VehicleLog extends BaseDoc {
   accountId: string
   status: LogStatus
   vehicleRentLkr: number
+  /**
+   * Phase 2 rent settlement. Optional: old/imported logs have neither field
+   * and behave as before (received = all cash, pending = nothing paid).
+   * rentReceivable is derived: rent - cash received - offset.
+   */
+  rentCashReceivedLkr?: number | null
+  rentOffsetLkr?: number | null
   odometerReading: number | null
   previousOdometerReading: number | null
   dayKm: number | null

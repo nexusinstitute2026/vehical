@@ -17,6 +17,9 @@ export const vehicleLogInputSchema = z
     accountId: z.string().min(1),
     status: z.enum(['received', 'pending', 'repair_day', 'leave']),
     vehicleRentLkr: z.number().min(0).max(10_000_000),
+    /** Phase 2 settlement split; absent/null = old defaults by status. */
+    rentCashReceivedLkr: z.number().min(0).max(10_000_000).nullable().optional(),
+    rentOffsetLkr: z.number().min(0).max(10_000_000).nullable().optional(),
     odometerReading: z.number().min(0).max(10_000_000).nullable(),
     manualDayKm: z.number().min(0).max(10_000).nullable(),
     notes: z.string().max(2000),
@@ -25,6 +28,15 @@ export const vehicleLogInputSchema = z
     includeInAccountsLedger: z.boolean(),
   })
   .superRefine((value, ctx) => {
+    const cash = value.rentCashReceivedLkr ?? 0
+    const offset = value.rentOffsetLkr ?? 0
+    if (cash + offset > value.vehicleRentLkr + 0.01) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['rentOffsetLkr'],
+        message: 'Cash received + deducted cannot be more than the rent.',
+      })
+    }
     if (value.manualDayKm !== null && value.notes.trim().length === 0) {
       ctx.addIssue({
         code: 'custom',
@@ -83,8 +95,10 @@ export const transactionInputSchema = z
       if (driverPaid !== null || loanFunded !== null || fundedBy !== null) {
         ctx.addIssue({ code: 'custom', path: ['driverPaidLkr'], message: 'Funding split is for expenses only.' })
       }
-      if (cash !== null && Math.abs(cash - value.amountLkr) > 0.01) {
-        ctx.addIssue({ code: 'custom', path: ['cashImpactLkr'], message: 'Income cash impact must equal the amount.' })
+      // Income cash may be partial (Phase 2 rent settled by offset/pending);
+      // the unpaid part is a receivable, never negative or above the amount.
+      if (cash !== null && (cash < 0 || cash > value.amountLkr + 0.01)) {
+        ctx.addIssue({ code: 'custom', path: ['cashImpactLkr'], message: 'Income cash impact must be between 0 and the amount.' })
       }
     } else if (cash !== null || driverPaid !== null || loanFunded !== null || fundedBy !== null) {
       const total = (driverPaid ?? 0) + Math.abs(cash ?? 0) + (loanFunded ?? 0)

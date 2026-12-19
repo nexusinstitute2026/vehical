@@ -76,8 +76,13 @@ function repaymentSplitFields(
  */
 function fundingFields(input: TransactionInput, amount: number) {
   if (input.type === 'income') {
+    // Cash may be partial for rent settled by offset / still pending.
+    const cash = input.cashImpactLkr == null ? amount : round2(input.cashImpactLkr)
+    if (cash < 0 || cash > amount) {
+      throw new AppError('invalid', 'Income cash impact must be between 0 and the amount')
+    }
     return {
-      cashImpactLkr: amount,
+      cashImpactLkr: cash,
       driverPaidLkr: null,
       loanFundedLkr: null,
       fundedByLoanId: null,

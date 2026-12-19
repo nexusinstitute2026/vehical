@@ -70,6 +70,17 @@ service cloud.firestore {
     // ------------------------------------------------------------------- shapes
     // Core fields shared by create and update (deletedAt is checked separately so
     // an admin/manager soft delete, which only sets deletedAt, still validates).
+    // Phase 2 rent settlement split. Absent/null on old rows. When present
+    // each part is >= 0 and cash + offset never exceed the rent; the rest
+    // is the derived receivable.
+    function validRentSettlement(data) {
+      let cash = data.get('rentCashReceivedLkr', null);
+      let offset = data.get('rentOffsetLkr', null);
+      return (cash == null || (cash is number && cash >= 0 && cash <= data.vehicleRentLkr))
+        && (offset == null || (offset is number && offset >= 0 && offset <= data.vehicleRentLkr))
+        && (cash == null ? 0 : cash) + (offset == null ? 0 : offset) <= data.vehicleRentLkr + 0.01;
+    }
+
     function logShape(data) {
       return data.businessDate is string
         && isBusinessDate(data.businessDate)
@@ -84,7 +95,8 @@ service cloud.firestore {
         && data.source in ['app', 'import']
         && data.createdBy is string
         && data.createdBy.size() > 0
-        && (data.linkedTransactionId == null || data.linkedTransactionId is string);
+        && (data.linkedTransactionId == null || data.linkedTransactionId is string)
+        && validRentSettlement(data);
     }
 
     function validLogCreate(data) {
@@ -121,7 +133,8 @@ service cloud.firestore {
     }
 
     // Phase 1 cash/funding fields. Absent/null on old rows. Income cash is
-    // the full amount and income never carries a funding split. For an
+    // 0..amount (Phase 2 rent may be settled by offset or still pending)
+    // and income never carries a funding split. For an
     // expense using funding fields:
     //   driverPaidLkr + abs(cashImpactLkr) + loanFundedLkr == amountLkr
     // loanFundedLkr and fundedByLoanId are both present or both absent.
@@ -137,7 +150,7 @@ service cloud.firestore {
         && ((loanFunded == null) == (fundedBy == null))
         && (data.type != 'income'
             || (driverPaid == null && loanFunded == null && fundedBy == null
-                && (cash == null || math.abs(cash - data.amountLkr) < 0.01)))
+                && (cash == null || (cash >= 0 && cash <= data.amountLkr + 0.01))))
         && (data.type != 'expense'
             || (cash == null && driverPaid == null && loanFunded == null && fundedBy == null)
             || (cash != null && cash <= 0
@@ -147,15 +160,27 @@ service cloud.firestore {
                     - data.amountLkr) < 0.01));
     }
 
-    // A driver's rent transaction never carries loan/funding fields; its
-    // cash is the full rent (Phase 2 offsets are admin/manager only).
-    function driverRentCashClean(data) {
+    // A driver's rent transaction never carries loan/funding fields. Its
+    // cash is the log's cash-received part (full rent when received, 0 when
+    // pending, less any manager-recorded offset the driver cannot change).
+    function driverRentCashClean(data, log) {
       let cash = data.get('cashImpactLkr', null);
+      let logCash = log.get('rentCashReceivedLkr', null);
       return data.get('loanId', null) == null
         && data.get('driverPaidLkr', null) == null
         && data.get('loanFundedLkr', null) == null
         && data.get('fundedByLoanId', null) == null
-        && (cash == null || cash == data.amountLkr);
+        && (cash == null
+            || cash == (logCash == null
+                ? (log.status == 'received' ? data.amountLkr : 0)
+                : logCash));
+    }
+
+    // Drivers never set a rent offset. On update they may only keep the
+    // offset a manager already recorded, unchanged.
+    function driverLogSettlementClean(data) {
+      let offset = data.get('rentOffsetLkr', null);
+      return offset == null || offset == 0;
     }
 
     function txnShape(data) {
@@ -312,7 +337,7 @@ service cloud.firestore {
         && data.accountId == log.accountId
         && data.amountLkr == log.vehicleRentLkr
         && data.netImpactLkr == data.amountLkr
-        && driverRentCashClean(data);
+        && driverRentCashClean(data, log);
     }
 
     // A driver editing their own log within the 12h window keeps the linked rent
@@ -345,7 +370,7 @@ service cloud.firestore {
         && data.accountId == log.accountId
         && data.amountLkr == log.vehicleRentLkr
         && data.netImpactLkr == data.amountLkr
-        && driverRentCashClean(data)
+        && driverRentCashClean(data, log)
         && request.time < resource.data.createdAt + duration.value(12, 'h');
     }
 
@@ -445,6 +470,7 @@ service cloud.firestore {
             && request.resource.data.createdAt == request.time
             && request.resource.data.source == 'app'
             && request.resource.data.includeInAccountsLedger == true
+            && driverLogSettlementClean(request.resource.data)
             && driverLogPairingValid(logId, request.resource.data));
 
       allow update: if resetMarkerAdminOnly() && ((isManager() && validLogUpdate(request.resource.data))
@@ -461,6 +487,9 @@ service cloud.firestore {
             && request.resource.data.deletedAt == null
             && request.resource.data.includeInAccountsLedger == true
             && request.time < resource.data.createdAt + duration.value(12, 'h')
+            && (driverLogSettlementClean(request.resource.data)
+                || request.resource.data.get('rentOffsetLkr', null)
+                    == resource.data.get('rentOffsetLkr', null))
             && driverLogPairingValid(logId, request.resource.data)
             && (resource.data.linkedTransactionId == null
                 || request.resource.data.linkedTransactionId != null

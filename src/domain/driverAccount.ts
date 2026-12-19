@@ -1,18 +1,23 @@
 import { round2 } from '@/domain/calc'
-import type { Transaction } from '@/types/models'
+import type { LogStatus, Transaction } from '@/types/models'
 
 /**
- * Phase 1 pure driver-account maths (plan H3). No page and no Firestore
- * collection yet — Phase 3 adds those. Everything is derived from records
- * that already exist, so there is no second manual ledger to keep in sync.
+ * Pure driver-account maths (plan H3/H4/H5). Balances are always derived
+ * from source records — driver-paid expenses, rent settlement on vehicle
+ * logs, and explicit driverAccountEntries — never stored, so edits and
+ * soft deletes recalculate everywhere. No second manual ledger.
  *
  * Sign convention: a positive balance means the business owes the driver.
+ * The security deposit is tracked separately and never counts as income.
  *
- * Phase 1 data: an expense the driver paid from his own money
- * (`driverPaidLkr`) increases what the business owes him. Later phases feed
- * the same function rent offsets (Phase 2), deposit/settlement entries
- * (Phase 3) — modelled here as optional inputs so Phase 2 validation can
- * call the real `driverOwed()` with no stub.
+ * Two different "owed" numbers matter and must not be conflated:
+ * - `payableOwed`: repair money + opening/adjustments owed TO the driver,
+ *   minus rent offsets and cash settlements. This is the ceiling for a new
+ *   rent offset or cash settlement (plan B7) — unpaid rent does not reduce
+ *   it, because offsetting that very rent is how it gets settled.
+ * - `owedToDriver`: payableOwed minus what the driver owes the business
+ *   (unpaid rent + opening/adjustment arrears, less deposit applied to
+ *   arrears). This is the net shown on the Driver Account page.
  */
 
 export type DriverTxnLike = Pick<
@@ -20,37 +25,44 @@ export type DriverTxnLike = Pick<
   'type' | 'amountLkr' | 'includeInAccountsLedger' | 'driverPaidLkr'
 > & { deletedAt?: unknown }
 
-/** Rent settled by deduction from money owed to the driver (Phase 2). */
-export interface RentOffsetLike {
+export interface RentLogLike {
+  id?: string
+  status?: LogStatus
+  vehicleRentLkr?: number
+  rentCashReceivedLkr?: number | null
   rentOffsetLkr?: number | null
+  /** Legacy Phase 1 test input; derived from the fields above when absent. */
   rentReceivableLkr?: number | null
   deletedAt?: unknown
 }
 
-/** Explicit driver-account entries (Phase 3 collection, modelled early). */
+export type DriverEntryKind =
+  | 'deposit_received'
+  | 'deposit_returned'
+  | 'deposit_applied'
+  | 'cash_settlement'
+  | 'opening_owed_to_driver'
+  | 'opening_driver_owes'
+  | 'opening_deposit_held'
+  | 'adjustment_owed_to_driver'
+  | 'adjustment_driver_owes'
+
 export interface DriverEntryLike {
-  kind:
-    | 'deposit_received'
-    | 'deposit_returned'
-    | 'deposit_applied'
-    | 'cash_settlement'
-    | 'opening_owed_to_driver'
-    | 'opening_driver_owes'
-    | 'opening_deposit_held'
-    | 'adjustment_owed_to_driver'
-    | 'adjustment_driver_owes'
+  kind: DriverEntryKind
   amountLkr: number
+  accountId?: string | null
+  appliedTo?: { kind: 'arrears' | 'damage_expense'; refId: string } | null
   deletedAt?: unknown
 }
 
 export interface DriverAccountInput {
   transactions?: DriverTxnLike[]
-  logs?: RentOffsetLike[]
+  logs?: RentLogLike[]
   entries?: DriverEntryLike[]
 }
 
 export interface DriverAccountSummary {
-  /** Driver-paid expenses not yet settled. */
+  /** Driver-paid expenses (the only source of repair money owed). */
   driverPaidTotal: number
   /** Rent deducted from money owed to the driver. */
   rentOffsetTotal: number
@@ -60,13 +72,22 @@ export interface DriverAccountSummary {
   openingOwedTotal: number
   /** Opening/adjustment amounts the driver owes the business. */
   driverOwesTotal: number
-  /** Unpaid rent the driver owes. */
+  /** Unpaid rent still owed by the driver (after deposit applied to arrears). */
   rentReceivableTotal: number
+  /** Deposit applied against rent arrears. */
+  depositAppliedToArrearsTotal: number
   /** Security deposit currently held (not income). */
   depositHeld: number
   /**
-   * Net owed to the driver, excluding the deposit (deposit is shown
-   * separately). Positive = business owes driver; negative = driver owes.
+   * Repair/opening money owed to the driver still unsettled — the ceiling
+   * for rent offsets and cash settlements. Deposit excluded.
+   */
+  payableOwed: number
+  /** Everything the driver owes the business (arrears + opening/adjustments). */
+  driverOwesBusiness: number
+  /**
+   * Net owed to the driver, excluding the deposit (shown separately).
+   * Positive = business owes driver; negative = driver owes business.
    */
   owedToDriver: number
   /** owedToDriver + depositHeld: everything the driver would get back. */
@@ -75,6 +96,102 @@ export interface DriverAccountSummary {
 
 function amount(value: number | null | undefined): number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0
+}
+
+/** Cash part of a day's rent. Old logs: received = full rent, else 0. */
+export function rentCashReceived(log: RentLogLike): number {
+  if (typeof log.rentCashReceivedLkr === 'number' && Number.isFinite(log.rentCashReceivedLkr)) {
+    return Math.max(0, log.rentCashReceivedLkr)
+  }
+  return log.status === 'received' ? amount(log.vehicleRentLkr) : 0
+}
+
+export function rentOffset(log: RentLogLike): number {
+  return amount(log.rentOffsetLkr)
+}
+
+/** Unpaid part of a day's rent: rent − cash − offset (never negative). */
+export function rentReceivable(log: RentLogLike): number {
+  if (
+    log.rentCashReceivedLkr == null &&
+    log.rentOffsetLkr == null &&
+    typeof log.rentReceivableLkr === 'number'
+  ) {
+    return amount(log.rentReceivableLkr)
+  }
+  const rent = amount(log.vehicleRentLkr)
+  if (rent === 0) return 0
+  // Repair/leave days carry no rent expectation on old rows.
+  if (
+    (log.status === 'repair_day' || log.status === 'leave') &&
+    log.rentCashReceivedLkr == null &&
+    log.rentOffsetLkr == null
+  ) {
+    return 0
+  }
+  return round2(Math.max(0, rent - rentCashReceived(log) - rentOffset(log)))
+}
+
+export interface RentSettlement {
+  rentCashReceivedLkr: number
+  rentOffsetLkr: number
+  rentReceivableLkr: number
+}
+
+/**
+ * Resolve how a day's rent was settled. Explicit admin/manager input wins;
+ * absent input preserves an existing settlement (driver edits must not wipe
+ * a manager's offset); otherwise the old defaults apply (received = all
+ * cash, pending/repair/leave = no cash). Cash + offset never exceed rent.
+ */
+export function resolveRentSettlement(input: {
+  rentLkr: number
+  status: LogStatus
+  rentCashReceivedLkr?: number | null
+  rentOffsetLkr?: number | null
+  existing?: RentLogLike | null
+}): RentSettlement {
+  const rent = round2(Math.max(0, input.rentLkr))
+  const hasCash = input.rentCashReceivedLkr != null
+  const hasOffset = input.rentOffsetLkr != null
+  let offset = hasOffset
+    ? round2(Math.max(0, input.rentOffsetLkr ?? 0))
+    : rentOffset(input.existing ?? {})
+  offset = Math.min(offset, rent)
+  let cash: number
+  if (hasCash) {
+    cash = round2(Math.max(0, input.rentCashReceivedLkr ?? 0))
+  } else if (input.existing && input.existing.rentCashReceivedLkr != null) {
+    cash = rentCashReceived(input.existing)
+  } else {
+    cash = input.status === 'received' ? rent - offset : 0
+  }
+  cash = Math.min(cash, round2(rent - offset))
+  return {
+    rentCashReceivedLkr: round2(cash),
+    rentOffsetLkr: round2(offset),
+    rentReceivableLkr: round2(rent - cash - offset),
+  }
+}
+
+/**
+ * Cash effect of a driver-account entry, computed from the entry directly
+ * (no linked transaction, so profit totals are never touched — plan C).
+ * Deposit received is cash in (held, not income); returning it or settling
+ * repair money in cash is cash out. Applied/opening/adjustment move no cash.
+ */
+export function driverEntryCashEffect(entry: DriverEntryLike): number {
+  if (entry.deletedAt) return 0
+  const value = amount(entry.amountLkr)
+  switch (entry.kind) {
+    case 'deposit_received':
+      return value
+    case 'deposit_returned':
+    case 'cash_settlement':
+      return -value
+    default:
+      return 0
+  }
 }
 
 export function driverAccountSummary(input: DriverAccountInput): DriverAccountSummary {
@@ -87,17 +204,25 @@ export function driverAccountSummary(input: DriverAccountInput): DriverAccountSu
   }
 
   let rentOffsetTotal = 0
-  let rentReceivableTotal = 0
+  let rentReceivableGross = 0
+  const receivableByLogId = new Map<string, number>()
   for (const log of input.logs ?? []) {
     if (log.deletedAt) continue
-    rentOffsetTotal += amount(log.rentOffsetLkr)
-    rentReceivableTotal += amount(log.rentReceivableLkr)
+    rentOffsetTotal += rentOffset(log)
+    const receivable = rentReceivable(log)
+    rentReceivableGross += receivable
+    if (log.id) receivableByLogId.set(log.id, receivable)
   }
 
   let cashSettledTotal = 0
   let openingOwedTotal = 0
   let driverOwesTotal = 0
   let depositHeld = 0
+  // Deposit applied to arrears reduces only the referenced day's receivable
+  // (plan H5), capped per referenced log so a double application in stored
+  // data can never drive arrears negative.
+  const appliedByRef = new Map<string, number>()
+  let appliedArrearsUncapped = 0
   for (const entry of input.entries ?? []) {
     if (entry.deletedAt) continue
     const value = amount(entry.amountLkr)
@@ -107,9 +232,17 @@ export function driverAccountSummary(input: DriverAccountInput): DriverAccountSu
         depositHeld += value
         break
       case 'deposit_returned':
-      case 'deposit_applied':
         depositHeld -= value
         break
+      case 'deposit_applied': {
+        depositHeld -= value
+        if (entry.appliedTo?.kind === 'arrears') {
+          const refId = entry.appliedTo.refId
+          appliedByRef.set(refId, (appliedByRef.get(refId) ?? 0) + value)
+          appliedArrearsUncapped += value
+        }
+        break
+      }
       case 'cash_settlement':
         cashSettledTotal += value
         break
@@ -123,14 +256,20 @@ export function driverAccountSummary(input: DriverAccountInput): DriverAccountSu
         break
     }
   }
+  let depositAppliedToArrearsTotal = 0
+  if (receivableByLogId.size > 0) {
+    for (const [refId, applied] of appliedByRef) {
+      depositAppliedToArrearsTotal += Math.min(applied, receivableByLogId.get(refId) ?? 0)
+    }
+  } else {
+    depositAppliedToArrearsTotal = Math.min(appliedArrearsUncapped, rentReceivableGross)
+  }
+  const rentReceivableTotal = Math.max(0, rentReceivableGross - depositAppliedToArrearsTotal)
 
-  const owedToDriver =
-    driverPaidTotal +
-    openingOwedTotal -
-    rentOffsetTotal -
-    cashSettledTotal -
-    driverOwesTotal -
-    rentReceivableTotal
+  const payableOwed =
+    driverPaidTotal + openingOwedTotal - rentOffsetTotal - cashSettledTotal
+  const driverOwesBusiness = driverOwesTotal + rentReceivableTotal
+  const owedToDriver = payableOwed - driverOwesBusiness
 
   return {
     driverPaidTotal: round2(driverPaidTotal),
@@ -139,7 +278,10 @@ export function driverAccountSummary(input: DriverAccountInput): DriverAccountSu
     openingOwedTotal: round2(openingOwedTotal),
     driverOwesTotal: round2(driverOwesTotal),
     rentReceivableTotal: round2(rentReceivableTotal),
+    depositAppliedToArrearsTotal: round2(depositAppliedToArrearsTotal),
     depositHeld: round2(depositHeld),
+    payableOwed: round2(payableOwed),
+    driverOwesBusiness: round2(driverOwesBusiness),
     owedToDriver: round2(owedToDriver),
     netWithDeposit: round2(owedToDriver + depositHeld),
   }
@@ -147,8 +289,16 @@ export function driverAccountSummary(input: DriverAccountInput): DriverAccountSu
 
 /**
  * Net amount the business currently owes the driver (deposit excluded).
- * Phase 2 rent-offset validation calls this: an offset may not exceed it.
  */
 export function driverOwed(input: DriverAccountInput): number {
   return driverAccountSummary(input).owedToDriver
+}
+
+/**
+ * Ceiling for a new rent offset / cash settlement: repair + opening money
+ * owed to the driver, minus offsets and settlements already made. Unpaid
+ * rent and the deposit never count towards it.
+ */
+export function driverPayableOwed(input: DriverAccountInput): number {
+  return driverAccountSummary(input).payableOwed
 }

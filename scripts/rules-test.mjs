@@ -590,6 +590,34 @@ async function main() {
     await pair.batch.commit()
   })
 
+  await denied('driver create log with a rent offset (manager only)', async () => {
+    const pair = linkedPairBatch(
+      driver,
+      `offset_log_${RUN}`,
+      { createdBy: driverUid, rentCashReceivedLkr: 0, rentOffsetLkr: 9500 },
+      { createdBy: driverUid, cashImpactLkr: 0 },
+    )
+    await pair.batch.commit()
+  })
+  await denied('driver rent txn cash must match the log cash part', async () => {
+    const pair = linkedPairBatch(
+      driver,
+      `cash_mismatch_log_${RUN}`,
+      { createdBy: driverUid, status: 'pending', rentCashReceivedLkr: 0, rentOffsetLkr: 0 },
+      { createdBy: driverUid, cashImpactLkr: 9500 },
+    )
+    await pair.batch.commit()
+  })
+  await allowed('driver create pending log + rent txn with cash impact 0', async () => {
+    const pair = linkedPairBatch(
+      driver,
+      `pending_log_${RUN}`,
+      { createdBy: driverUid, status: 'pending', rentCashReceivedLkr: 0, rentOffsetLkr: 0 },
+      { createdBy: driverUid, cashImpactLkr: 0 },
+    )
+    await pair.batch.commit()
+  })
+
   await allowed('driver edit own log within the 12h window', () =>
     updateDoc(doc(driver.db, 'vehicleLogs', driverLogId), { notes: 'edited by driver' }),
   )
@@ -936,6 +964,25 @@ async function main() {
       }),
     ),
   )
+  await allowed('manager create log settled by rent offset + linked txn cash 0', async () => {
+    const pair = linkedPairBatch(
+      manager,
+      `manager_offset_log_${RUN}`,
+      { createdBy: managerUid, rentCashReceivedLkr: 0, rentOffsetLkr: 9500 },
+      { createdBy: managerUid, cashImpactLkr: 0 },
+    )
+    await pair.batch.commit()
+  })
+  await allowed('manager create log with split settlement (cash + offset + receivable)', async () => {
+    const pair = linkedPairBatch(
+      manager,
+      `manager_split_log_${RUN}`,
+      { createdBy: managerUid, status: 'pending', rentCashReceivedLkr: 2000, rentOffsetLkr: 3000 },
+      { createdBy: managerUid, cashImpactLkr: 2000 },
+    )
+    await pair.batch.commit()
+  })
+
   await allowed('manager link an old repayment to a loan (loanId only update)', () =>
     updateDoc(doc(manager.db, 'transactions', `repayment_unknown_${RUN}`), { loanId }),
   )
@@ -1237,6 +1284,14 @@ async function main() {
       { type: 'expense', category: 'Maintenance', amountLkr: 10000, netImpactLkr: -10000, cashImpactLkr: 10000, driverPaidLkr: 0 },
     ],
     [
+      'income cash impact above amount',
+      { cashImpactLkr: 999999 },
+    ],
+    [
+      'income cash impact negative',
+      { cashImpactLkr: -1 },
+    ],
+    [
       'numeric loanId',
       {
         type: 'expense',
@@ -1262,6 +1317,9 @@ async function main() {
     ['bad businessDate', { businessDate: '24-11-2026' }],
     ['source not app/import', { source: 'sheet' }],
     ['deletedAt set on create', { deletedAt: new Date() }],
+    ['settlement cash + offset above rent', { rentCashReceivedLkr: 9000, rentOffsetLkr: 9000 }],
+    ['negative rent offset', { rentOffsetLkr: -1 }],
+    ['string rent cash received', { rentCashReceivedLkr: '9500' }],
   ]
   for (const [label, overrides] of badLogs) {
     await denied(`manager create log rejected — ${label}`, () =>
@@ -1283,6 +1341,9 @@ async function main() {
     ['bad startDate', { startDate: '15/01/2026' }],
     ['isActive not a bool', { isActive: 'yes' }],
     ['deletedAt set on create', { deletedAt: new Date() }],
+    ['settlement cash + offset above rent', { rentCashReceivedLkr: 9000, rentOffsetLkr: 9000 }],
+    ['negative rent offset', { rentOffsetLkr: -1 }],
+    ['string rent cash received', { rentCashReceivedLkr: '9500' }],
   ]
   for (const [label, overrides] of badLoans) {
     await denied(`manager create loan rejected — ${label}`, () =>
@@ -1310,6 +1371,9 @@ async function main() {
     ['bad snoozedUntil', { snoozedUntil: 'tomorrow' }],
     ['completedAt not a timestamp', { completedAt: 'done' }],
     ['deletedAt set on create', { deletedAt: new Date() }],
+    ['settlement cash + offset above rent', { rentCashReceivedLkr: 9000, rentOffsetLkr: 9000 }],
+    ['negative rent offset', { rentOffsetLkr: -1 }],
+    ['string rent cash received', { rentCashReceivedLkr: '9500' }],
   ]
   for (const [label, overrides] of badReminders) {
     await denied(`manager create reminder rejected — ${label}`, () =>
@@ -1331,6 +1395,9 @@ async function main() {
     ['string app total', { kind: 'month', warningId: null, month: '2026-12', appIncomeLkr: '165500' }],
     ['bad checkedDate', { kind: 'month', warningId: null, month: '2026-12', checkedDate: '17/12/2026' }],
     ['deletedAt set on create', { deletedAt: new Date() }],
+    ['settlement cash + offset above rent', { rentCashReceivedLkr: 9000, rentOffsetLkr: 9000 }],
+    ['negative rent offset', { rentOffsetLkr: -1 }],
+    ['string rent cash received', { rentCashReceivedLkr: '9500' }],
   ]
   for (const [label, overrides] of badDataChecks) {
     await denied(`manager create data check rejected — ${label}`, () =>

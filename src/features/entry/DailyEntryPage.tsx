@@ -122,6 +122,25 @@ function DailyEntryForm({
   const [manualKmInput, setManualKmInput] = useState(() =>
     log?.dayKmSource === 'manual' && log.dayKm !== null ? String(log.dayKm) : '',
   )
+  const [settlementMode, setSettlementMode] = useState<
+    'cash' | 'deduct' | 'not_paid' | 'split'
+  >(() => {
+    if (initialStatus === 'received') return 'cash'
+    if (!log) return 'cash'
+    const offset = log.rentOffsetLkr ?? 0
+    const cash = log.rentCashReceivedLkr ?? (log.status === 'received' ? log.vehicleRentLkr : 0)
+    if (offset > 0 && cash > 0) return 'split'
+    if (offset > 0 && offset >= log.vehicleRentLkr) return 'deduct'
+    if (offset > 0) return 'split'
+    if (cash === 0 && log.vehicleRentLkr > 0) return 'not_paid'
+    return 'cash'
+  })
+  const [settlementCashInput, setSettlementCashInput] = useState(() =>
+    log?.rentCashReceivedLkr != null ? String(log.rentCashReceivedLkr) : '',
+  )
+  const [settlementDeductInput, setSettlementDeductInput] = useState(() =>
+    log?.rentOffsetLkr != null ? String(log.rentOffsetLkr) : '',
+  )
   const [notes, setNotes] = useState(() => log?.notes ?? '')
   const [proof, setProof] = useState<ProofValue>(() =>
     log ? { url: log.proofUrl ?? null, path: log.proofStoragePath ?? null } : EMPTY_PROOF,
@@ -200,6 +219,8 @@ function DailyEntryForm({
       odometerReading: t('entry.odometerInvalid'),
       manualDayKm: t('entry.dayKmInvalid'),
       notes: manual ? t('entry.manualReasonRequired') : t('error.invalid'),
+      rentOffsetLkr: t('entry.settlementInvalid'),
+      rentCashReceivedLkr: t('entry.settlementInvalid'),
       proofUrl: t('entry.proofUrlInvalid'),
     }
     const out: Record<string, string> = {}
@@ -224,7 +245,35 @@ function DailyEntryForm({
       nextErrors.businessDate = t('entry.dateLocked')
     }
 
+    const settlementAmounts = (() => {
+      if (isDriver || rent === null || status === 'repair_day' || status === 'leave') {
+        return { rentCashReceivedLkr: undefined, rentOffsetLkr: undefined }
+      }
+      switch (settlementMode) {
+        case 'cash':
+          return { rentCashReceivedLkr: rent, rentOffsetLkr: 0 }
+        case 'deduct':
+          return { rentCashReceivedLkr: 0, rentOffsetLkr: rent }
+        case 'not_paid':
+          return { rentCashReceivedLkr: 0, rentOffsetLkr: 0 }
+        case 'split':
+          return {
+            rentCashReceivedLkr: parseNumberInput(settlementCashInput) ?? 0,
+            rentOffsetLkr: parseNumberInput(settlementDeductInput) ?? 0,
+          }
+      }
+    })()
+    if (
+      settlementAmounts.rentCashReceivedLkr !== undefined &&
+      settlementAmounts.rentOffsetLkr !== undefined &&
+      rent !== null &&
+      settlementAmounts.rentCashReceivedLkr + settlementAmounts.rentOffsetLkr > rent + 0.01
+    ) {
+      nextErrors.rentOffsetLkr = t('entry.settlementInvalid')
+    }
+
     const candidate = {
+      ...settlementAmounts,
       businessDate,
       vehicleId: effectiveVehicleId,
       accountId,
@@ -293,6 +342,9 @@ function DailyEntryForm({
         setNotes('')
         setProof(EMPTY_PROOF)
         setStatus('received')
+        setSettlementMode('cash')
+        setSettlementCashInput('')
+        setSettlementDeductInput('')
       }
     } catch (reason) {
       const appError = toAppError(reason)
@@ -323,6 +375,15 @@ function DailyEntryForm({
         case 'not_found':
           setSaveError(t('entry.notFound'))
           break
+        case 'offset_exceeds_owed': {
+          const owed = appError.details?.owedLkr
+          setSaveError(
+            t('entry.offsetExceedsOwed', {
+              amount: formatLkr(typeof owed === 'number' ? owed : null),
+            }),
+          )
+          break
+        }
         case 'invalid':
           setSaveError(t('error.invalid'))
           break
@@ -540,6 +601,97 @@ function DailyEntryForm({
               />
               <FieldError message={errors.vehicleRentLkr} />
             </div>
+
+            {!isDriver && (status === 'received' || status === 'pending') && (
+              <div className="sm:col-span-2">
+                <p className="label">{t('entry.settlement')}</p>
+                <div className="flex flex-wrap gap-1.5" role="group" aria-label={t('entry.settlement')}>
+                  {(
+                    [
+                      ['cash', 'entry.settlementCash'],
+                      ['deduct', 'entry.settlementDeduct'],
+                      ['not_paid', 'entry.settlementNotPaid'],
+                      ['split', 'entry.settlementSplit'],
+                    ] as const
+                  ).map(([mode, labelKey]) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      aria-pressed={settlementMode === mode}
+                      disabled={formDisabled}
+                      onClick={() => setSettlementMode(mode)}
+                      className={
+                        settlementMode === mode
+                          ? 'btn-primary min-h-9 px-3 text-xs'
+                          : 'btn-secondary min-h-9 px-3 text-xs'
+                      }
+                    >
+                      {t(labelKey)}
+                    </button>
+                  ))}
+                </div>
+                {settlementMode === 'split' && (
+                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="label text-xs" htmlFor="entry-settlement-cash">
+                        {t('entry.settlementCashAmount')}
+                      </label>
+                      <input
+                        id="entry-settlement-cash"
+                        type="text"
+                        inputMode="decimal"
+                        autoComplete="off"
+                        className="input tnum"
+                        placeholder="0"
+                        value={settlementCashInput}
+                        disabled={formDisabled}
+                        onChange={(event) => setSettlementCashInput(event.target.value)}
+                      />
+                    </div>
+                    <div>
+                      <label className="label text-xs" htmlFor="entry-settlement-deduct">
+                        {t('entry.settlementDeductAmount')}
+                      </label>
+                      <input
+                        id="entry-settlement-deduct"
+                        type="text"
+                        inputMode="decimal"
+                        autoComplete="off"
+                        className="input tnum"
+                        placeholder="0"
+                        value={settlementDeductInput}
+                        disabled={formDisabled}
+                        onChange={(event) => setSettlementDeductInput(event.target.value)}
+                      />
+                    </div>
+                  </div>
+                )}
+                <p className="mt-1.5 text-xs text-ink-500">{t('entry.settlementHelp')}</p>
+                {rentNumber !== null &&
+                  rentNumber > 0 &&
+                  (() => {
+                    const cashPart =
+                      settlementMode === 'cash'
+                        ? rentNumber
+                        : settlementMode === 'split'
+                          ? (parseNumberInput(settlementCashInput) ?? 0)
+                          : 0
+                    const deductPart =
+                      settlementMode === 'deduct'
+                        ? rentNumber
+                        : settlementMode === 'split'
+                          ? (parseNumberInput(settlementDeductInput) ?? 0)
+                          : 0
+                    const stillOwed = Math.max(0, rentNumber - cashPart - deductPart)
+                    return stillOwed > 0 ? (
+                      <p className="mt-1 text-xs font-medium text-warning">
+                        {t('entry.settlementStillOwed', { amount: formatLkr(stillOwed) })}
+                      </p>
+                    ) : null
+                  })()}
+                <FieldError message={errors.rentOffsetLkr} />
+              </div>
+            )}
 
             <div>
               <label className="label" htmlFor="entry-odometer">
