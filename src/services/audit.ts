@@ -13,6 +13,19 @@ import type { AuditLog } from '@/types/models'
 
 const AUDIT = 'auditLogs'
 
+function stripUndefined(value: unknown): unknown {
+  if (value === undefined) return null
+  if (Array.isArray(value)) return value.map(stripUndefined)
+  if (value && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype) {
+    const out: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(value)) {
+      if (v !== undefined) out[k] = stripUndefined(v)
+    }
+    return out
+  }
+  return value
+}
+
 /** Rate changes, imports, rollbacks and deletes are recorded here. */
 export async function writeAudit(entry: {
   actorUid: string
@@ -28,8 +41,8 @@ export async function writeAudit(entry: {
       action: entry.action,
       collection: entry.collection,
       docId: entry.docId,
-      before: entry.before ?? null,
-      after: entry.after ?? null,
+      before: stripUndefined(entry.before ?? null),
+      after: stripUndefined(entry.after ?? null),
       at: serverTimestamp(),
     })
   } catch (error) {
