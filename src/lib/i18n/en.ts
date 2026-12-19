@@ -1019,6 +1019,31 @@ export const en = {
   'settings.resetPartial':
     'Removal stopped part-way: {removed} records were removed. Press remove again to finish — already removed records are skipped.',
   'settings.resetFailed': 'The old data could not be removed. Nothing was changed; try again.',
+
+  // Phase 5: Home three numbers + account balances
+  'home.cashBalance': 'Cash balance',
+  'home.cashMovement': 'Cash movement',
+  'home.cashBalanceHint': 'All accounts, today. Opening balance + cash in − cash out.',
+  'home.cashMovementHint':
+    'Opening balance not set for {count} account(s), so this is cash movement since records began — not the bank balance. Set it in Settings → Accounts.',
+  'home.moneyOwed': 'Money owed',
+  'home.moneyOwedHint': 'Loans remaining + driver account. Tap a line for detail.',
+  'home.owedLoans': 'Loans remaining',
+  'home.owedDriver': 'Driver account (incl. deposit)',
+  'home.owedOverpaid': 'Loans overpaid by {amount}',
+  'home.profitDetail': 'Earned {earned} · Spent {spent} · Borrowed in {borrowed}',
+  'home.periodCashLeft': 'Cash movement this period: {amount}',
+  'ledger.cashBalance': 'Cash balance today',
+  'ledger.cashBalanceNote':
+    'Cash balance = opening balance + cash movement since that date. Accounts without an opening balance show movement only.',
+  'ledger.noOpeningBalance': 'No opening balance set',
+  'settings.openingBalance': 'Opening balance (LKR)',
+  'settings.openingBalanceDate': 'Opening date',
+  'settings.openingBalanceHelp':
+    'Real balance at the start of that date, before that day’s records. Records from that date are added on top. Take a backup first and check the real bank/cash amount.',
+  'settings.openingBalanceSaved': 'Opening balance saved.',
+  'settings.openingBalanceInvalid': 'Enter both the opening balance and its date, or leave both empty.',
+  'settings.saveOpeningBalance': 'Save opening balance',
 } as const
 
 export type MessageKey = keyof typeof en

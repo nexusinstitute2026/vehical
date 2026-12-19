@@ -1023,4 +1023,29 @@ export const si: Record<MessageKey, string> = {
   'settings.resetPartial':
     'ඉවත් කිරීම මැද නැවතුණි: වාර්තා {removed}ක් ඉවත් විය. අවසන් කිරීමට නැවත ඉවත් කරන්න ඔබන්න — දැනටමත් ඉවත් කළ වාර්තා මඟ හැරේ.',
   'settings.resetFailed': 'පැරණි දත්ත ඉවත් කිරීමට නොහැකි විය. කිසිවක් වෙනස් නොවීය; නැවත උත්සාහ කරන්න.',
+  // Phase 5: Home three numbers + account balances
+  'home.cashBalance': 'මුදල් ශේෂය',
+  'home.cashMovement': 'මුදල් චලනය',
+  'home.cashBalanceHint': 'සියලු ගිණුම්, අද වන විට. ආරම්භක ශේෂය + ලැබුණු මුදල − ගෙවූ මුදල.',
+  'home.cashMovementHint':
+    'ගිණුම් {count}කට ආරම්භක ශේෂය දමා නැත. එබැවින් මෙය වාර්තා පටන් ගත් දා සිට මුදල් චලනයයි — බැංකු ශේෂය නොවේ. Settings → Accounts වලින් දාන්න.',
+  'home.moneyOwed': 'ගෙවන්න තියෙන මුදල',
+  'home.moneyOwedHint': 'ඉතිරි ණය + රියදුරු ගිණුම. විස්තර සඳහා පේළිය ඔබන්න.',
+  'home.owedLoans': 'ඉතිරි ණය',
+  'home.owedDriver': 'රියදුරු ගිණුම (තැන්පතුව ඇතුළුව)',
+  'home.owedOverpaid': 'ණය {amount}කින් වැඩියෙන් ගෙවා ඇත',
+  'home.profitDetail': 'උපැයූ {earned} · වියදම් {spent} · ණයට ලැබුණු {borrowed}',
+  'home.periodCashLeft': 'මෙම කාලයේ මුදල් චලනය: {amount}',
+  'ledger.cashBalance': 'අද මුදල් ශේෂය',
+  'ledger.cashBalanceNote':
+    'මුදල් ශේෂය = ආරම්භක ශේෂය + එම දිනයේ සිට මුදල් චලනය. ආරම්භක ශේෂය නැති ගිණුම්වල පෙන්වන්නේ චලනය පමණි.',
+  'ledger.noOpeningBalance': 'ආරම්භක ශේෂය දමා නැත',
+  'settings.openingBalance': 'ආරම්භක ශේෂය (රු.)',
+  'settings.openingBalanceDate': 'ආරම්භක දිනය',
+  'settings.openingBalanceHelp':
+    'එම දිනය ආරම්භයේ, එදින වාර්තාවලට පෙර තිබූ සැබෑ ශේෂය. එම දිනයේ සිට වාර්තා එයට එකතු වේ. පළමුව backup එකක් ගෙන සැබෑ බැංකු/මුදල් ගාණ පරීක්ෂා කරන්න.',
+  'settings.openingBalanceSaved': 'ආරම්භක ශේෂය සුරකින ලදී.',
+  'settings.openingBalanceInvalid': 'ආරම්භක ශේෂය සහ දිනය දෙකම දාන්න, නැත්නම් දෙකම හිස්ව තබන්න.',
+  'settings.saveOpeningBalance': 'ආරම්භක ශේෂය සුරකින්න',
+
 }

@@ -19,7 +19,8 @@ import { errorMessageKey } from '@/components/errorMessage'
 import { useAsyncData } from '@/hooks/useAsync'
 import { filterAccountTransactions } from '@/domain/accounts'
 import { accountSummary } from '@/domain/ledger'
-import { formatBusinessDate, isWithinRange } from '@/lib/dates'
+import { accountCashBalances } from '@/domain/balances'
+import { formatBusinessDate, isWithinRange, todayBusinessDate } from '@/lib/dates'
 import { formatLkr, formatPercent, formatSignedLkr } from '@/lib/format'
 import { useI18n } from '@/lib/i18n'
 import { listAccounts } from '@/services/catalog'
@@ -91,12 +92,14 @@ export function LedgerPage() {
   }, [searchParams, setSearchParams])
 
   const query = useAsyncData(async () => {
-    const [accounts, txns, driverEntries] = await Promise.all([
+    const [accounts, txns, driverEntries, allTxns] = await Promise.all([
       listAccounts(true),
       listTransactionsInRange({ from, to }),
       listDriverEntries(),
+      // Phase 5 cash balance is as of today over all records, not the period.
+      listTransactionsInRange({ from: null, to: null }),
     ])
-    return { accounts, txns, driverEntries }
+    return { accounts, txns, driverEntries, allTxns }
   }, [from, to, refreshKey])
 
   const accounts = query.data?.accounts ?? EMPTY_ACCOUNTS
@@ -127,6 +130,21 @@ export function LedgerPage() {
         ),
       ),
     [accounts, allTxns, query.data?.driverEntries, from, to],
+  )
+
+  const cashBalances = useMemo(
+    () =>
+      accountCashBalances(
+        accounts,
+        query.data?.allTxns ?? [],
+        query.data?.driverEntries ?? [],
+        todayBusinessDate(),
+      ),
+    [accounts, query.data?.allTxns, query.data?.driverEntries],
+  )
+  const balanceByAccount = useMemo(
+    () => new Map(cashBalances.rows.map((row) => [row.accountId, row])),
+    [cashBalances],
   )
 
   const categoryOptions = useMemo(() => {
@@ -380,7 +398,8 @@ export function LedgerPage() {
                 {t('ledger.summary')}
               </h2>
               <p className="mt-0.5 text-sm text-ink-500">
-                {t('ledger.tapAccount')} {t('dashboard.preLedgerNote')}
+                {t('ledger.tapAccount')} {t('dashboard.preLedgerNote')}{' '}
+                {t('ledger.cashBalanceNote')}
               </p>
             </div>
 
@@ -393,6 +412,7 @@ export function LedgerPage() {
                     <th className="th text-right">{t('ledger.moneyIn')}</th>
                     <th className="th text-right">{t('ledger.moneyOut')}</th>
                     <th className="th text-right">{t('ledger.balance')}</th>
+                    <th className="th text-right">{t('ledger.cashBalance')}</th>
                     <th className="th text-right">{t('common.count')}</th>
                     <th className="th text-right">{t('ledger.incomeShare')}</th>
                   </tr>
@@ -442,6 +462,27 @@ export function LedgerPage() {
                         >
                           {formatLkr(row.net)}
                         </td>
+                        <td
+                          className={`td tnum text-right font-semibold ${
+                            (isTotal
+                              ? cashBalances.total
+                              : (balanceByAccount.get(row.accountId)?.balance ?? 0)) < 0
+                              ? 'text-danger'
+                              : 'text-ink-900'
+                          }`}
+                        >
+                          {formatLkr(
+                            isTotal
+                              ? cashBalances.total
+                              : (balanceByAccount.get(row.accountId)?.balance ?? 0),
+                          )}
+                          {!isTotal &&
+                            !balanceByAccount.get(row.accountId)?.hasOpeningBalance && (
+                              <span className="block text-[11px] font-normal text-warning">
+                                {t('ledger.noOpeningBalance')}
+                              </span>
+                            )}
+                        </td>
                         <td className="td tnum text-right">{row.count}</td>
                         <td className="td tnum text-right text-ink-700">
                           {formatPercent(row.incomeSharePct)}
@@ -487,6 +528,22 @@ export function LedgerPage() {
                         <span className="tnum font-medium text-danger">
                           {formatLkr(row.expenses)}
                         </span>
+                      </span>
+                      <span>
+                        {t('ledger.cashBalance')}:{' '}
+                        <span className="tnum font-semibold text-ink-900">
+                          {formatLkr(
+                            isTotal
+                              ? cashBalances.total
+                              : (balanceByAccount.get(row.accountId)?.balance ?? 0),
+                          )}
+                        </span>
+                        {!isTotal &&
+                          !balanceByAccount.get(row.accountId)?.hasOpeningBalance && (
+                            <span className="ml-1 text-warning">
+                              ({t('ledger.noOpeningBalance')})
+                            </span>
+                          )}
                       </span>
                       <span className="tnum">
                         {row.count} · {formatPercent(row.incomeSharePct)}

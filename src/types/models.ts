@@ -65,6 +65,14 @@ export interface Account {
   name: string
   type: AccountType
   isActive: boolean
+  /**
+   * Phase 5 opening balance: real balance at the START of
+   * openingBalanceDate, before that day's records. Both absent/null =
+   * not set; the app then shows cash movement only, never a fake balance.
+   * Settings data: kept by Remove-old-data reset, included in Backup.
+   */
+  openingBalanceLkr?: number | null
+  openingBalanceDate?: string | null
 }
 
 /** The four numbers of the driver-economics calculation, all derived from dayKm + rent. */

@@ -24,6 +24,7 @@ import {
   createVehicle,
   listVehicles,
   setAccountActive,
+  updateAccountOpeningBalance,
   setVehicleActive,
   updateVehicleDepositTarget,
   updateVehicleDriverPhone,
@@ -409,6 +410,11 @@ function AccountsSection() {
   const [id, setId] = useState('')
   const [name, setName] = useState('')
   const [type, setType] = useState<AccountType>('cash')
+  const [openingBalance, setOpeningBalance] = useState('')
+  const [openingDate, setOpeningDate] = useState('')
+  const [openingEdits, setOpeningEdits] = useState<
+    Record<string, { amount: string; date: string }>
+  >({})
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [banner, setBanner] = useState<Banner | null>(null)
   const [saving, setSaving] = useState(false)
@@ -417,7 +423,14 @@ function AccountsSection() {
   async function onSubmit(event: FormEvent) {
     event.preventDefault()
     setBanner(null)
-    const parsed = accountInputSchema.safeParse({ id: id.trim(), name: name.trim(), type })
+    const parsed = accountInputSchema.safeParse({
+      id: id.trim(),
+      name: name.trim(),
+      type,
+      openingBalanceLkr:
+        openingBalance.trim() === '' ? null : parseNumberInput(openingBalance),
+      openingBalanceDate: openingDate.trim() === '' ? null : openingDate.trim(),
+    })
     if (!parsed.success) {
       const raw = fieldErrors(parsed.error)
       const next: Record<string, string> = {}
@@ -427,7 +440,9 @@ function AccountsSection() {
             ? t('settings.accountIdInvalid')
             : key === 'name'
               ? t('settings.accountNameRequired')
-              : t('error.invalid')
+              : key.startsWith('openingBalance')
+                ? t('settings.openingBalanceInvalid')
+                : t('error.invalid')
       }
       setErrors(next)
       return
@@ -439,6 +454,8 @@ function AccountsSection() {
       setId('')
       setName('')
       setType('cash')
+      setOpeningBalance('')
+      setOpeningDate('')
       setBanner({ tone: 'success', text: t('settings.accountAdded') })
       query.reload()
     } catch (reason) {
@@ -453,6 +470,31 @@ function AccountsSection() {
     setBusyId(account.id)
     try {
       await setAccountActive(account.id, account.isActive === false)
+      query.reload()
+    } catch (reason) {
+      setBanner({ tone: 'error', text: errorText(t, reason, 'settings.accountError') })
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  async function saveOpening(account: Account) {
+    const edit = openingEdits[account.id] ?? {
+      amount:
+        account.openingBalanceLkr == null ? '' : String(account.openingBalanceLkr),
+      date: account.openingBalanceDate ?? '',
+    }
+    const amount = edit.amount.trim() === '' ? null : parseNumberInput(edit.amount)
+    const date = edit.date.trim() === '' ? null : edit.date.trim()
+    if ((amount === null) !== (date === null) || (edit.amount.trim() !== '' && amount === null)) {
+      setBanner({ tone: 'error', text: t('settings.openingBalanceInvalid') })
+      return
+    }
+    setBanner(null)
+    setBusyId(account.id)
+    try {
+      await updateAccountOpeningBalance(account.id, amount, date)
+      setBanner({ tone: 'success', text: t('settings.openingBalanceSaved') })
       query.reload()
     } catch (reason) {
       setBanner({ tone: 'error', text: errorText(t, reason, 'settings.accountError') })
@@ -479,23 +521,99 @@ function AccountsSection() {
           <EmptyState title={t('settings.noAccounts')} />
         ) : (
           <ul className="divide-y divide-line rounded-xl border border-line">
-            {accounts.map((account) => (
-              <li key={account.id} className="flex flex-wrap items-center justify-between gap-3 p-3">
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-ink-900">{account.name}</p>
-                  <p className="text-xs text-ink-500">
-                    <span className="font-mono">{account.id}</span> · {t(accountTypeLabelKey(account.type))}
-                  </p>
-                </div>
-                <ActiveToggle
-                  active={account.isActive !== false}
-                  busy={busyId === account.id}
-                  onClick={() => void toggle(account)}
-                />
-              </li>
-            ))}
+            {accounts.map((account) => {
+              const edit = openingEdits[account.id] ?? {
+                amount:
+                  account.openingBalanceLkr == null
+                    ? ''
+                    : String(account.openingBalanceLkr),
+                date: account.openingBalanceDate ?? '',
+              }
+              return (
+                <li key={account.id} className="space-y-3 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-ink-900">{account.name}</p>
+                      <p className="text-xs text-ink-500">
+                        <span className="font-mono">{account.id}</span> ·{' '}
+                        {t(accountTypeLabelKey(account.type))}
+                        {account.openingBalanceLkr != null &&
+                          account.openingBalanceDate && (
+                            <>
+                              {' · '}
+                              {t('settings.openingBalance')}:{' '}
+                              <span className="tnum">
+                                {formatLkr(account.openingBalanceLkr)}
+                              </span>{' '}
+                              ({account.openingBalanceDate})
+                            </>
+                          )}
+                      </p>
+                    </div>
+                    <ActiveToggle
+                      active={account.isActive !== false}
+                      busy={busyId === account.id}
+                      onClick={() => void toggle(account)}
+                    />
+                  </div>
+                  <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+                    <div>
+                      <label
+                        className="label text-xs"
+                        htmlFor={`opening-amount-${account.id}`}
+                      >
+                        {t('settings.openingBalance')}
+                      </label>
+                      <input
+                        id={`opening-amount-${account.id}`}
+                        type="number"
+                        inputMode="decimal"
+                        className="input tnum"
+                        value={edit.amount}
+                        onChange={(event) =>
+                          setOpeningEdits((prev) => ({
+                            ...prev,
+                            [account.id]: { ...edit, amount: event.target.value },
+                          }))
+                        }
+                      />
+                    </div>
+                    <div>
+                      <label
+                        className="label text-xs"
+                        htmlFor={`opening-date-${account.id}`}
+                      >
+                        {t('settings.openingBalanceDate')}
+                      </label>
+                      <input
+                        id={`opening-date-${account.id}`}
+                        type="date"
+                        className="input"
+                        value={edit.date}
+                        onChange={(event) =>
+                          setOpeningEdits((prev) => ({
+                            ...prev,
+                            [account.id]: { ...edit, date: event.target.value },
+                          }))
+                        }
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      className="btn-secondary min-h-11"
+                      disabled={busyId === account.id}
+                      onClick={() => void saveOpening(account)}
+                    >
+                      {t('settings.saveOpeningBalance')}
+                    </button>
+                  </div>
+                </li>
+              )
+            })}
           </ul>
         )}
+
+        <p className="text-xs text-ink-500">{t('settings.openingBalanceHelp')}</p>
 
         <form onSubmit={onSubmit} noValidate className="rounded-xl bg-brand-50 p-3 sm:p-4">
           <h3 className="mb-3 text-sm font-semibold text-ink-900">{t('settings.addAccount')}</h3>
@@ -549,6 +667,35 @@ function AccountsSection() {
                   </option>
                 ))}
               </select>
+            </div>
+          </div>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className="label text-xs" htmlFor="account-opening-balance">
+                {t('settings.openingBalance')}
+              </label>
+              <input
+                id="account-opening-balance"
+                type="number"
+                inputMode="decimal"
+                className="input tnum"
+                value={openingBalance}
+                onChange={(event) => setOpeningBalance(event.target.value)}
+              />
+              <FieldError message={errors.openingBalanceLkr} />
+            </div>
+            <div>
+              <label className="label text-xs" htmlFor="account-opening-date">
+                {t('settings.openingBalanceDate')}
+              </label>
+              <input
+                id="account-opening-date"
+                type="date"
+                className="input"
+                value={openingDate}
+                onChange={(event) => setOpeningDate(event.target.value)}
+              />
+              <FieldError message={errors.openingBalanceDate} />
             </div>
           </div>
           <button type="submit" className="btn-primary mt-3 w-full sm:w-auto" disabled={saving}>
@@ -816,6 +963,8 @@ function VehiclesSection() {
             ))}
           </ul>
         )}
+
+        <p className="text-xs text-ink-500">{t('settings.openingBalanceHelp')}</p>
 
         <form onSubmit={onSubmit} noValidate className="rounded-xl bg-brand-50 p-3 sm:p-4">
           <h3 className="mb-3 text-sm font-semibold text-ink-900">{t('settings.addVehicle')}</h3>

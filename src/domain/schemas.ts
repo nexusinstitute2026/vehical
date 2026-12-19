@@ -243,16 +243,36 @@ export const ratesInputSchema = z.object({
 
 export type RatesInput = z.infer<typeof ratesInputSchema>
 
-export const accountInputSchema = z.object({
-  id: z
-    .string()
-    .trim()
-    .min(2)
-    .max(24)
-    .regex(/^[A-Za-z0-9_-]+$/, 'Letters, numbers, dash and underscore only'),
-  name: z.string().trim().min(1).max(60),
-  type: z.enum(['vehicle', 'loan', 'investment', 'cash']),
-})
+export const accountInputSchema = z
+  .object({
+    id: z
+      .string()
+      .trim()
+      .min(2)
+      .max(24)
+      .regex(/^[A-Za-z0-9_-]+$/, 'Letters, numbers, dash and underscore only'),
+    name: z.string().trim().min(1).max(60),
+    type: z.enum(['vehicle', 'loan', 'investment', 'cash']),
+    /** Phase 5: both set or both null. Negative allows an overdraft. */
+    openingBalanceLkr: z
+      .number()
+      .min(-100_000_000)
+      .max(100_000_000)
+      .nullable()
+      .optional(),
+    openingBalanceDate: businessDate.nullable().optional(),
+  })
+  .superRefine((value, ctx) => {
+    const hasAmount = value.openingBalanceLkr != null
+    const hasDate = value.openingBalanceDate != null
+    if (hasAmount !== hasDate) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['openingBalanceDate'],
+        message: 'Enter both the opening balance and its date, or leave both empty.',
+      })
+    }
+  })
 
 export type AccountInput = z.infer<typeof accountInputSchema>
 

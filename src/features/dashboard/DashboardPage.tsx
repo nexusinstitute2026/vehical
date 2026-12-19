@@ -10,7 +10,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
-import { Badge, EmptyState, ErrorState, KpiCard, LoadingState, PageHeader } from '@/components/ui'
+import { Badge, EmptyState, ErrorState, LoadingState, PageHeader } from '@/components/ui'
 import { Icon, type IconName } from '@/components/icons'
 import { MonthSelector } from '@/components/MonthSelector'
 import { currentMonthKey, monthRange } from '@/components/monthPeriod'
@@ -28,6 +28,8 @@ import {
   missingAggregateIsOnlyYesterday,
 } from '@/domain/reminders'
 import { trueProfit, vehicleTotals } from '@/domain/ledger'
+import { accountCashBalances, moneyOwedSummary } from '@/domain/balances'
+import { driverAccountSummary } from '@/domain/driverAccount'
 import { whatsappReminderUrl } from '@/domain/driver'
 import { formatKm, formatLiters, formatLkr, formatLkrCompact, formatNumber } from '@/lib/format'
 import { addDays, formatBusinessDate, isWithinRange, todayBusinessDate } from '@/lib/dates'
@@ -146,13 +148,12 @@ function Panel({
 }
 
 /**
- * Home (Phase 5, spec 5.1; Phase 7 true profit). Order: Earned / Spent /
- * Borrowed-in, then the two profit numbers (Business profit and Cash left,
- * replacing the single Profit), Needs attention, one chart (earned vs spent
- * per day), last 5 records. The vehicle/driver summary from the owner's
- * dashboard redesign is kept after those, where it does not conflict. The
- * shared period defaults to the current month on a fresh device and
- * otherwise keeps the owner's stored selection.
+ * Home. Order: the Phase 5 three numbers (cash balance today, business
+ * profit for the selected period, money owed today), Needs attention, one
+ * chart (earned vs spent per day), last 5 records, then the vehicle/driver
+ * summary from the owner's dashboard redesign. The shared period defaults
+ * to the current month on a fresh device and otherwise keeps the owner's
+ * stored selection.
  */
 export function DashboardPage() {
   const { t, locale } = useI18n()
@@ -273,6 +274,31 @@ export function DashboardPage() {
     [loans, allTransactions, allLogs, vehicles, today],
   )
   const loanAutos = autos.filter((item) => item.kind === 'loan')
+  // Phase 5 three numbers: cash balance (today, all records), business
+  // profit (selected period, in `split`), money owed (today).
+  const cashBalance = useMemo(
+    () =>
+      accountCashBalances(
+        accounts,
+        allTransactions,
+        query.data?.driverEntries ?? [],
+        today,
+      ),
+    [accounts, allTransactions, query.data?.driverEntries, today],
+  )
+  const moneyOwed = useMemo(() => {
+    const driver = driverAccountSummary({
+      transactions: allTransactions,
+      logs: allLogs,
+      entries: query.data?.driverEntries ?? [],
+    })
+    return moneyOwedSummary({
+      loans,
+      transactions: allTransactions,
+      today,
+      driver,
+    })
+  }, [loans, allTransactions, allLogs, query.data?.driverEntries, today])
   const missingYesterday = autos.filter((item) => item.kind === 'missing-yesterday')
   const oldPending = autos.filter((item) => item.kind === 'pending-rent')
   const oldPendingIds = new Set(oldPending.map((item) => item.logId))
@@ -353,56 +379,109 @@ export function DashboardPage() {
             <ErrorState message={t(errorMessageKey(query.error))} onRetry={query.reload} />
           )}
 
-          {/* 1. Earned / Spent / Borrowed-in */}
+          {/* Phase 5: the three numbers. Cash balance and money owed are
+              as of today; business profit is for the selected period. */}
           <section
-            aria-label={t('nav.home')}
+            aria-label={t('home.cashBalance')}
             className="grid grid-cols-1 gap-4 min-[480px]:grid-cols-2 xl:grid-cols-3"
           >
-            <KpiCard
-              label={t('home.earned')}
-              value={formatLkr(split.earned)}
-              hint={t('home.earnedHint')}
-              icon="wallet"
-            />
-            <KpiCard
-              label={t('home.spent')}
-              value={formatLkr(split.spent)}
-              hint={t('home.spentHint', {
-                running: formatLkr(split.runningExpenses),
-                repayments: formatLkr(split.repayments),
-              })}
-              icon="receipt"
-            />
-            <KpiCard
-              label={t('home.borrowedIn')}
-              value={formatLkr(split.borrowed)}
-              hint={t('home.borrowedHint')}
-              icon="ledger"
-            />
+            <div className="card p-4 sm:p-5">
+              <p className="text-[13px] font-medium text-ink-500">
+                {cashBalance.complete ? t('home.cashBalance') : t('home.cashMovement')}
+              </p>
+              <p
+                className={`tnum mt-1.5 break-words font-display text-[28px] font-medium ${
+                  cashBalance.total < 0 ? 'text-danger' : 'text-ink-900'
+                }`}
+              >
+                {formatLkr(cashBalance.total)}
+              </p>
+              <p className="mt-1 text-xs text-ink-500">
+                {cashBalance.complete
+                  ? t('home.cashBalanceHint')
+                  : t('home.cashMovementHint', {
+                      count: cashBalance.accountsWithoutOpening,
+                    })}
+              </p>
+              <Link
+                to="/accounts"
+                className="mt-2 inline-flex min-h-10 items-center gap-1 text-sm font-medium text-primary underline-offset-4 hover:underline focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/25"
+              >
+                {t('nav.accounts')}
+                <Icon name="chevronRight" className="h-4 w-4" aria-hidden />
+              </Link>
+            </div>
+
+            <div className="card p-4 sm:p-5">
+              <p className="text-[13px] font-medium text-ink-500">
+                {t('home.businessProfit')}
+              </p>
+              <p
+                className={`tnum mt-1.5 break-words font-display text-[28px] font-medium ${
+                  split.businessProfit < 0 ? 'text-danger' : 'text-success'
+                }`}
+              >
+                {formatLkr(split.businessProfit)}
+              </p>
+              <p className="mt-1 text-xs text-ink-500">{t('home.businessProfitHint')}</p>
+              <p className="tnum mt-2 text-[13px] text-ink-700">
+                {t('home.profitDetail', {
+                  earned: formatLkr(split.earned),
+                  spent: formatLkr(split.spent),
+                  borrowed: formatLkr(split.borrowed),
+                })}
+              </p>
+              <p className="tnum mt-1 text-[13px] text-ink-500">
+                {t('home.spentHint', {
+                  running: formatLkr(split.runningExpenses),
+                  repayments: formatLkr(split.repayments),
+                })}
+                {' · '}
+                {t('home.periodCashLeft', { amount: formatLkr(split.cashLeft) })}
+              </p>
+            </div>
+
+            <div className="card p-4 sm:p-5 min-[480px]:col-span-2 xl:col-span-1">
+              <p className="text-[13px] font-medium text-ink-500">{t('home.moneyOwed')}</p>
+              <p
+                className={`tnum mt-1.5 break-words font-display text-[28px] font-medium ${
+                  moneyOwed.total > 0 ? 'text-danger' : 'text-ink-900'
+                }`}
+              >
+                {formatLkr(moneyOwed.total)}
+              </p>
+              <p className="mt-1 text-xs text-ink-500">{t('home.moneyOwedHint')}</p>
+              <div className="mt-2 divide-y divide-line">
+                <Link
+                  to="/loans"
+                  className="flex min-h-11 items-center justify-between gap-3 py-1.5 text-sm focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/25"
+                >
+                  <span className="text-ink-700">{t('home.owedLoans')}</span>
+                  <span className="tnum font-semibold text-ink-900">
+                    {formatLkr(moneyOwed.loansRemaining)}
+                  </span>
+                </Link>
+                <Link
+                  to="/driver-account"
+                  className="flex min-h-11 items-center justify-between gap-3 py-1.5 text-sm focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/25"
+                >
+                  <span className="text-ink-700">{t('home.owedDriver')}</span>
+                  <span className="tnum font-semibold text-ink-900">
+                    {formatLkr(moneyOwed.driverNetWithDeposit)}
+                  </span>
+                </Link>
+              </div>
+              {moneyOwed.loansOverpaid > 0 && (
+                <p className="mt-1 text-xs font-medium text-warning">
+                  {t('home.owedOverpaid', {
+                    amount: formatLkr(moneyOwed.loansOverpaid),
+                  })}
+                </p>
+              )}
+            </div>
           </section>
 
-          {/* 2. True profit: two numbers instead of one Profit (Phase 7) */}
-          <section
-            aria-label={t('home.businessProfit')}
-            className="grid grid-cols-1 gap-4 sm:grid-cols-2"
-          >
-            <KpiCard
-              label={t('home.businessProfit')}
-              value={formatLkr(split.businessProfit)}
-              hint={t('home.businessProfitHint')}
-              tone={split.businessProfit < 0 ? 'negative' : 'positive'}
-              icon="coins"
-            />
-            <KpiCard
-              label={t('home.cashLeft')}
-              value={formatLkr(split.cashLeft)}
-              hint={t('home.cashLeftHint')}
-              tone={split.cashLeft < 0 ? 'negative' : 'positive'}
-              icon="scale"
-            />
-          </section>
-
-          {/* 3. Needs attention (hidden when there is nothing). Phase 9:
+          {/* Needs attention (hidden when there is nothing). Phase 9:
               stored + automatic reminders join the Phase 5 lines — overdue
               red, upcoming amber, each clickable. The missing-days aggregate
               is hidden when yesterday is its only day, and old pending rent

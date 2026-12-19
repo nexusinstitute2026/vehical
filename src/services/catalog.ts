@@ -43,16 +43,33 @@ export async function createAccount(input: {
   id: string
   name: string
   type: AccountType
+  openingBalanceLkr?: number | null
+  openingBalanceDate?: string | null
   actorUid: string
 }): Promise<void> {
   await setDoc(doc(getDb(), ACCOUNTS, input.id), {
     name: input.name,
     type: input.type,
+    openingBalanceLkr: input.openingBalanceLkr ?? null,
+    openingBalanceDate: input.openingBalanceDate ?? null,
     isActive: true,
     createdAt: serverNow(),
     updatedAt: serverNow(),
     createdBy: input.actorUid,
     deletedAt: null,
+  })
+}
+
+/** Phase 5: set/clear an account opening balance (admin-only by rules). */
+export async function updateAccountOpeningBalance(
+  accountId: string,
+  openingBalanceLkr: number | null,
+  openingBalanceDate: string | null,
+): Promise<void> {
+  await updateDoc(doc(getDb(), ACCOUNTS, accountId), {
+    openingBalanceLkr,
+    openingBalanceDate,
+    updatedAt: serverNow(),
   })
 }
 
