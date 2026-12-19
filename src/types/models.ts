@@ -156,6 +156,7 @@ export interface AppPreferences {
 
 export interface FleetRates extends RateSnapshot {
   effectiveFrom: string
+  defaultDailyRentLkr?: number
   updatedAt: Timestamp | null
   updatedBy: string
 }

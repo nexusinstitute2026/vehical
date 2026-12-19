@@ -12,6 +12,7 @@ import { Notice, type NoticeTone } from '@/components/Notice'
 import { errorMessageKey } from '@/components/errorMessage'
 import { useAsyncData } from '@/hooks/useAsync'
 import { fieldErrors, parseNumberInput } from '@/domain/schemas'
+import { DEFAULT_DAILY_RENT_LKR } from '@/domain/calc'
 import { ratesInputSchema } from '@/domain/schemas'
 import { formatBusinessDate } from '@/lib/dates'
 import { formatLkr, formatNumber } from '@/lib/format'
@@ -165,6 +166,9 @@ function RatesForm({
   const [efficiency, setEfficiency] = useState(() => String(rates.fuelEfficiencyKmPerLiter))
   const [driverRate, setDriverRate] = useState(() => String(rates.driverRatePerKmLkr))
   const [fuelPrice, setFuelPrice] = useState(() => String(rates.fuelPricePerLiterLkr))
+  const [defaultDailyRent, setDefaultDailyRent] = useState(() =>
+    String(rates.defaultDailyRentLkr ?? DEFAULT_DAILY_RENT_LKR),
+  )
   const [effectiveFrom, setEffectiveFrom] = useState(() => rates.effectiveFrom)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [saving, setSaving] = useState(false)
@@ -175,6 +179,7 @@ function RatesForm({
       fuelEfficiencyKmPerLiter: parseNumberInput(efficiency) ?? Number.NaN,
       driverRatePerKmLkr: parseNumberInput(driverRate) ?? Number.NaN,
       fuelPricePerLiterLkr: parseNumberInput(fuelPrice) ?? Number.NaN,
+      defaultDailyRentLkr: parseNumberInput(defaultDailyRent) ?? Number.NaN,
       effectiveFrom,
     }
     const parsed = ratesInputSchema.safeParse(candidate)
@@ -256,6 +261,23 @@ function RatesForm({
         <FieldError message={errors.fuelPricePerLiterLkr} />
       </div>
       <div>
+        <label className="label" htmlFor="rates-default-rent">
+          {t('settings.defaultDailyRent')}
+        </label>
+        <input
+          id="rates-default-rent"
+          type="text"
+          inputMode="decimal"
+          className="input tnum"
+          value={defaultDailyRent}
+          onChange={(event) => {
+            setDefaultDailyRent(event.target.value)
+            setErrors((prev) => ({ ...prev, defaultDailyRentLkr: '' }))
+          }}
+        />
+        <FieldError message={errors.defaultDailyRentLkr} />
+      </div>
+      <div>
         <label className="label" htmlFor="rates-effective">
           {t('settings.effectiveFrom')}
         </label>
@@ -293,7 +315,7 @@ function RatesSection() {
   const initialLoading = query.loading && !query.data
   const rates = query.data?.rates
   const ratesKey = rates
-    ? `${rates.effectiveFrom}-${rates.fuelEfficiencyKmPerLiter}-${rates.driverRatePerKmLkr}-${rates.fuelPricePerLiterLkr}`
+    ? `${rates.effectiveFrom}-${rates.fuelEfficiencyKmPerLiter}-${rates.driverRatePerKmLkr}-${rates.fuelPricePerLiterLkr}-${rates.defaultDailyRentLkr ?? DEFAULT_DAILY_RENT_LKR}`
     : 'empty'
 
   return (

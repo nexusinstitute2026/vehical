@@ -13,7 +13,7 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore'
 import { getDb } from '@/lib/firebase'
-import { DEFAULT_RATES, round2 } from '@/domain/calc'
+import { DEFAULT_DAILY_RENT_LKR, DEFAULT_RATES, round2 } from '@/domain/calc'
 import { sanitizeRepaymentCategories } from '@/domain/ledger'
 import { deriveRepaymentCategories, type CategoryLike } from '@/domain/categories'
 import {
@@ -43,6 +43,7 @@ export async function getRates(): Promise<FleetRates> {
   if (!snap.exists()) {
     return {
       ...DEFAULT_RATES,
+      defaultDailyRentLkr: DEFAULT_DAILY_RENT_LKR,
       effectiveFrom: '2026-11-12',
       updatedAt: null,
       updatedBy: '',
@@ -85,6 +86,9 @@ export async function saveRates(input: RatesInput, actorUid: string): Promise<vo
       fuelEfficiencyKmPerLiter: round2(input.fuelEfficiencyKmPerLiter),
       driverRatePerKmLkr: round2(input.driverRatePerKmLkr),
       fuelPricePerLiterLkr: round2(input.fuelPricePerLiterLkr),
+      ...(input.defaultDailyRentLkr !== undefined
+        ? { defaultDailyRentLkr: round2(input.defaultDailyRentLkr) }
+        : {}),
       effectiveFrom: input.effectiveFrom,
       updatedAt: serverTimestamp(),
       updatedBy: actorUid,

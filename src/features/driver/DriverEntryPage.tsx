@@ -7,7 +7,7 @@ import { ProofInput } from '@/components/ProofInput'
 import { EMPTY_PROOF, type ProofValue } from '@/components/proof'
 import { EmptyState, ErrorState, InlineError, LoadingState } from '@/components/ui'
 import { errorMessageKey } from '@/components/errorMessage'
-import { resolveDayKm } from '@/domain/calc'
+import { DEFAULT_DAILY_RENT_LKR, resolveDayKm } from '@/domain/calc'
 import { parseNumberInput, vehicleLogInputSchema } from '@/domain/schemas'
 import { InstallGuide } from '@/features/driver/InstallGuide'
 import { useAsyncData } from '@/hooks/useAsync'
@@ -17,6 +17,7 @@ import { toAppError } from '@/lib/errors'
 import { formatKm, formatLkr, formatNumber } from '@/lib/format'
 import { useI18n } from '@/lib/i18n'
 import { listVehicles } from '@/services/catalog'
+import { getRates } from '@/services/settings'
 import { findLogForDate, getPreviousOdometer, getVehicleLog, saveVehicleLog } from '@/services/vehicleLogs'
 import type { Vehicle, VehicleLog } from '@/types/models'
 
@@ -60,17 +61,29 @@ export function DriverEntryPage() {
   const [saved, setSaved] = useState<SavedDay | null>(null)
 
   const query = useAsyncData(async () => {
-    const vehicles = await listVehicles(false)
+    const [vehicles, rates] = await Promise.all([
+      listVehicles(false),
+      getRates().catch(() => null),
+    ])
+    const defaultDailyRent = rates?.defaultDailyRentLkr ?? DEFAULT_DAILY_RENT_LKR
     const vehicle = vehicles.find((v) => v.id === vehicleId) ?? null
-    if (!vehicle) return { vehicle: null as Vehicle | null, todayLog: null, yesterdayLog: null }
+    if (!vehicle) {
+      return {
+        vehicle: null as Vehicle | null,
+        todayLog: null,
+        yesterdayLog: null,
+        defaultDailyRent,
+      }
+    }
     const [todayLog, yesterdayLog] = await Promise.all([
       findLogForDate(vehicleId, today),
       findLogForDate(vehicleId, yesterday),
     ])
-    return { vehicle, todayLog, yesterdayLog }
+    return { vehicle, todayLog, yesterdayLog, defaultDailyRent }
   }, [vehicleId, today, yesterday])
 
   const vehicle = query.data?.vehicle ?? null
+  const defaultDailyRent = query.data?.defaultDailyRent ?? DEFAULT_DAILY_RENT_LKR
   const logFor = (date: string): VehicleLog | null =>
     date === today ? (query.data?.todayLog ?? null) : (query.data?.yesterdayLog ?? null)
   const selectedLog = logFor(selectedDate)
@@ -235,10 +248,11 @@ export function DriverEntryPage() {
         </Notice>
       ) : (
         <DriverDayForm
-          key={`${formDate}:${editingLog?.id ?? 'new'}`}
+          key={`${formDate}:${editingLog?.id ?? 'new'}:${defaultDailyRent}`}
           businessDate={formDate}
           vehicle={vehicle}
           editingLog={editingLog}
+          defaultDailyRent={defaultDailyRent}
           previousOdometer={prevQuery.data}
           previousLoading={prevQuery.loading}
           onSaved={(day) => {
@@ -262,6 +276,7 @@ function DriverDayForm({
   businessDate,
   vehicle,
   editingLog,
+  defaultDailyRent,
   previousOdometer,
   previousLoading,
   onSaved,
@@ -270,6 +285,7 @@ function DriverDayForm({
   businessDate: string
   vehicle: Vehicle
   editingLog: VehicleLog | null
+  defaultDailyRent: number
   previousOdometer: number | null
   previousLoading: boolean
   onSaved: (day: SavedDay) => void
@@ -279,7 +295,12 @@ function DriverDayForm({
   const profile = useProfile()
   const connectionStatus = useConnectionStatus()
   const [amountInput, setAmountInput] = useState(() =>
-    editingLog ? String(editingLog.vehicleRentLkr) : '',
+    editingLog ? String(editingLog.vehicleRentLkr) : String(defaultDailyRent),
+  )
+  const [cashPaidInput, setCashPaidInput] = useState(() =>
+    editingLog && editingLog.rentCashReceivedLkr != null
+      ? String(editingLog.rentCashReceivedLkr)
+      : '',
   )
   const [odometerInput, setOdometerInput] = useState(() =>
     editingLog && editingLog.odometerReading !== null
@@ -297,6 +318,16 @@ function DriverDayForm({
   const [saving, setSaving] = useState(false)
 
   const odometer = parseNumberInput(odometerInput)
+  const parsedRent = parseNumberInput(amountInput)
+  const existingOffset = editingLog?.rentOffsetLkr ?? 0
+  const maxCashAllowed =
+    parsedRent !== null ? Math.max(0, parsedRent - existingOffset) : null
+  const parsedCashPaid =
+    cashPaidInput.trim() === '' ? maxCashAllowed : parseNumberInput(cashPaidInput)
+  const balanceOwed =
+    parsedRent !== null && parsedCashPaid !== null
+      ? Math.max(0, parsedRent - parsedCashPaid - existingOffset)
+      : 0
   const resolution = resolveDayKm({
     odometerReading: odometer,
     previousOdometerReading: previousOdometer,
@@ -318,6 +349,16 @@ function DriverDayForm({
     const nextErrors: Record<string, string> = {}
     const amount = parseNumberInput(amountInput)
     if (amount === null || amount < 0) nextErrors.amount = t('entry.requiredAmount')
+    const maxCash = amount !== null ? Math.max(0, amount - existingOffset) : 0
+    const cashPaid =
+      cashPaidInput.trim() === '' ? maxCash : parseNumberInput(cashPaidInput)
+    if (
+      amount !== null &&
+      cashPaidInput.trim() !== '' &&
+      (cashPaid === null || cashPaid < 0 || cashPaid > maxCash + 0.01)
+    ) {
+      nextErrors.cashPaid = t('driver.cashPaidInvalid')
+    }
     if (odometer === null) nextErrors.odometer = t('driver.odometerRequired')
     else if (resolutionMessage) nextErrors.odometer = resolutionMessage
     if (Object.keys(nextErrors).length > 0) {
@@ -327,8 +368,8 @@ function DriverDayForm({
     }
     setErrors({})
 
-    // Same input shape and validation as the admin form; status, notes and
-    // the ledger flag are preserved when editing a day the owner set up.
+    // Same input shape and validation as the admin form; status, notes, offset
+    // and the ledger flag are preserved when editing a day the owner set up.
     const candidate = {
       businessDate,
       vehicleId: vehicle.id,
@@ -336,6 +377,8 @@ function DriverDayForm({
       accountId: editingLog?.accountId ?? vehicle.accountId,
       status: editingLog?.status ?? ('received' as const),
       vehicleRentLkr: amount ?? Number.NaN,
+      rentCashReceivedLkr: cashPaid ?? 0,
+      ...(editingLog ? {} : { rentOffsetLkr: 0 }),
       odometerReading: odometer,
       manualDayKm: null,
       notes: editingLog?.notes ?? '',
@@ -422,6 +465,38 @@ function DriverDayForm({
         {errors.amount && (
           <p role="alert" className="mt-1 text-sm font-medium text-danger">
             {errors.amount}
+          </p>
+        )}
+      </div>
+
+      <div>
+        <label className="label text-base" htmlFor="driver-cash-paid">
+          {t('driver.cashPaidLabel')}
+        </label>
+        <input
+          id="driver-cash-paid"
+          type="text"
+          inputMode="decimal"
+          autoComplete="off"
+          className="input tnum min-h-14 text-2xl font-semibold"
+          placeholder={maxCashAllowed !== null ? String(maxCashAllowed) : String(defaultDailyRent)}
+          value={cashPaidInput}
+          disabled={saving}
+          aria-invalid={Boolean(errors.cashPaid)}
+          onChange={(event) => {
+            setCashPaidInput(event.target.value)
+            setErrors((prev) => ({ ...prev, cashPaid: '' }))
+          }}
+        />
+        <p className="mt-1 text-xs text-ink-500">{t('driver.cashPaidHelp')}</p>
+        {balanceOwed > 0 && !errors.cashPaid && (
+          <p className="tnum mt-1 text-sm font-medium text-warning">
+            {t('driver.balanceOwed', { amount: formatLkr(balanceOwed) })}
+          </p>
+        )}
+        {errors.cashPaid && (
+          <p role="alert" className="mt-1 text-sm font-medium text-danger">
+            {errors.cashPaid}
           </p>
         )}
       </div>

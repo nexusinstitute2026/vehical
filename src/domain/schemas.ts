@@ -249,6 +249,7 @@ export const ratesInputSchema = z.object({
   fuelEfficiencyKmPerLiter: z.number().positive().max(100),
   driverRatePerKmLkr: z.number().positive().max(100_000),
   fuelPricePerLiterLkr: z.number().positive().max(100_000),
+  defaultDailyRentLkr: z.number().min(0).max(10_000_000).optional(),
   effectiveFrom: businessDate,
 })
 

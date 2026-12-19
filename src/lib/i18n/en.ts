@@ -1339,6 +1339,11 @@ export const en = {
   'settings.you': 'You',
   'settings.authLimitationNote': 'Login accounts (email and password) live in Firebase Auth. A login cannot be created or deleted inside this app — use the Firebase Console for that. Here you can only change the display name, role, vehicle link and active/inactive status. There is no delete-user option.',
   'settings.driverVehicleRequiredError': 'An active driver login must be linked to a vehicle.',
+  'settings.defaultDailyRent': 'Default daily rent (LKR)',
+  'driver.cashPaidLabel': 'Amount paid today (LKR)',
+  'driver.cashPaidHelp': 'Leave empty if you paid the full daily rent. If you paid less today, enter what you paid — the balance is saved as owed.',
+  'driver.cashPaidInvalid': 'Enter an amount between 0 and the daily rent.',
+  'driver.balanceOwed': 'Balance still owed: {amount}',
 } as const
 
 export type MessageKey = keyof typeof en

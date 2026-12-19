@@ -1344,4 +1344,9 @@ export const si: Record<MessageKey, string> = {
   'settings.you': 'ඔබ',
   'settings.authLimitationNote': 'පිවිසුම් ගිණුම් (ඊමේල් සහ මුරපද) Firebase Auth තුළ ඇත. මෙම යෙදුම තුළ පිවිසුමක් සෑදීමට හෝ මැකීමට නොහැක — ඒ සඳහා Firebase Console භාවිතා කරන්න. මෙහිදී ඔබට පෙන්වන නම, භූමිකාව, වාහන සම්බන්ධය සහ සක්‍රීය/අක්‍රීය තත්ත්වය පමණක් වෙනස් කළ හැක. පරිශීලකයා මැකීමේ විකල්පයක් නැත.',
   'settings.driverVehicleRequiredError': 'සක්‍රීය රියදුරු පිවිසුමකට වාහනයක් සම්බන්ධ කර තිබිය යුතුය.',
+  'settings.defaultDailyRent': 'දෛනික අනිවාර්ය කුලිය (රු.)',
+  'driver.cashPaidLabel': 'අද ගෙවූ මුදල (රු.)',
+  'driver.cashPaidHelp': 'සම්පූර්ණ දෛනික කුලිය ගෙව්වා නම් හිස්ව තබන්න. අඩුවෙන් ගෙව්වා නම් ගෙවූ ගාණ දාන්න — ඉතිරි ගාණ හිඟ ලෙස සටහන් වේ.',
+  'driver.cashPaidInvalid': '0 සහ දෛනික කුලිය අතර මුදලක් ඇතුළත් කරන්න.',
+  'driver.balanceOwed': 'ඉතිරි හිඟ මුදල: {amount}',
 }

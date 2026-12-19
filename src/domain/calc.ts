@@ -14,6 +14,9 @@ export const DEFAULT_RATES: RateSnapshot = {
   fuelPricePerLiterLkr: 414,
 }
 
+/** Default mandatory daily rent due from the driver (LKR). Configurable in Settings → Rates. */
+export const DEFAULT_DAILY_RENT_LKR = 6000
+
 /** A day above this distance needs an explicit confirmation before saving. */
 export const MAX_PLAUSIBLE_DAY_KM = 1000
 
