@@ -27,6 +27,7 @@ async function loadImportBatches(): Promise<ImportBatch[]> {
 }
 
 export interface FleetBackup {
+  schemaVersion: number
   exportedAt: string
   exportedBy: string
   collections: {
@@ -76,14 +77,15 @@ export async function buildBackup(uid: string): Promise<FleetBackup> {
     listDataChecks(),
     listDriverEntries(),
     getRates(),
-    listRateHistory(100),
+    listRateHistory(500),
     getRepaymentCategories(),
     getPreferences(),
-    listRecentAudit(200),
+    listRecentAudit(1000),
     loadImportBatches(),
   ])
 
   return {
+    schemaVersion: 2,
     exportedAt: new Date().toISOString(),
     exportedBy: uid,
     collections: {

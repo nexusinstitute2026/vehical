@@ -139,6 +139,7 @@ export async function removeOldBusinessData(
   actorUid: string,
   db: Firestore = getDb(),
   onProgress?: (progress: ResetProgress) => void,
+  backupExportedAt?: string | null,
 ): Promise<ResetResult> {
   if (!actorUid) throw new Error('removeOldBusinessData needs the signed-in admin uid')
 
@@ -205,7 +206,12 @@ export async function removeOldBusinessData(
       collection: 'businessData',
       docId: 'all',
       before: null,
-      after: { removed, totalRemoved: totalResetCounts(removed), importBatchesMarked },
+      after: {
+        removed,
+        totalRemoved: totalResetCounts(removed),
+        importBatchesMarked,
+        backupExportedAt: backupExportedAt ?? null,
+      },
       at: serverTimestamp(),
     })
   } catch (error) {

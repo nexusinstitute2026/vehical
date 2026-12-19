@@ -1105,6 +1105,24 @@ export const en = {
   'settings.userRoleConfirmTitle': 'Change role for {name}?',
   'settings.userRoleConfirmBody': 'Change role from {oldRole} to {newRole}?',
   'settings.driverNeedsVehicle': 'Assign a vehicle so this active driver can add daily logs.',
+  'settings.repaymentImpactTitle': 'Change repayment categories?',
+  'settings.repaymentImpactBody':
+    '{count} expense transaction(s) in {categories} will become running expenses instead of loan repayments. True Profit will change retroactively.',
+  'settings.categoryManageTitle': 'Rename or merge a category',
+  'settings.categoryFrom': 'From category',
+  'settings.categoryTo': 'New or target category',
+  'settings.categoryType': 'Transaction type',
+  'settings.categoryRenameBtn': 'Rename / Merge',
+  'settings.categoryRenameConfirmTitle': 'Rename or merge category?',
+  'settings.categoryRenameConfirmBody':
+    'Move {count} {type} transaction(s) from "{from}" to "{to}".',
+  'settings.categoryRenamed': 'Updated {count} transaction(s) to "{to}".',
+  'settings.categoryRenameInvalid': 'Choose a source category and enter a target name.',
+  'settings.categoryRenameError': 'Could not update category.',
+  'settings.tabData': 'Data',
+  'settings.tabLanguage': 'Language',
+  'settings.backupScopeNote':
+    'Backup exports JSON (schema v2) including up to 1,000 audit entries and 500 rate history entries. There is no in-app Restore button — keep the downloaded file safe.',
 } as const
 
 export type MessageKey = keyof typeof en

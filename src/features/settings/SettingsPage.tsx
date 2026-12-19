@@ -15,6 +15,7 @@ import { toAppError } from '@/lib/errors'
 import { checkUserUpdateGuard, countActiveAdmins, isActiveAdmin } from '@/domain/settingsGuards'
 import { fieldErrors, parseNumberInput } from '@/domain/schemas'
 import { isValidDriverPhone } from '@/domain/driver'
+import { normalizeCategory } from '@/domain/normalize'
 import { accountInputSchema, ratesInputSchema, vehicleInputSchema } from '@/domain/schemas'
 import { formatBusinessDate, todayBusinessDate } from '@/lib/dates'
 import { formatLkr, formatNumber } from '@/lib/format'
@@ -43,7 +44,10 @@ import {
   saveRepaymentCategories,
 } from '@/services/settings'
 import { listReminders } from '@/services/reminders'
-import { listLedgerTransactions, listUsedCategories } from '@/services/transactions'
+import {
+  listLedgerTransactions,
+  renameOrMergeCategory,
+} from '@/services/transactions'
 import {
   countLiveBusinessData,
   isResetConfirmation,
@@ -62,6 +66,8 @@ import {
   type FleetRates,
   type RateHistoryEntry,
   type Role,
+  type Transaction,
+  type TxnType,
   type Vehicle,
 } from '@/types/models'
 import {
@@ -80,7 +86,6 @@ const EMPTY_VEHICLES: Vehicle[] = []
 const EMPTY_USERS: AppUser[] = []
 const EMPTY_HISTORY: RateHistoryEntry[] = []
 const EMPTY_AUDIT: AuditLog[] = []
-const EMPTY_USED_CATEGORIES = { income: [] as string[], expense: [] as string[] }
 
 function roleLabelKey(role: Role): MessageKey {
   return role === 'admin'
@@ -1525,11 +1530,13 @@ function VehiclesSection() {
 function RepaymentCategoriesForm({
   expenseCategories,
   savedCategories,
+  txns,
   onSaved,
   onError,
 }: {
   expenseCategories: string[]
   savedCategories: string[]
+  txns: Transaction[]
   onSaved: (message: string) => void
   onError: (message: string) => void
 }) {
@@ -1537,6 +1544,10 @@ function RepaymentCategoriesForm({
   const profile = useProfile()
   const [selected, setSelected] = useState<string[]>(() => [...savedCategories])
   const [saving, setSaving] = useState(false)
+  const [pendingSave, setPendingSave] = useState<{
+    removed: string[]
+    affectedCount: number
+  } | null>(null)
 
   function toggle(category: string, checked: boolean) {
     setSelected((prev) =>
@@ -1544,17 +1555,35 @@ function RepaymentCategoriesForm({
     )
   }
 
-  async function onSubmit(event: FormEvent) {
-    event.preventDefault()
+  async function commitSave() {
     setSaving(true)
     try {
       await saveRepaymentCategories(selected, profile.uid)
+      setPendingSave(null)
       onSaved(t('settings.repaymentSaved'))
     } catch (reason) {
       onError(errorText(t, reason, 'settings.repaymentSaveError'))
     } finally {
       setSaving(false)
     }
+  }
+
+  function onSubmit(event: FormEvent) {
+    event.preventDefault()
+    const removed = savedCategories.filter((cat) => !selected.includes(cat))
+    if (removed.length > 0) {
+      const removedSet = new Set(removed.map((c) => normalizeCategory(c)))
+      const affectedCount = txns.filter(
+        (tx) =>
+          tx.type === 'expense' &&
+          removedSet.has(normalizeCategory(tx.category)),
+      ).length
+      if (affectedCount > 0) {
+        setPendingSave({ removed, affectedCount })
+        return
+      }
+    }
+    void commitSave()
   }
 
   return (
@@ -1592,28 +1621,109 @@ function RepaymentCategoriesForm({
       <button type="submit" className="btn-primary w-full sm:w-auto" disabled={saving}>
         {saving ? t('common.saving') : t('common.save')}
       </button>
+
+      <ConfirmDialog
+        open={pendingSave !== null}
+        title={t('settings.repaymentImpactTitle')}
+        body={
+          pendingSave
+            ? t('settings.repaymentImpactBody', {
+                count: pendingSave.affectedCount,
+                categories: pendingSave.removed.join(', '),
+              })
+            : ''
+        }
+        confirmLabel={t('common.save')}
+        cancelLabel={t('common.cancel')}
+        destructive
+        busy={saving}
+        onConfirm={() => void commitSave()}
+        onCancel={() => setPendingSave(null)}
+      />
     </form>
   )
 }
 
 function CategoriesSection() {
   const { t } = useI18n()
+  const profile = useProfile()
   const query = useAsyncData(async () => {
-    const [used, repaymentCategories] = await Promise.all([
-      listUsedCategories().catch(() => EMPTY_USED_CATEGORIES),
+    const [txns, repaymentCategories] = await Promise.all([
+      listLedgerTransactions({ from: null, to: null }).catch(() => [] as Transaction[]),
       getRepaymentCategories(),
     ])
-    return { used, repaymentCategories }
+    return { txns, repaymentCategories }
   }, [])
   const [banner, setBanner] = useState<Banner | null>(null)
-  const used = query.data?.used ?? EMPTY_USED_CATEGORIES
+  const [renameType, setRenameType] = useState<TxnType>('expense')
+  const [fromCategory, setFromCategory] = useState('')
+  const [toCategory, setToCategory] = useState('')
+  const [renaming, setRenaming] = useState(false)
+  const [pendingRename, setPendingRename] = useState<{
+    from: string
+    to: string
+    type: TxnType
+    count: number
+  } | null>(null)
+
+  const txns = query.data?.txns ?? []
   const repaymentCategories = query.data?.repaymentCategories ?? []
-  const incomeCategories = [...new Set([...SEED_CATEGORIES.income, ...used.income])].sort((a, b) =>
+  const usedIncome = new Set<string>()
+  const usedExpense = new Set<string>()
+  for (const tx of txns) {
+    const cat = normalizeCategory(tx.category)
+    if (!cat) continue
+    if (tx.type === 'income') usedIncome.add(cat)
+    else usedExpense.add(cat)
+  }
+  const incomeCategories = [...new Set([...SEED_CATEGORIES.income, ...usedIncome])].sort((a, b) =>
     a.localeCompare(b),
   )
   const expenseCategories = [
-    ...new Set([...SEED_CATEGORIES.expense, ...used.expense, ...repaymentCategories]),
+    ...new Set([...SEED_CATEGORIES.expense, ...usedExpense, ...repaymentCategories]),
   ].sort((a, b) => a.localeCompare(b))
+  const sourceOptions = renameType === 'income' ? incomeCategories : expenseCategories
+
+  function requestRename(event: FormEvent) {
+    event.preventDefault()
+    setBanner(null)
+    const fromNorm = normalizeCategory(fromCategory)
+    const toNorm = normalizeCategory(toCategory)
+    if (!fromNorm || !toNorm) {
+      setBanner({ tone: 'error', text: t('settings.categoryRenameInvalid') })
+      return
+    }
+    const count = txns.filter(
+      (tx) => tx.type === renameType && normalizeCategory(tx.category) === fromNorm,
+    ).length
+    setPendingRename({ from: fromNorm, to: toNorm, type: renameType, count })
+  }
+
+  async function confirmRename() {
+    if (!pendingRename) return
+    setRenaming(true)
+    try {
+      const updated = await renameOrMergeCategory({
+        fromCategory: pendingRename.from,
+        toCategory: pendingRename.to,
+        txnType: pendingRename.type,
+        actorUid: profile.uid,
+      })
+      setPendingRename(null)
+      setFromCategory('')
+      setToCategory('')
+      setBanner({
+        tone: 'success',
+        text: t('settings.categoryRenamed', { count: updated, to: pendingRename.to }),
+      })
+      query.reload()
+    } catch (reason) {
+      setPendingRename(null)
+      setBanner({ tone: 'error', text: errorText(t, reason, 'settings.categoryRenameError') })
+    } finally {
+      setRenaming(false)
+    }
+  }
 
   return (
     <SettingsCard
@@ -1634,7 +1744,7 @@ function CategoriesSection() {
             </h3>
             <ul className="flex flex-wrap gap-2">
               {incomeCategories.map((category) => (
-                <li key={category} className="pill    text-ink-700 ring-1 ring-line">
+                <li key={category} className="pill text-ink-700 ring-1 ring-line">
                   {category}
                 </li>
               ))}
@@ -1655,6 +1765,68 @@ function CategoriesSection() {
         </div>
         <p className="text-xs text-ink-500">{t('settings.categoriesCustom')}</p>
 
+        <form onSubmit={requestRename} className="rounded-xl bg-brand-50 p-3 sm:p-4">
+          <h3 className="mb-3 text-sm font-semibold text-ink-900">
+            {t('settings.categoryManageTitle')}
+          </h3>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div>
+              <label className="label text-xs" htmlFor="cat-rename-type">
+                {t('settings.categoryType')}
+              </label>
+              <select
+                id="cat-rename-type"
+                className="input"
+                value={renameType}
+                onChange={(event) => {
+                  setRenameType(event.target.value as TxnType)
+                  setFromCategory('')
+                }}
+              >
+                <option value="expense">{t('common.expenses')}</option>
+                <option value="income">{t('common.income')}</option>
+              </select>
+            </div>
+            <div>
+              <label className="label text-xs" htmlFor="cat-rename-from">
+                {t('settings.categoryFrom')}
+              </label>
+              <select
+                id="cat-rename-from"
+                className="input"
+                value={fromCategory}
+                onChange={(event) => setFromCategory(event.target.value)}
+              >
+                <option value="">—</option>
+                {sourceOptions.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="label text-xs" htmlFor="cat-rename-to">
+                {t('settings.categoryTo')}
+              </label>
+              <input
+                id="cat-rename-to"
+                type="text"
+                className="input"
+                value={toCategory}
+                onChange={(event) => setToCategory(event.target.value)}
+              />
+            </div>
+          </div>
+          <button
+            type="submit"
+            className="btn-secondary mt-3 w-full sm:w-auto"
+            disabled={renaming}
+          >
+            {renaming ? t('common.saving') : t('settings.categoryRenameBtn')}
+          </button>
+        </form>
+
         {query.loading && !query.data ? (
           <LoadingState />
         ) : query.error && !query.data ? (
@@ -1664,6 +1836,7 @@ function CategoriesSection() {
             key={repaymentCategories.join('|')}
             expenseCategories={expenseCategories}
             savedCategories={repaymentCategories}
+            txns={txns}
             onSaved={(text) => {
               setBanner({ tone: 'success', text })
               query.reload()
@@ -1672,6 +1845,27 @@ function CategoriesSection() {
           />
         )}
       </div>
+
+      <ConfirmDialog
+        open={pendingRename !== null}
+        title={t('settings.categoryRenameConfirmTitle')}
+        body={
+          pendingRename
+            ? t('settings.categoryRenameConfirmBody', {
+                count: pendingRename.count,
+                type: pendingRename.type === 'income' ? t('common.income') : t('common.expenses'),
+                from: pendingRename.from,
+                to: pendingRename.to,
+              })
+            : ''
+        }
+        confirmLabel={t('settings.categoryRenameBtn')}
+        cancelLabel={t('common.cancel')}
+        destructive
+        busy={renaming}
+        onConfirm={() => void confirmRename()}
+        onCancel={() => setPendingRename(null)}
+      />
     </SettingsCard>
   )
 }
@@ -1973,6 +2167,7 @@ function BackupSection() {
   // Backup-first gate: the reset button only opens after a full JSON backup
   // has been downloaded in this session.
   const [backupDone, setBackupDone] = useState(false)
+  const [backupExportedAt, setBackupExportedAt] = useState<string | null>(null)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [typed, setTyped] = useState('')
   const [removing, setRemoving] = useState(false)
@@ -1991,6 +2186,7 @@ function BackupSection() {
       const backup = await buildBackup(profile.uid)
       downloadBackup(backup)
       setBackupDone(true)
+      setBackupExportedAt(backup.exportedAt)
       setBanner({ tone: 'success', text: t('settings.backupDone') })
     } catch {
       setBanner({ tone: 'error', text: t('settings.backupFailed') })
@@ -2017,13 +2213,17 @@ function BackupSection() {
     setRemoving(true)
     setProgress({ done: 0, total: totalToRemove })
     try {
-      const result = await removeOldBusinessData(profile.uid, undefined, (p) =>
-        setProgress({ done: p.removed, total: p.total }),
+      const result = await removeOldBusinessData(
+        profile.uid,
+        undefined,
+        (p) => setProgress({ done: p.removed, total: p.total }),
+        backupExportedAt,
       )
       setConfirmOpen(false)
       setTyped('')
       // A fresh backup is required before any further removal.
       setBackupDone(false)
+      setBackupExportedAt(null)
       setBanner({
         tone: 'success',
         text: t(result.auditWritten ? 'settings.resetDone' : 'settings.resetDoneNoAudit', {
@@ -2083,6 +2283,7 @@ function BackupSection() {
           </button>
         </div>
         <p className="text-xs text-ink-500">{t('settings.csvBackupHelp')}</p>
+        <p className="text-xs text-ink-500">{t('settings.backupScopeNote')}</p>
         <p className="text-xs text-ink-500">{t('settings.auditNote')}</p>
 
         {isAdmin && (
@@ -2297,32 +2498,32 @@ const ImportPage = lazy(() =>
 type SettingsTab =
   | 'vehicles'
   | 'accounts'
-  | 'categories'
   | 'rates'
+  | 'categories'
   | 'users'
-  | 'import'
-  | 'backup'
+  | 'data'
+  | 'language'
 
-/** Settings tabs (Phase 6, spec 5.7). Import lives inside Settings (admin). */
 const TABS: { id: SettingsTab; label: MessageKey }[] = [
   { id: 'vehicles', label: 'settings.vehicles' },
   { id: 'accounts', label: 'settings.accounts' },
-  { id: 'categories', label: 'settings.categories' },
   { id: 'rates', label: 'settings.rates' },
+  { id: 'categories', label: 'settings.categories' },
   { id: 'users', label: 'settings.users' },
-  { id: 'import', label: 'settings.importData' },
-  { id: 'backup', label: 'settings.backup' },
+  { id: 'data', label: 'settings.tabData' },
+  { id: 'language', label: 'settings.tabLanguage' },
 ]
 
-function isSettingsTab(value: string | null): value is SettingsTab {
-  return TABS.some((tab) => tab.id === value)
+function resolveSettingsTab(value: string | null): SettingsTab {
+  if (value === 'import' || value === 'backup') return 'data'
+  return TABS.some((tab) => tab.id === value) ? (value as SettingsTab) : 'vehicles'
 }
 
 export function SettingsPage() {
   const { t } = useI18n()
   const [searchParams, setSearchParams] = useSearchParams()
   const tabParam = searchParams.get('tab')
-  const tab: SettingsTab = isSettingsTab(tabParam) ? tabParam : 'vehicles'
+  const tab: SettingsTab = resolveSettingsTab(tabParam)
 
   const selectTab = (next: SettingsTab) => {
     setSearchParams(next === 'vehicles' ? {} : { tab: next }, { replace: true })
@@ -2366,22 +2567,19 @@ export function SettingsPage() {
       >
         {tab === 'vehicles' && <VehiclesSection />}
         {tab === 'accounts' && <AccountsSection />}
-        {tab === 'categories' && <CategoriesSection />}
         {tab === 'rates' && <RatesSection />}
+        {tab === 'categories' && <CategoriesSection />}
         {tab === 'users' && <UsersSection />}
-        {tab === 'import' && (
-          <Suspense fallback={<LoadingState />}>
-            <ImportPage embedded />
-          </Suspense>
-        )}
-        {tab === 'backup' && (
+        {tab === 'data' && (
           <>
+            <Suspense fallback={<LoadingState />}>
+              <ImportPage embedded />
+            </Suspense>
             <BackupSection />
-            {/* Existing functions kept with Backup: default language and audit log. */}
-            <LanguageDefaultSection />
             <AuditLogSection />
           </>
         )}
+        {tab === 'language' && <LanguageDefaultSection />}
       </div>
     </div>
   )

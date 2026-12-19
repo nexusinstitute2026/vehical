@@ -10,6 +10,7 @@ import {
   startAfter,
   updateDoc,
   where,
+  writeBatch,
   type QueryDocumentSnapshot,
 } from 'firebase/firestore'
 import { getDb } from '@/lib/firebase'
@@ -344,7 +345,7 @@ export async function softDeleteTransaction(id: string, actorUid: string): Promi
 
 /** Distinct categories used by recent live transactions, grouped by type. */
 export async function listUsedCategories(
-  max = 500,
+  max = 2000,
 ): Promise<{ income: string[]; expense: string[] }> {
   const snap = await getDocs(
     query(
@@ -367,6 +368,54 @@ export async function listUsedCategories(
     income: [...income].sort((a, b) => a.localeCompare(b)),
     expense: [...expense].sort((a, b) => a.localeCompare(b)),
   }
+}
+
+/**
+ * Renames or merges a transaction category across all live transactions in
+ * chunks of 400. Records an audit log entry with the affected row count.
+ */
+export async function renameOrMergeCategory(input: {
+  fromCategory: string
+  toCategory: string
+  txnType: TxnType
+  actorUid: string
+}): Promise<number> {
+  const fromNorm = normalizeCategory(input.fromCategory)
+  const toNorm = normalizeCategory(input.toCategory)
+  if (!fromNorm || !toNorm) {
+    throw new AppError('invalid', 'Enter both the source and target category.')
+  }
+  if (fromNorm.toLowerCase() === toNorm.toLowerCase() && fromNorm === toNorm) {
+    return 0
+  }
+
+  const db = getDb()
+  const snap = await getDocs(
+    query(collection(db, TXNS), where('deletedAt', '==', null), where('type', '==', input.txnType)),
+  )
+  const targets = snap.docs.filter((d) => {
+    const raw = (d.data() as { category?: string }).category
+    return normalizeCategory(raw) === fromNorm
+  })
+
+  const CHUNK_SIZE = 400
+  for (let i = 0; i < targets.length; i += CHUNK_SIZE) {
+    const batch = writeBatch(db)
+    for (const d of targets.slice(i, i + CHUNK_SIZE)) {
+      batch.update(d.ref, { category: toNorm, updatedAt: serverNow() })
+    }
+    await batch.commit()
+  }
+
+  await writeAudit({
+    actorUid: input.actorUid,
+    action: 'category.rename',
+    collection: TXNS,
+    docId: `${input.txnType}:${fromNorm}`,
+    before: { category: fromNorm, count: targets.length },
+    after: { category: toNorm, count: targets.length },
+  })
+  return targets.length
 }
 
 /** Deterministic id used by the importer, kept here so rollback can find them. */

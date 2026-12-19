@@ -1108,5 +1108,23 @@ export const si: Record<MessageKey, string> = {
   'settings.userRoleConfirmTitle': '{name} හි භූමිකාව වෙනස් කරන්නද?',
   'settings.userRoleConfirmBody': 'භූමිකාව {oldRole} සිට {newRole} දක්වා වෙනස් කරන්නද?',
   'settings.driverNeedsVehicle': 'මෙම සක්‍රීය රියදුරුට දෛනික වාර්තා එක් කිරීමට වාහනයක් පවරන්න.',
+  'settings.repaymentImpactTitle': 'ණය ආපසු ගෙවීමේ වර්ග වෙනස් කරන්නද?',
+  'settings.repaymentImpactBody':
+    '{categories} හි වියදම් ගනුදෙනු {count}ක් ණය ආපසු ගෙවීම් වෙනුවට සාමාන්‍ය වියදම් බවට පත් වේ. True Profit සියලු ඉතිහාසය සඳහා වෙනස් වේ.',
+  'settings.categoryManageTitle': 'වර්ගයක් නැවත නම් කරන්න හෝ ඒකාබද්ධ කරන්න',
+  'settings.categoryFrom': 'මුල් වර්ගය',
+  'settings.categoryTo': 'නව හෝ ඉලක්ක වර්ගය',
+  'settings.categoryType': 'ගනුදෙනු වර්ගය',
+  'settings.categoryRenameBtn': 'නම වෙනස් / ඒකාබද්ධ කරන්න',
+  'settings.categoryRenameConfirmTitle': 'වර්ගය වෙනස් හෝ ඒකාබද්ධ කරන්නද?',
+  'settings.categoryRenameConfirmBody':
+    '{type} ගනුදෙනු {count}ක් "{from}" සිට "{to}" වෙත මාරු කරන්නද?',
+  'settings.categoryRenamed': 'ගනුදෙනු {count}ක් "{to}" ලෙස යාවත්කාලීන කරන ලදී.',
+  'settings.categoryRenameInvalid': 'මුල් වර්ගයක් තෝරා ඉලක්ක නම ඇතුළත් කරන්න.',
+  'settings.categoryRenameError': 'වර්ගය යාවත්කාලීන කිරීමට නොහැකි විය.',
+  'settings.tabData': 'දත්ත',
+  'settings.tabLanguage': 'භාෂාව',
+  'settings.backupScopeNote':
+    'Backup එක JSON (schema v2) ලෙස බාගත වේ (විගණන සටහන් 1,000ක් සහ අනුපාත ඉතිහාස සටහන් 500ක් දක්වා). යෙදුම තුළ Restore බොත්තමක් නොමැත — බාගත කළ ගොනුව ආරක්ෂිතව තබා ගන්න.',
 
 }
