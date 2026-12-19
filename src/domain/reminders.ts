@@ -1,4 +1,5 @@
-import { loanProgress, type LoanPaymentLike } from '@/domain/loans'
+import { driverAccountSummary, rentReceivable, type DriverEntryLike } from '@/domain/driverAccount'
+import { loanPayments, loanProgress, loanRepaymentType, type LoanPaymentLike } from '@/domain/loans'
 import { addDays, parseBusinessDate } from '@/lib/dates'
 import type { Loan, Reminder, VehicleLog } from '@/types/models'
 
@@ -41,6 +42,10 @@ export const DEFAULT_REMIND_KM_BEFORE = 500
 export const LOAN_REMIND_DAYS_BEFORE = 7
 /** Rent still pending after this many days becomes an automatic reminder. */
 export const PENDING_RENT_REMIND_AFTER_DAYS = 2
+/** Unpaid rent older than this is a driver-owes reminder (Phase 6). */
+export const DRIVER_OWES_REMIND_AFTER_DAYS = 7
+/** Flexible/one-time loan with no payment for this long is reminded. */
+export const FLEXIBLE_LOAN_QUIET_DAYS = 30
 
 /** Whole days from `from` to `to` (positive when `to` is later). */
 export function diffDays(to: string, from: string): number {
@@ -299,6 +304,34 @@ export type AutoReminder =
       rentLkr: number
     }
   | {
+      kind: 'deposit-below-target'
+      id: string
+      severity: 'upcoming'
+      vehicleId: string
+      businessDate: string
+      heldLkr: number
+      targetLkr: number
+    }
+  | {
+      kind: 'driver-owes-old'
+      id: string
+      severity: 'overdue'
+      vehicleId: string
+      businessDate: string
+      amountLkr: number
+      daysOld: number
+    }
+  | {
+      kind: 'flexible-loan-quiet'
+      id: string
+      severity: 'upcoming'
+      loanId: string
+      loanName: string
+      businessDate: string
+      remainingLkr: number
+      daysQuiet: number
+    }
+  | {
       kind: 'missing-yesterday'
       id: string
       severity: 'overdue'
@@ -308,7 +341,7 @@ export type AutoReminder =
 
 type AutoLogLike = Pick<
   VehicleLog,
-  'id' | 'businessDate' | 'vehicleId' | 'status' | 'vehicleRentLkr'
+  'id' | 'businessDate' | 'vehicleId' | 'status' | 'vehicleRentLkr' | 'rentCashReceivedLkr' | 'rentOffsetLkr'
 > & { deletedAt?: unknown }
 
 type AutoLoanLike = Pick<
@@ -338,6 +371,8 @@ export function autoReminders(input: {
   logs: AutoLogLike[]
   activeVehicleIds: string[]
   today: string
+  vehicles?: { id: string; securityDepositTargetLkr?: number | null; isActive?: boolean }[]
+  driverEntries?: DriverEntryLike[]
 }): AutoReminder[] {
   const out: AutoReminder[] = []
 
@@ -373,6 +408,71 @@ export function autoReminders(input: {
       businessDate: log.businessDate,
       daysPending,
       rentLkr: log.vehicleRentLkr,
+    })
+  }
+
+
+  /* Phase 6: deposit below target, old driver arrears, quiet flexible loans.
+     Flexible/one-time loans have no due date, so they are reminded only when
+     nothing has been paid for a long while — never as "overdue". */
+  for (const vehicle of input.vehicles ?? []) {
+    if (vehicle.isActive === false) continue
+    const target = vehicle.securityDepositTargetLkr ?? 0
+    if (target <= 0) continue
+    const held = driverAccountSummary({
+      entries: (input.driverEntries ?? []).filter((e) => e.vehicleId === vehicle.id),
+    }).depositHeld
+    if (held < target) {
+      out.push({
+        kind: 'deposit-below-target',
+        id: `auto:deposit:${vehicle.id}`,
+        severity: 'upcoming',
+        vehicleId: vehicle.id,
+        businessDate: input.today,
+        heldLkr: held,
+        targetLkr: target,
+      })
+    }
+  }
+  const arrearsByVehicle = new Map<string, { amount: number; oldest: string }>()
+  for (const log of liveLogs) {
+    const receivable = rentReceivable(log)
+    if (receivable <= 0) continue
+    if (diffDays(input.today, log.businessDate) <= DRIVER_OWES_REMIND_AFTER_DAYS) continue
+    const row = arrearsByVehicle.get(log.vehicleId) ?? { amount: 0, oldest: log.businessDate }
+    row.amount += receivable
+    if (log.businessDate < row.oldest) row.oldest = log.businessDate
+    arrearsByVehicle.set(log.vehicleId, row)
+  }
+  for (const [vehicleId, row] of arrearsByVehicle) {
+    out.push({
+      kind: 'driver-owes-old',
+      id: `auto:driver-owes:${vehicleId}:${row.oldest}`,
+      severity: 'overdue',
+      vehicleId,
+      businessDate: row.oldest,
+      amountLkr: Math.round(row.amount * 100) / 100,
+      daysOld: diffDays(input.today, row.oldest),
+    })
+  }
+  for (const loan of input.loans) {
+    if (loan.deletedAt || loan.isActive === false) continue
+    if (loanRepaymentType(loan) === 'fixed') continue
+    const progress = loanProgress(loan, input.transactions, input.today)
+    if (progress.remaining <= 0) continue
+    const payments = loanPayments(loan.id, input.transactions)
+    const lastActivity = payments[0]?.businessDate ?? loan.startDate
+    const daysQuiet = diffDays(input.today, lastActivity)
+    if (daysQuiet < FLEXIBLE_LOAN_QUIET_DAYS) continue
+    out.push({
+      kind: 'flexible-loan-quiet',
+      id: `auto:flexible-quiet:${loan.id}:${lastActivity}`,
+      severity: 'upcoming',
+      loanId: loan.id,
+      loanName: loan.name,
+      businessDate: lastActivity,
+      remainingLkr: progress.remaining,
+      daysQuiet,
     })
   }
 

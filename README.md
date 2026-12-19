@@ -125,3 +125,7 @@ npx --yes firebase-tools deploy --only hosting,firestore:rules,firestore:indexes
 - Admin hard-delete (including proof files owned by other users) is not exposed in the MVP UI; soft delete is used everywhere. Storage delete rules are owner-only, so an admin hard-delete feature would need custom claims or a Cloud Function.
 - Direct Google Sheets API sync, custom claims, and summary rollups are later-phase items and not built.
 - `xlsx` (SheetJS) 0.18.5 from npm is used for parsing; if the project later requires SheetJS's patched CDN builds, swap the dependency source without touching the engine API.
+
+## Driver Account, flexible loans, Home three numbers
+
+See [docs/DRIVER-ACCOUNT-AND-LOANS.md](docs/DRIVER-ACCOUNT-AND-LOANS.md) for the owner guide: who-paid expenses, rent cash/deduct/pending, security deposit, flexible loans, opening-balance semantics, checks/reminders, backup/reset, rollback, and the opening-data checklist.

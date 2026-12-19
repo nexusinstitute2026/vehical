@@ -25,7 +25,9 @@ import { parseNumberInput } from '@/domain/schemas'
 import { formatBusinessDate, todayBusinessDate } from '@/lib/dates'
 import { formatLkr, formatNumber, formatSignedLkr } from '@/lib/format'
 import { useI18n, type MessageKey } from '@/lib/i18n'
-import { listVehicles } from '@/services/catalog'
+import { listAccounts, listVehicles } from '@/services/catalog'
+import { listDriverEntries } from '@/services/driverAccount'
+import { listLoans } from '@/services/loans'
 import {
   dismissWarning,
   listDataChecks,
@@ -35,7 +37,7 @@ import {
 } from '@/services/dataChecks'
 import { listTransactionsInRange } from '@/services/transactions'
 import { listVehicleLogs } from '@/services/vehicleLogs'
-import type { DataCheck, Transaction, Vehicle, VehicleLog } from '@/types/models'
+import type { Account, DataCheck, DriverAccountEntry, Loan, Transaction, Vehicle, VehicleLog } from '@/types/models'
 
 type Banner = { tone: NoticeTone; text: string }
 
@@ -43,6 +45,9 @@ const EMPTY_LOGS: VehicleLog[] = []
 const EMPTY_TXNS: Transaction[] = []
 const EMPTY_VEHICLES: Vehicle[] = []
 const EMPTY_CHECKS: DataCheck[] = []
+const EMPTY_ACCOUNTS: Account[] = []
+const EMPTY_LOANS: Loan[] = []
+const EMPTY_ENTRIES: DriverAccountEntry[] = []
 const PREVIEW_COUNT = 20
 
 function kindLabelKey(kind: WarningKind): MessageKey {
@@ -73,19 +78,26 @@ export function CheckDataPage() {
   const [monthBusy, setMonthBusy] = useState(false)
 
   const query = useAsyncData(async () => {
-    const [logs, transactions, vehicles, checks] = await Promise.all([
-      listVehicleLogs({ from: null, to: null }),
-      listTransactionsInRange({ from: null, to: null }),
-      listVehicles(true),
-      listDataChecks(),
-    ])
-    return { logs, transactions, vehicles, checks }
+    const [logs, transactions, vehicles, checks, accounts, loans, driverEntries] =
+      await Promise.all([
+        listVehicleLogs({ from: null, to: null }),
+        listTransactionsInRange({ from: null, to: null }),
+        listVehicles(true),
+        listDataChecks(),
+        listAccounts(true),
+        listLoans(),
+        listDriverEntries(),
+      ])
+    return { logs, transactions, vehicles, checks, accounts, loans, driverEntries }
   }, [])
 
   const logs = query.data?.logs ?? EMPTY_LOGS
   const transactions = query.data?.transactions ?? EMPTY_TXNS
   const vehicles = query.data?.vehicles ?? EMPTY_VEHICLES
   const checks = query.data?.checks ?? EMPTY_CHECKS
+  const accounts = query.data?.accounts ?? EMPTY_ACCOUNTS
+  const loans = query.data?.loans ?? EMPTY_LOANS
+  const driverEntries = query.data?.driverEntries ?? EMPTY_ENTRIES
 
   const plateById = useMemo(() => {
     const map = new Map<string, string>()
@@ -94,8 +106,9 @@ export function CheckDataPage() {
   }, [vehicles])
 
   const warnings = useMemo(
-    () => runDataChecks({ logs, transactions, today }),
-    [logs, transactions, today],
+    () =>
+      runDataChecks({ logs, transactions, today, vehicles, accounts, loans, driverEntries }),
+    [logs, transactions, today, vehicles, accounts, loans, driverEntries],
   )
   const dismissedIds = useMemo(
     () =>
@@ -250,6 +263,56 @@ export function CheckDataPage() {
               amount: formatLkr(Number(v.amount)),
               date,
             })
+      case 'deposit-below-target':
+        return t('check.text.depositBelowTarget', {
+          vehicle,
+          held: formatLkr(Number(v.held)),
+          target: formatLkr(Number(v.target)),
+          still: formatLkr(Number(v.still)),
+        })
+      case 'driver-owes-old':
+        return t('check.text.driverOwesOld', {
+          vehicle,
+          date,
+          amount: formatLkr(Number(v.amount)),
+          days: v.days,
+        })
+      case 'offset-exceeds-owed':
+        return t('check.text.offsetExceedsOwed', { amount: formatLkr(Number(v.amount)) })
+      case 'cash-impact-mismatch':
+        return t('check.text.cashImpactMismatch', {
+          category: String(v.category),
+          amount: formatLkr(Number(v.amount)),
+          funded: formatLkr(Number(v.funded)),
+          date,
+        })
+      case 'loan-overpaid':
+        return t('check.text.loanOverpaid', {
+          name: String(v.name),
+          amount: formatLkr(Number(v.amount)),
+        })
+      case 'negative-cash-balance':
+        return t('check.text.negativeCashBalance', {
+          name: String(v.name),
+          amount: formatLkr(Number(v.amount)),
+        })
+      case 'loan-income-unlinked':
+        return t('check.text.loanIncomeUnlinked', {
+          amount: formatLkr(Number(v.amount)),
+          date,
+        })
+      case 'deposit-applied-over':
+        return t('check.text.depositAppliedOver', {
+          applied: formatLkr(Number(v.applied)),
+          limit: formatLkr(Number(v.limit)),
+        })
+      case 'driver-paid-inconsistent':
+        return t('check.text.driverPaidInconsistent', {
+          category: String(v.category),
+          amount: formatLkr(Number(v.amount)),
+          driverPaid: formatLkr(Number(v.driverPaid)),
+          date,
+        })
     }
   }
 
@@ -287,11 +350,21 @@ export function CheckDataPage() {
             to={
               ref.recordType === 'log'
                 ? `/daily/${ref.id}/edit`
-                : `/transactions/${ref.id}/edit?returnTo=/check-data`
+                : ref.recordType === 'transaction'
+                  ? `/transactions/${ref.id}/edit?returnTo=/check-data`
+                  : ref.recordType === 'driver-account'
+                    ? '/driver-account'
+                    : ref.recordType === 'loan'
+                      ? '/loans'
+                      : '/accounts'
             }
             className="btn-secondary min-h-10"
           >
-            {ref.recordType === 'log' ? t('check.editLog') : t('check.editTransaction')}
+            {ref.recordType === 'log'
+              ? t('check.editLog')
+              : ref.recordType === 'transaction'
+                ? t('check.editTransaction')
+                : t('check.openRecord')}
             <span className="tnum text-ink-500">{dateLabel(ref.businessDate)}</span>
             <Icon name="chevronRight" className="h-4 w-4" />
           </Link>

@@ -430,7 +430,7 @@ export function TransactionListPage({ kind }: { kind: TransactionListKind }) {
           <label className="flex min-h-10 cursor-pointer items-center gap-2.5 text-sm font-medium text-ink-700">
             <input
               type="checkbox"
-              className="h-4 w-4 rounded border-line accent-[#1b4a38]"
+              className="h-4 w-4 rounded border-line accent-primary-container"
               checked={includePreLedger}
               onChange={(event) => {
                 setIncludePreLedger(event.target.checked)
@@ -445,7 +445,7 @@ export function TransactionListPage({ kind }: { kind: TransactionListKind }) {
           <label className="flex min-h-10 cursor-pointer items-center gap-2.5 text-sm font-medium text-ink-700">
             <input
               type="checkbox"
-              className="h-4 w-4 rounded border-line accent-[#1b4a38]"
+              className="h-4 w-4 rounded border-line accent-primary-container"
               checked={needsInterestOnly}
               onChange={(event) => {
                 setNeedsInterestOnly(event.target.checked)

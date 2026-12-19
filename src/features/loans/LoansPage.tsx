@@ -337,7 +337,7 @@ function LoanForm({
         <label className="flex min-h-12 cursor-pointer items-center gap-3 self-end text-sm font-medium text-ink-900">
           <input
             type="checkbox"
-            className="h-4 w-4 rounded border-line accent-[#1b4a38]"
+            className="h-4 w-4 rounded border-line accent-primary-container"
             checked={isActive}
             onChange={(event) => setIsActive(event.target.checked)}
           />
@@ -612,7 +612,7 @@ function LoanCard({
                     <label className="flex min-h-12 cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm">
                       <input
                         type="checkbox"
-                        className="h-4 w-4 shrink-0 rounded border-line accent-[#1b4a38]"
+                        className="h-4 w-4 shrink-0 rounded border-line accent-primary-container"
                         checked={selected.includes(txn.id)}
                         aria-label={`${txn.category} ${formatBusinessDate(txn.businessDate, locale)} ${formatLkr(txn.amountLkr)}`}
                         onChange={(event) =>
@@ -667,7 +667,7 @@ function LoanCard({
                     <label className="flex min-h-12 cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm">
                       <input
                         type="checkbox"
-                        className="h-4 w-4 shrink-0 rounded border-line accent-[#1b4a38]"
+                        className="h-4 w-4 shrink-0 rounded border-line accent-primary-container"
                         checked={selected.includes(txn.id)}
                         aria-label={`${txn.category} ${formatBusinessDate(txn.businessDate, locale)} ${formatLkr(txn.amountLkr)}`}
                         onChange={(event) =>

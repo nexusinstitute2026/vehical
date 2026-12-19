@@ -272,8 +272,10 @@ export function DashboardPage() {
         logs: allLogs,
         activeVehicleIds: vehicles.filter((v) => v.isActive !== false).map((v) => v.id),
         today,
+        vehicles,
+        driverEntries: query.data?.driverEntries ?? [],
       }),
-    [loans, allTransactions, allLogs, vehicles, today],
+    [loans, allTransactions, allLogs, vehicles, today, query.data?.driverEntries],
   )
   const loanAutos = autos.filter((item) => item.kind === 'loan')
   // Phase 5 three numbers: cash balance (today, all records), business
@@ -671,7 +673,7 @@ export function DashboardPage() {
                       formatter={(value) => formatLkr(Number(value))}
                       labelFormatter={(label) => formatBusinessDate(String(label), locale)}
                       contentStyle={TOOLTIP_STYLE}
-                      cursor={{ fill: '#f7f2e9' }}
+                      cursor={{ fill: '#faf6f2' }}
                     />
                     <Legend
                       iconType="circle"

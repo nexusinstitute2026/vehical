@@ -757,7 +757,7 @@ function DailyEntryForm({
               <label className="flex min-h-9 cursor-pointer items-center gap-2.5 text-sm font-medium text-ink-900">
                 <input
                   type="checkbox"
-                  className="h-4 w-4 rounded border-line accent-[#1b4a38]"
+                  className="h-4 w-4 rounded border-line accent-primary-container"
                   checked={manualEnabled}
                   disabled={formDisabled}
                   onChange={(event) => {

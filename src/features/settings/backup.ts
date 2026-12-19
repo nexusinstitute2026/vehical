@@ -15,6 +15,7 @@ import {
 import { listTransactionsInRange } from '@/services/transactions'
 import { listUsers } from '@/services/users'
 import { listVehicleLogs } from '@/services/vehicleLogs'
+import { rentCashReceived, rentOffset, rentReceivable } from '@/domain/driverAccount'
 import type { ImportBatch, Transaction, VehicleLog } from '@/types/models'
 
 async function loadImportBatches(): Promise<ImportBatch[]> {
@@ -168,6 +169,9 @@ const LOG_CSV_COLUMNS = [
   'notes',
   'proofUrl',
   'source',
+  'rentCashReceivedLkr',
+  'rentOffsetLkr',
+  'rentReceivableLkr',
 ] as const
 
 export function transactionsToCsv(rows: Transaction[]): string {
@@ -181,7 +185,13 @@ export function transactionsToCsv(rows: Transaction[]): string {
 export function vehicleLogsToCsv(rows: VehicleLog[]): string {
   const lines = [LOG_CSV_COLUMNS.join(',')]
   for (const row of rows) {
-    lines.push(LOG_CSV_COLUMNS.map((col) => csvCell(row[col])).join(','))
+    const derived: Record<string, unknown> = {
+      ...row,
+      rentCashReceivedLkr: rentCashReceived(row),
+      rentOffsetLkr: rentOffset(row),
+      rentReceivableLkr: rentReceivable(row),
+    }
+    lines.push(LOG_CSV_COLUMNS.map((col) => csvCell(derived[col])).join(','))
   }
   return `\uFEFF${lines.join('\r\n')}`
 }

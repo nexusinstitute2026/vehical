@@ -98,7 +98,7 @@ function CutoffToggle({
     <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border border-line bg-surface p-3 text-sm text-ink-700">
       <input
         type="checkbox"
-        className="mt-0.5 h-4 w-4 shrink-0 accent-[#1b4a38]"
+        className="mt-0.5 h-4 w-4 shrink-0 accent-primary-container"
         checked={checked}
         disabled={disabled}
         onChange={(event) => onChange(event.target.checked)}

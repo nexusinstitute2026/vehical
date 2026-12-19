@@ -1119,7 +1119,7 @@ function RepaymentCategoriesForm({
               <label className="flex min-h-12 cursor-pointer items-center gap-3 px-4 py-2 text-sm font-medium text-ink-900">
                 <input
                   type="checkbox"
-                  className="h-4 w-4 shrink-0 rounded border-line accent-[#1b4a38]"
+                  className="h-4 w-4 shrink-0 rounded border-line accent-primary-container"
                   checked={checked}
                   aria-label={t('settings.repaymentFor', { category })}
                   onChange={(event) => toggle(category, event.target.checked)}

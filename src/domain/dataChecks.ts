@@ -1,6 +1,9 @@
 import { round2 } from '@/domain/calc'
 import { endOfMonth } from '@/lib/dates'
-import type { Transaction, VehicleLog } from '@/types/models'
+import { accountCashBalances } from '@/domain/balances'
+import { driverAccountSummary, rentCashReceived, rentReceivable } from '@/domain/driverAccount'
+import { loanProgress } from '@/domain/loans'
+import type { Account, DriverAccountEntry, Loan, Transaction, Vehicle, VehicleLog } from '@/types/models'
 
 /**
  * Phase 10 automatic data checks. Pure functions over live records; they
@@ -24,9 +27,18 @@ export type WarningKind =
   | 'duplicate-expense'
   | 'future-date'
   | 'missing-proof'
+  | 'deposit-below-target'
+  | 'driver-owes-old'
+  | 'offset-exceeds-owed'
+  | 'cash-impact-mismatch'
+  | 'loan-overpaid'
+  | 'negative-cash-balance'
+  | 'loan-income-unlinked'
+  | 'deposit-applied-over'
+  | 'driver-paid-inconsistent'
 
 export interface WarningRef {
-  recordType: 'log' | 'transaction'
+  recordType: 'log' | 'transaction' | 'driver-account' | 'loan' | 'account'
   id: string
   businessDate: string
 }
@@ -56,6 +68,8 @@ export const RENT_UNUSUAL_MIN_SAMPLES = 5
 export const RENT_UNUSUAL_LOW_RATIO = 0.5
 export const RENT_UNUSUAL_HIGH_RATIO = 1.5
 export const RENT_UNUSUAL_MIN_DIFF_LKR = 1000
+/** Unpaid rent older than this many days is flagged (Phase 6). */
+export const DRIVER_OWES_OLD_DAYS = 7
 
 type LogLike = Pick<
   VehicleLog,
@@ -68,6 +82,8 @@ type LogLike = Pick<
   | 'proofUrl'
   | 'includeInAccountsLedger'
   | 'linkedTransactionId'
+  | 'rentCashReceivedLkr'
+  | 'rentOffsetLkr'
 > & { deletedAt?: unknown }
 
 type TxnLike = Pick<
@@ -82,7 +98,19 @@ type TxnLike = Pick<
   | 'includeInAccountsLedger'
   | 'linkedVehicleLogId'
   | 'loanId'
-> & { deletedAt?: unknown }
+> &
+  Partial<
+    Pick<
+      Transaction,
+      | 'netImpactLkr'
+      | 'cashImpactLkr'
+      | 'driverPaidLkr'
+      | 'loanFundedLkr'
+      | 'fundedByLoanId'
+      | 'principalLkr'
+      | 'interestLkr'
+    >
+  > & { deletedAt?: unknown }
 
 function median(values: number[]): number {
   const sorted = [...values].sort((a, b) => a - b)
@@ -104,12 +132,25 @@ const KIND_ORDER: WarningKind[] = [
   'duplicate-expense',
   'future-date',
   'missing-proof',
+  'deposit-below-target',
+  'driver-owes-old',
+  'offset-exceeds-owed',
+  'cash-impact-mismatch',
+  'loan-overpaid',
+  'negative-cash-balance',
+  'loan-income-unlinked',
+  'deposit-applied-over',
+  'driver-paid-inconsistent',
 ]
 
 export function runDataChecks(input: {
   logs: LogLike[]
   transactions: TxnLike[]
   today: string
+  vehicles?: Pick<Vehicle, 'id' | 'plateNumber' | 'securityDepositTargetLkr' | 'isActive'>[]
+  accounts?: Pick<Account, 'id' | 'name' | 'type' | 'openingBalanceLkr' | 'openingBalanceDate'>[]
+  loans?: (Pick<Loan, 'id' | 'name' | 'amountBorrowedLkr' | 'startDate' | 'repaymentType' | 'interestType' | 'monthlyInstallmentLkr' | 'dueDayOfMonth' | 'termMonths' | 'paidBeforeAppLkr' | 'isActive'> & { deletedAt?: unknown })[]
+  driverEntries?: (Pick<DriverAccountEntry, 'id' | 'vehicleId' | 'kind' | 'amountLkr' | 'businessDate' | 'accountId' | 'appliedTo'> & { deletedAt?: unknown })[]
 }): DataWarning[] {
   const logs = input.logs.filter((log) => !log.deletedAt)
   const txns = input.transactions.filter((txn) => !txn.deletedAt)
@@ -390,6 +431,161 @@ export function runDataChecks(input: {
       refs: [{ recordType: 'transaction', id: txn.id, businessDate: txn.businessDate }],
       values: { amount: txn.amountLkr, category: txn.category },
     })
+  }
+
+
+  /* ---- Phase 6: driver account, loans, cash truth checks. Show only. ---- */
+  const vehicles = input.vehicles ?? []
+  const accounts = input.accounts ?? []
+  const loans = (input.loans ?? []).filter((loan) => !loan.deletedAt)
+  const entries = (input.driverEntries ?? []).filter((entry) => !entry.deletedAt)
+  const dayDiff = (to: string, from: string) =>
+    Math.round((Date.parse(to) - Date.parse(from)) / 86400000)
+
+  // Per-vehicle driver summary (entries/logs are vehicle-scoped; driver-paid
+  // expenses are not vehicle-scoped in the model, so with one vehicle they
+  // belong to it; with several, payable checks use the whole-business total).
+  const summaryAll = driverAccountSummary({ transactions: txns.map((t) => ({ ...t, driverPaidLkr: t.driverPaidLkr ?? null })), logs, entries })
+  for (const vehicle of vehicles) {
+    if (vehicle.isActive === false) continue
+    const target = vehicle.securityDepositTargetLkr ?? 0
+    if (target > 0) {
+      const held = driverAccountSummary({
+        entries: entries.filter((e) => e.vehicleId === vehicle.id),
+      }).depositHeld
+      if (held < target) {
+        warnings.push({
+          id: `deposit-below-target:${vehicle.id}:${held}:${target}`,
+          kind: 'deposit-below-target',
+          businessDate: input.today,
+          vehicleId: vehicle.id,
+          refs: [{ recordType: 'driver-account', id: vehicle.id, businessDate: input.today }],
+          values: { held, target, still: round2(target - held) },
+        })
+      }
+    }
+  }
+  if (summaryAll.payableOwed < 0) {
+    warnings.push({
+      id: `offset-exceeds-owed:${summaryAll.payableOwed}`,
+      kind: 'offset-exceeds-owed',
+      businessDate: input.today,
+      vehicleId: vehicles[0]?.id ?? null,
+      refs: [{ recordType: 'driver-account', id: 'driver-account', businessDate: input.today }],
+      values: { amount: round2(-summaryAll.payableOwed) },
+    })
+  }
+  if (summaryAll.depositHeld < 0) {
+    warnings.push({
+      id: `deposit-applied-over:held:${summaryAll.depositHeld}`,
+      kind: 'deposit-applied-over',
+      businessDate: input.today,
+      vehicleId: vehicles[0]?.id ?? null,
+      refs: [{ recordType: 'driver-account', id: 'driver-account', businessDate: input.today }],
+      values: { amount: round2(-summaryAll.depositHeld), applied: 0, limit: 0 },
+    })
+  }
+  for (const log of logs) {
+    const receivable = rentReceivable(log)
+    if (receivable > 0 && dayDiff(input.today, log.businessDate) > DRIVER_OWES_OLD_DAYS) {
+      warnings.push({
+        id: `driver-owes-old:${log.id}:${receivable}`,
+        kind: 'driver-owes-old',
+        businessDate: log.businessDate,
+        vehicleId: log.vehicleId,
+        refs: [{ recordType: 'log', id: log.id, businessDate: log.businessDate }],
+        values: { amount: receivable, days: dayDiff(input.today, log.businessDate) },
+      })
+    }
+  }
+  // Deposit applied twice / over the referenced amount.
+  const appliedByRef = new Map<string, { total: number; count: number; kind: string; refId: string }>()
+  for (const entry of entries) {
+    if (entry.kind !== 'deposit_applied' || !entry.appliedTo) continue
+    const key = `${entry.appliedTo.kind}:${entry.appliedTo.refId}`
+    const row = appliedByRef.get(key) ?? { total: 0, count: 0, kind: entry.appliedTo.kind, refId: entry.appliedTo.refId }
+    row.total += entry.amountLkr; row.count += 1
+    appliedByRef.set(key, row)
+  }
+  for (const row of appliedByRef.values()) {
+    const limit = row.kind === 'arrears'
+      ? rentReceivable(logById.get(row.refId) ?? {})
+      : (txnById.get(row.refId)?.amountLkr ?? 0)
+    if (row.total > limit + 0.005) {
+      warnings.push({
+        id: `deposit-applied-over:${row.kind}:${row.refId}:${round2(row.total)}`,
+        kind: 'deposit-applied-over',
+        businessDate: input.today,
+        vehicleId: vehicles[0]?.id ?? null,
+        refs: [{ recordType: 'driver-account', id: row.refId, businessDate: input.today }],
+        values: { amount: round2(row.total - limit), applied: round2(row.total), limit: round2(limit), count: row.count },
+      })
+    }
+  }
+  const accountTypeById = new Map(accounts.map((a) => [a.id, a.type]))
+  for (const txn of txns) {
+    const ref: WarningRef = { recordType: 'transaction', id: txn.id, businessDate: txn.businessDate }
+    const driverPaid = txn.driverPaidLkr ?? 0
+    if (driverPaid > 0 && (txn.type !== 'expense' || driverPaid > txn.amountLkr + 0.005)) {
+      warnings.push({
+        id: `driver-paid-inconsistent:${txn.id}:${driverPaid}`,
+        kind: 'driver-paid-inconsistent', businessDate: txn.businessDate, vehicleId: null,
+        refs: [ref], values: { amount: txn.amountLkr, driverPaid, category: txn.category },
+      })
+    }
+    if (txn.type === 'expense' && (txn.cashImpactLkr != null || driverPaid > 0 || (txn.loanFundedLkr ?? 0) > 0)) {
+      const funded = round2(driverPaid + Math.abs(txn.cashImpactLkr ?? 0) + (txn.loanFundedLkr ?? 0))
+      if (Math.abs(funded - txn.amountLkr) > 0.005) {
+        warnings.push({
+          id: `cash-impact-mismatch:${txn.id}:${funded}`,
+          kind: 'cash-impact-mismatch', businessDate: txn.businessDate, vehicleId: null,
+          refs: [ref], values: { amount: txn.amountLkr, funded, category: txn.category },
+        })
+      }
+    }
+    if (txn.type === 'income' && txn.linkedVehicleLogId && txn.cashImpactLkr != null) {
+      const log = logById.get(txn.linkedVehicleLogId)
+      if (log && Math.abs(txn.cashImpactLkr - rentCashReceived(log)) > 0.005) {
+        warnings.push({
+          id: `cash-impact-mismatch:rent:${txn.id}:${txn.cashImpactLkr}`,
+          kind: 'cash-impact-mismatch', businessDate: txn.businessDate, vehicleId: log.vehicleId,
+          refs: [ref], values: { amount: txn.amountLkr, funded: txn.cashImpactLkr, category: txn.category },
+        })
+      }
+    }
+    if (txn.type === 'income' && !txn.loanId && !txn.linkedVehicleLogId &&
+        (accountTypeById.get(txn.accountId) === 'loan' || txn.category.trim().toUpperCase() === 'LOAN')) {
+      warnings.push({
+        id: `loan-income-unlinked:${txn.id}`,
+        kind: 'loan-income-unlinked', businessDate: txn.businessDate, vehicleId: null,
+        refs: [ref], values: { amount: txn.amountLkr, category: txn.category },
+      })
+    }
+  }
+  for (const loan of loans) {
+    if (loan.isActive === false) continue
+    const progress = loanProgress(loan, txns.map((t) => ({ ...t, principalLkr: t.principalLkr ?? null, interestLkr: t.interestLkr ?? null, loanFundedLkr: t.loanFundedLkr ?? null, fundedByLoanId: t.fundedByLoanId ?? null })), input.today)
+    if (progress.overpaidBy > 0) {
+      warnings.push({
+        id: `loan-overpaid:${loan.id}:${progress.overpaidBy}`,
+        kind: 'loan-overpaid', businessDate: input.today, vehicleId: null,
+        refs: [{ recordType: 'loan', id: loan.id, businessDate: input.today }],
+        values: { amount: progress.overpaidBy, name: loan.name },
+      })
+    }
+  }
+  if (accounts.length > 0) {
+    const balances = accountCashBalances(accounts, txns.map((t) => ({ ...t, netImpactLkr: t.netImpactLkr ?? (t.type === 'income' ? t.amountLkr : -t.amountLkr) })), entries, input.today)
+    for (const row of balances.rows) {
+      if (row.hasOpeningBalance && row.balance < 0) {
+        warnings.push({
+          id: `negative-cash-balance:${row.accountId}:${row.balance}`,
+          kind: 'negative-cash-balance', businessDate: input.today, vehicleId: null,
+          refs: [{ recordType: 'account', id: row.accountId, businessDate: input.today }],
+          values: { amount: row.balance, name: row.name },
+        })
+      }
+    }
   }
 
   return warnings.sort(

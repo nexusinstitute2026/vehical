@@ -332,6 +332,26 @@ describe('autoReminders', () => {
   })
 })
 
+describe('Phase 6 auto reminders', () => {
+  it('deposit below target, old arrears, quiet flexible loan; fixed loan not quiet-reminded', () => {
+    const items = autoReminders({
+      loans: [
+        { id: 'flex', name: 'Flex', amountBorrowedLkr: 70000, startDate: '2026-10-01', repaymentType: 'flexible' as const, interestType: 'none' as const, monthlyInstallmentLkr: null, dueDayOfMonth: null, termMonths: null, paidBeforeAppLkr: 0, isActive: true, deletedAt: null },
+      ],
+      transactions: [],
+      logs: [
+        { id: 'y', businessDate: '2026-12-16', vehicleId: 'KE0595', status: 'received' as const, vehicleRentLkr: 6000, deletedAt: null },
+        { id: 'old', businessDate: '2026-12-01', vehicleId: 'KE0595', status: 'pending' as const, vehicleRentLkr: 6000, rentCashReceivedLkr: 0, rentOffsetLkr: 0, deletedAt: null },
+      ],
+      activeVehicleIds: ['KE0595'],
+      today: TODAY,
+      vehicles: [{ id: 'KE0595', securityDepositTargetLkr: 40000, isActive: true }],
+      driverEntries: [{ id: 'd1', vehicleId: 'KE0595', kind: 'deposit_received' as const, amountLkr: 10000, businessDate: '2026-12-02', accountId: 'cash' }],
+    })
+    expect(items.map((i) => i.kind)).toEqual(expect.arrayContaining(['deposit-below-target', 'driver-owes-old', 'flexible-loan-quiet']))
+  })
+})
+
 describe('missingAggregateIsOnlyYesterday', () => {
   const range = { from: '2026-12-01', to: '2026-12-31' }
   it('is true only when every missing day this month is yesterday', () => {

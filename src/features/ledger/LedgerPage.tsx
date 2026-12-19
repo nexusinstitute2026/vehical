@@ -236,6 +236,11 @@ export function LedgerPage() {
         Proof: row.proofUrl ?? '',
         Source: row.source,
         ID: row.id,
+        CashImpactLkr: row.cashImpactLkr ?? '',
+        DriverPaidLkr: row.driverPaidLkr ?? '',
+        LoanFundedLkr: row.loanFundedLkr ?? '',
+        FundedByLoanId: row.fundedByLoanId ?? '',
+        LoanId: row.loanId ?? '',
       }))
       const sheet = XLSX.utils.json_to_sheet(sheetRows)
       const book = XLSX.utils.book_new()
@@ -355,7 +360,7 @@ export function LedgerPage() {
           <label className="flex min-h-10 cursor-pointer items-center gap-2.5 text-sm font-medium text-ink-700">
             <input
               type="checkbox"
-              className="h-4 w-4 rounded border-line accent-[#1b4a38]"
+              className="h-4 w-4 rounded border-line accent-primary-container"
               checked={includePreLedger}
               onChange={(event) => setIncludePreLedger(event.target.checked)}
             />
