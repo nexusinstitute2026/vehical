@@ -11,6 +11,9 @@ export type AppErrorCode =
   | 'odometer_invalid'
   | 'implausible_distance'
   | 'linked_transaction'
+  | 'offset_exceeds_owed'
+  | 'settlement_exceeds_owed'
+  | 'deposit_exceeds_held'
   | 'unknown'
 
 export class AppError extends Error {

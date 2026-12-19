@@ -28,6 +28,12 @@ export function errorMessageKey(reason: unknown, fallback: MessageKey = 'error.u
       return 'entry.implausible'
     case 'linked_transaction':
       return 'error.linkedTransaction'
+    case 'offset_exceeds_owed':
+      return 'entry.offsetExceedsOwed'
+    case 'settlement_exceeds_owed':
+      return 'driverAccount.settlementExceedsOwed'
+    case 'deposit_exceeds_held':
+      return 'driverAccount.depositExceedsHeld'
     default:
       return fallback
   }

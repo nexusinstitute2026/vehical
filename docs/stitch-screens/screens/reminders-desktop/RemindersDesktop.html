@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Reminders — Desktop</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" src="../../tailwind.config.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Alata&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Spline+Sans+Mono:wght@500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Sinhala:wght@400;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+    body.lang-si { font-family: "Noto Sans Sinhala", "Instrument Sans", sans-serif; }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased">
+  <div class="min-h-screen flex">
+    <!-- Persistent Desktop Navigation Rail -->
+    <aside class="hidden md:flex w-60 shrink-0 min-h-screen bg-light-surface-container-lowest border-r border-light-outline-variant flex-col justify-between">
+      <div class="p-gutter-md flex flex-col gap-gutter-lg">
+        <div class="flex items-center gap-gutter-sm px-2 pt-1">
+          <div class="w-9 h-9 rounded bg-light-primary text-light-on-primary flex items-center justify-center font-headline text-title-md">
+            <span data-design-text-token="title-md">LK</span>
+          </div>
+          <div class="flex flex-col">
+            <span data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface leading-tight">LK (PVT) LTD</span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant" data-i18n="brandSub">Fleet &amp; Finance</span>
+          </div>
+        </div>
+
+        <nav aria-label="Primary" class="flex flex-col gap-gutter-md">
+          <div class="flex flex-col gap-1">
+            <span data-design-text-token="label-sm" class="px-2.5 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider" data-i18n="navOps">Operations</span>
+            <a href="#home" class="flex items-center gap-2.5 px-2.5 py-2 rounded text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface font-label text-label-lg transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-title-lg" aria-hidden="true">home</span>
+              <span data-design-text-token="label-lg" data-i18n="navHome">Home</span>
+            </a>
+            <a href="#daily" class="flex items-center gap-2.5 px-2.5 py-2 rounded text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface font-label text-label-lg transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-title-lg" aria-hidden="true">local_shipping</span>
+              <span data-design-text-token="label-lg" data-i18n="navDaily">Daily Income</span>
+            </a>
+            <a href="#expenses" class="flex items-center gap-2.5 px-2.5 py-2 rounded text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface font-label text-label-lg transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-title-lg" aria-hidden="true">receipt_long</span>
+              <span data-design-text-token="label-lg" data-i18n="navExpenses">Expenses</span>
+            </a>
+            <a href="#other-income" class="flex items-center gap-2.5 px-2.5 py-2 rounded text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface font-label text-label-lg transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-title-lg" aria-hidden="true">paid</span>
+              <span data-design-text-token="label-lg" data-i18n="navOtherIncome">Other Income</span>
+            </a>
+            <a href="#driver-fuel" class="flex items-center gap-2.5 px-2.5 py-2 rounded text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface font-label text-label-lg transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-title-lg" aria-hidden="true">local_gas_station</span>
+              <span data-design-text-token="label-lg" data-i18n="navDriverFuel">Driver &amp; Fuel</span>
+            </a>
+          </div>
+
+          <div class="flex flex-col gap-1">
+            <span data-design-text-token="label-sm" class="px-2.5 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider" data-i18n="navFinance">Finance</span>
+            <a href="#accounts" class="flex items-center gap-2.5 px-2.5 py-2 rounded text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface font-label text-label-lg transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-title-lg" aria-hidden="true">account_balance</span>
+              <span data-design-text-token="label-lg" data-i18n="navAccounts">Accounts</span>
+            </a>
+            <a href="#loans" class="flex items-center gap-2.5 px-2.5 py-2 rounded text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface font-label text-label-lg transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-title-lg" aria-hidden="true">balance</span>
+              <span data-design-text-token="label-lg" data-i18n="navLoans">Loans</span>
+            </a>
+            <a href="#reminders" aria-current="page" class="flex items-center justify-between px-2.5 py-2 rounded bg-light-primary-soft text-light-on-primary-soft font-label text-label-lg transition-colors duration-state-change">
+              <span class="flex items-center gap-2.5">
+                <span class="material-symbols-outlined text-title-lg" style="font-variation-settings: 'FILL' 1;" aria-hidden="true">notifications</span>
+                <span data-design-text-token="label-lg" data-i18n="navReminders">Reminders</span>
+              </span>
+              <span data-component-id="badge-numeric" data-component-type="badge" data-component-variant="numeric" role="status" class="inline-flex items-center justify-center min-w-6 h-6 px-1.5 rounded-full bg-warning-soft text-on-warning-soft font-label text-label-sm tabular-nums">
+                <span data-design-text-token="label-sm">3</span>
+              </span>
+            </a>
+          </div>
+
+          <div class="flex flex-col gap-1">
+            <span data-design-text-token="label-sm" class="px-2.5 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider" data-i18n="navSystem">System</span>
+            <a href="#check-data" class="flex items-center gap-2.5 px-2.5 py-2 rounded text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface font-label text-label-lg transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-title-lg" aria-hidden="true">verified_user</span>
+              <span data-design-text-token="label-lg" data-i18n="navCheckData">Check Data</span>
+            </a>
+            <a href="#settings" class="flex items-center gap-2.5 px-2.5 py-2 rounded text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface font-label text-label-lg transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-title-lg" aria-hidden="true">settings</span>
+              <span data-design-text-token="label-lg" data-i18n="navSettings">Settings</span>
+            </a>
+          </div>
+        </nav>
+      </div>
+
+      <div class="p-gutter-md border-t border-light-outline-variant flex items-center gap-gutter-sm">
+        <div class="w-9 h-9 rounded-full bg-light-surface-container-high text-light-on-surface flex items-center justify-center font-label text-label-md shrink-0">
+          <span data-design-text-token="label-md">AP</span>
+        </div>
+        <div class="min-w-0 flex-1 flex flex-col">
+          <span data-design-text-token="label-lg" class="font-label text-label-lg text-light-on-surface">Ashan Perera</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant" data-i18n="roleOwner">Owner · Admin</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div class="flex-1 min-w-0 flex flex-col">
+      <header class="sticky top-0 z-20 bg-light-surface border-b border-light-outline-variant px-gutter-lg py-3 flex flex-wrap items-center justify-between gap-gutter-md">
+        <div class="flex flex-wrap items-center gap-gutter-md">
+          <h1 data-design-text-token="headline-lg" class="font-headline text-headline-lg text-light-on-surface" data-i18n="pageTitle">Reminders</h1>
+          <span data-design-text-token="label-md" class="px-2.5 py-1 rounded-full bg-warning-soft text-on-warning-soft font-label text-label-md whitespace-nowrap">3 Due Soon</span>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-gutter-sm">
+          <span data-component-id="badge-success" data-component-type="badge" data-component-variant="success" role="status" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-success-soft text-on-success-soft font-label text-label-sm whitespace-nowrap">
+            <span class="w-2 h-2 rounded-full bg-success" aria-hidden="true"></span>
+            <span data-design-text-token="label-sm" data-i18n="statusOnline">Online</span>
+          </span>
+
+          <div role="group" aria-label="Language" class="inline-flex items-center bg-light-surface-container-lowest border border-light-outline-variant rounded p-0.5">
+            <button id="lang-en" type="button" class="px-2.5 py-1 rounded bg-light-primary text-light-on-primary font-label text-label-md transition-colors duration-state-change">
+              <span data-design-text-token="label-md">EN</span>
+            </button>
+            <button id="lang-si" type="button" class="px-2.5 py-1 rounded text-light-on-surface-variant hover:text-light-on-surface font-label text-label-md transition-colors duration-state-change">
+              <span data-design-text-token="label-md">සිං</span>
+            </button>
+          </div>
+
+          <button id="focus-rem-btn" data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" class="inline-flex items-center gap-gutter-sm px-gutter-md py-2 rounded bg-light-secondary text-light-on-secondary font-label text-label-lg hover:bg-light-primary transition-colors duration-state-change whitespace-nowrap shrink-0">
+            <span class="material-symbols-outlined text-title-lg" aria-hidden="true">add_alert</span>
+            <span data-design-text-token="label-lg" data-i18n="addBtn">New Reminder</span>
+          </button>
+        </div>
+      </header>
+
+      <main class="p-gutter-lg max-w-[1280px] w-full mx-auto grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
+        <!-- Create Reminder Form (4 cols) -->
+        <form id="rem-form" class="lg:col-span-4 bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+          <header class="pb-gutter-sm border-b border-light-outline-variant">
+            <h2 data-design-text-token="title-lg" class="font-title text-title-lg text-light-on-surface" data-i18n="formTitle">Schedule fleet reminder</h2>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant" data-i18n="formSub">Tracks insurance, revenue license, and service intervals.</p>
+          </header>
+
+          <div class="flex flex-col gap-1.5">
+            <label for="rem-title" data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface" data-i18n="lblTitle">Reminder title</label>
+            <input id="rem-title" type="text" value="KE0595 — 5,000 km Service" class="w-full rounded border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary" />
+          </div>
+
+          <div class="grid grid-cols-2 gap-gutter-sm">
+            <div class="flex flex-col gap-1.5">
+              <label for="rem-date" data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface" data-i18n="lblDue">Due date</label>
+              <input id="rem-date" type="date" value="2026-12-28" class="w-full rounded border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-mono-md text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary" />
+            </div>
+            <div class="flex flex-col gap-1.5">
+              <label for="rem-veh" data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface" data-i18n="lblVeh">Vehicle</label>
+              <select id="rem-veh" class="w-full rounded border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary">
+                <option value="KE0595">KE0595</option>
+                <option value="WP-CAD-4410">WP-CAD-4410</option>
+              </select>
+            </div>
+          </div>
+
+          <button type="submit" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" class="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-2.5 rounded bg-light-secondary text-light-on-secondary font-label text-label-lg hover:bg-light-primary transition-colors duration-state-change whitespace-nowrap">
+            <span class="material-symbols-outlined text-title-lg" aria-hidden="true">check</span>
+            <span data-design-text-token="label-lg" data-i18n="saveRem">Save Reminder</span>
+          </button>
+          <p id="rem-feedback" data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant text-center"></p>
+        </form>
+
+        <!-- Active Reminders Checklist (8 cols) -->
+        <section class="lg:col-span-8 flex flex-col gap-gutter-md">
+          <article class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-lg flex flex-wrap items-center justify-between gap-gutter-md">
+            <div class="flex items-start gap-gutter-md">
+              <span class="material-symbols-outlined text-headline-md text-light-error mt-0.5" aria-hidden="true">warning</span>
+              <div>
+                <div class="flex items-center gap-2">
+                  <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface">KE0595 — Revenue License Renewal</h3>
+                  <span class="inline-flex items-center px-2 py-0.5 rounded-full bg-error-soft text-on-error-soft font-label text-label-sm whitespace-nowrap" data-design-text-token="label-sm">Due in 2 days</span>
+                </div>
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant tabular-nums">Due Dec 21, 2026 · Est. LKR 4,500 · DMT Western Province</p>
+              </div>
+            </div>
+            <button type="button" class="done-btn px-3 py-1.5 rounded bg-light-surface-container-low border border-light-outline-variant font-label text-label-md text-light-on-surface hover:bg-light-primary-soft hover:text-light-on-primary-soft transition-colors duration-state-change whitespace-nowrap">
+              <span data-design-text-token="label-md">Mark Done</span>
+            </button>
+          </article>
+
+          <article class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-lg flex flex-wrap items-center justify-between gap-gutter-md">
+            <div class="flex items-start gap-gutter-md">
+              <span class="material-symbols-outlined text-headline-md text-warning mt-0.5" aria-hidden="true">schedule</span>
+              <div>
+                <div class="flex items-center gap-2">
+                  <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface">LB Finance — Monthly Lease Installment</h3>
+                  <span class="inline-flex items-center px-2 py-0.5 rounded-full bg-warning-soft text-on-warning-soft font-label text-label-sm whitespace-nowrap" data-design-text-token="label-sm">Due in 6 days</span>
+                </div>
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant tabular-nums">Due Dec 25, 2026 · LKR 24,500 · Auto-debit Sampath Bank</p>
+              </div>
+            </div>
+            <button type="button" class="done-btn px-3 py-1.5 rounded bg-light-surface-container-low border border-light-outline-variant font-label text-label-md text-light-on-surface hover:bg-light-primary-soft hover:text-light-on-primary-soft transition-colors duration-state-change whitespace-nowrap">
+              <span data-design-text-token="label-md">Mark Done</span>
+            </button>
+          </article>
+
+          <article class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-lg flex flex-wrap items-center justify-between gap-gutter-md">
+            <div class="flex items-start gap-gutter-md">
+              <span class="material-symbols-outlined text-headline-md text-light-primary mt-0.5" aria-hidden="true">build</span>
+              <div>
+                <div class="flex items-center gap-2">
+                  <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface">WP-CAD-4410 — Brake Pad Inspection</h3>
+                  <span class="inline-flex items-center px-2 py-0.5 rounded-full bg-light-primary-soft text-light-on-primary-soft font-label text-label-sm whitespace-nowrap" data-design-text-token="label-sm">Upcoming</span>
+                </div>
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant tabular-nums">Due Dec 30, 2026 · Odometer threshold 93,000 km</p>
+              </div>
+            </div>
+            <button type="button" class="done-btn px-3 py-1.5 rounded bg-light-surface-container-low border border-light-outline-variant font-label text-label-md text-light-on-surface hover:bg-light-primary-soft hover:text-light-on-primary-soft transition-colors duration-state-change whitespace-nowrap">
+              <span data-design-text-token="label-md">Mark Done</span>
+            </button>
+          </article>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    const i18n = {
+      en: {
+        brandSub: "Fleet & Finance",
+        navOps: "Operations", navHome: "Home", navDaily: "Daily Income", navExpenses: "Expenses", navOtherIncome: "Other Income", navDriverFuel: "Driver & Fuel",
+        navFinance: "Finance", navAccounts: "Accounts", navLoans: "Loans", navReminders: "Reminders",
+        navSystem: "System", navCheckData: "Check Data", navSettings: "Settings", roleOwner: "Owner · Admin",
+        pageTitle: "Reminders", statusOnline: "Online", addBtn: "New Reminder",
+        formTitle: "Schedule fleet reminder", formSub: "Tracks insurance, revenue license, and service intervals.",
+        lblTitle: "Reminder title", lblDue: "Due date", lblVeh: "Vehicle", saveRem: "Save Reminder"
+      },
+      si: {
+        brandSub: "වාහන සහ මූල්‍ය",
+        navOps: "මෙහෙයුම්", navHome: "මුල් පිටුව", navDaily: "දෛනික ආදායම", navExpenses: "වියදම්", navOtherIncome: "වෙනත් ආදායම්", navDriverFuel: "රියදුරු සහ ඉන්ධන",
+        navFinance: "මූල්‍ය", navAccounts: "ගිණුම්", navLoans: "ණය", navReminders: "සිහිකැඳවීම්",
+        navSystem: "පද්ධතිය", navCheckData: "දත්ත පරීක්ෂාව", navSettings: "සැකසුම්", roleOwner: "හිමිකරු · පරිපාලක",
+        pageTitle: "සිහිකැඳවීම්", statusOnline: "සම්බන්ධයි", addBtn: "නව සිහිකැඳවීමක්",
+        formTitle: "සිහිකැඳවීමක් සකසන්න", formSub: "රක්ෂණ, බලපත්‍ර සහ සේවා දින නිරීක්ෂණය කරයි.",
+        lblTitle: "මාතෘකාව", lblDue: "අවසන් දිනය", lblVeh: "වාහනය", saveRem: "සුරකින්න"
+      }
+    };
+    const btnEn = document.getElementById("lang-en");
+    const btnSi = document.getElementById("lang-si");
+    function setLang(lang) {
+      document.body.classList.toggle("lang-si", lang === "si");
+      btnEn.className = lang === "en" ? "px-2.5 py-1 rounded bg-light-primary text-light-on-primary font-label text-label-md transition-colors duration-state-change" : "px-2.5 py-1 rounded text-light-on-surface-variant hover:text-light-on-surface font-label text-label-md transition-colors duration-state-change";
+      btnSi.className = lang === "si" ? "px-2.5 py-1 rounded bg-light-primary text-light-on-primary font-label text-label-md transition-colors duration-state-change" : "px-2.5 py-1 rounded text-light-on-surface-variant hover:text-light-on-surface font-label text-label-md transition-colors duration-state-change";
+      document.querySelectorAll("[data-i18n]").forEach(el => {
+        const key = el.getAttribute("data-i18n");
+        if (i18n[lang][key]) el.textContent = i18n[lang][key];
+      });
+    }
+    btnEn.addEventListener("click", () => setLang("en"));
+    btnSi.addEventListener("click", () => setLang("si"));
+    document.getElementById("focus-rem-btn").addEventListener("click", () => document.getElementById("rem-title").focus());
+    document.getElementById("rem-form").addEventListener("submit", e => {
+      e.preventDefault();
+      const title = document.getElementById("rem-title").value;
+      document.getElementById("rem-feedback").textContent = `Scheduled "${title}".`;
+    });
+    document.querySelectorAll(".done-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        btn.textContent = "Completed";
+        btn.disabled = true;
+        btn.className = "px-3 py-1.5 rounded bg-success-soft text-on-success-soft font-label text-label-md whitespace-nowrap";
+      });
+    });
+  </script>
+</body>
+</html>

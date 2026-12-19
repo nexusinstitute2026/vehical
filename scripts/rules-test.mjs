@@ -226,6 +226,23 @@ function loanData(overrides = {}) {
   }
 }
 
+function driverEntryData(overrides = {}) {
+  return {
+    vehicleId: 'KE0595',
+    kind: 'deposit_received',
+    amountLkr: 10000,
+    businessDate: '2026-12-19',
+    accountId: 'KE0595',
+    appliedTo: null,
+    notes: '',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    createdBy: 'unset',
+    deletedAt: null,
+    ...overrides,
+  }
+}
+
 function reminderData(overrides = {}) {
   return {
     type: 'insurance',
@@ -571,6 +588,53 @@ async function main() {
     await pair.batch.commit()
   })
 
+  await denied('driver rent txn cannot carry loanId (loan proceeds)', async () => {
+    const pair = linkedPairBatch(
+      driver,
+      `loanid_txn_log_${RUN}`,
+      { createdBy: driverUid },
+      { createdBy: driverUid, loanId: 'some-loan' },
+    )
+    await pair.batch.commit()
+  })
+  await denied('driver rent txn cannot set driverPaid/cash funding fields', async () => {
+    const pair = linkedPairBatch(
+      driver,
+      `funding_txn_log_${RUN}`,
+      { createdBy: driverUid },
+      { createdBy: driverUid, cashImpactLkr: 0, driverPaidLkr: 9500 },
+    )
+    await pair.batch.commit()
+  })
+
+  await denied('driver create log with a rent offset (manager only)', async () => {
+    const pair = linkedPairBatch(
+      driver,
+      `offset_log_${RUN}`,
+      { createdBy: driverUid, rentCashReceivedLkr: 0, rentOffsetLkr: 9500 },
+      { createdBy: driverUid, cashImpactLkr: 0 },
+    )
+    await pair.batch.commit()
+  })
+  await denied('driver rent txn cash must match the log cash part', async () => {
+    const pair = linkedPairBatch(
+      driver,
+      `cash_mismatch_log_${RUN}`,
+      { createdBy: driverUid, status: 'pending', rentCashReceivedLkr: 0, rentOffsetLkr: 0 },
+      { createdBy: driverUid, cashImpactLkr: 9500 },
+    )
+    await pair.batch.commit()
+  })
+  await allowed('driver create pending log + rent txn with cash impact 0', async () => {
+    const pair = linkedPairBatch(
+      driver,
+      `pending_log_${RUN}`,
+      { createdBy: driverUid, status: 'pending', rentCashReceivedLkr: 0, rentOffsetLkr: 0 },
+      { createdBy: driverUid, cashImpactLkr: 0 },
+    )
+    await pair.batch.commit()
+  })
+
   await allowed('driver edit own log within the 12h window', () =>
     updateDoc(doc(driver.db, 'vehicleLogs', driverLogId), { notes: 'edited by driver' }),
   )
@@ -873,8 +937,102 @@ async function main() {
       }),
     ),
   )
+  await allowed('manager create loan-proceeds income (income with loanId)', () =>
+    setDoc(
+      doc(manager.db, 'transactions', `loan_proceeds_${RUN}`),
+      txnData({
+        createdBy: managerUid,
+        type: 'income',
+        category: 'Other Income',
+        amountLkr: 70000,
+        netImpactLkr: 70000,
+        loanId,
+        cashImpactLkr: 70000,
+      }),
+    ),
+  )
+  await allowed('manager create driver-paid repair (cash impact 0)', () =>
+    setDoc(
+      doc(manager.db, 'transactions', `driver_paid_repair_${RUN}`),
+      txnData({
+        createdBy: managerUid,
+        type: 'expense',
+        category: 'Maintenance',
+        amountLkr: 10000,
+        netImpactLkr: -10000,
+        cashImpactLkr: 0,
+        driverPaidLkr: 10000,
+      }),
+    ),
+  )
+  await allowed('manager create split-funded repair (driver 10k + loan 70k = 80k)', () =>
+    setDoc(
+      doc(manager.db, 'transactions', `split_repair_${RUN}`),
+      txnData({
+        createdBy: managerUid,
+        type: 'expense',
+        category: 'Maintenance',
+        amountLkr: 80000,
+        netImpactLkr: -80000,
+        cashImpactLkr: 0,
+        driverPaidLkr: 10000,
+        loanFundedLkr: 70000,
+        fundedByLoanId: loanId,
+      }),
+    ),
+  )
+  await allowed('manager create log settled by rent offset + linked txn cash 0', async () => {
+    const pair = linkedPairBatch(
+      manager,
+      `manager_offset_log_${RUN}`,
+      { createdBy: managerUid, rentCashReceivedLkr: 0, rentOffsetLkr: 9500 },
+      { createdBy: managerUid, cashImpactLkr: 0 },
+    )
+    await pair.batch.commit()
+  })
+  await allowed('manager create log with split settlement (cash + offset + receivable)', async () => {
+    const pair = linkedPairBatch(
+      manager,
+      `manager_split_log_${RUN}`,
+      { createdBy: managerUid, status: 'pending', rentCashReceivedLkr: 2000, rentOffsetLkr: 3000 },
+      { createdBy: managerUid, cashImpactLkr: 2000 },
+    )
+    await pair.batch.commit()
+  })
+
   await allowed('manager link an old repayment to a loan (loanId only update)', () =>
     updateDoc(doc(manager.db, 'transactions', `repayment_unknown_${RUN}`), { loanId }),
+  )
+  // Phase 4: flexible / one-time loans store null installment fields.
+  await allowed('manager create flexible no-interest loan', () =>
+    setDoc(doc(manager.db, 'loans', `flex_loan_${RUN}`), loanData({
+      createdBy: managerUid, repaymentType: 'flexible', interestType: 'none',
+      monthlyInstallmentLkr: null, dueDayOfMonth: null, termMonths: null,
+    })),
+  )
+  await allowed('manager create one-time loan', () =>
+    setDoc(doc(manager.db, 'loans', `once_loan_${RUN}`), loanData({
+      createdBy: managerUid, repaymentType: 'one_time', interestType: 'per_payment',
+      monthlyInstallmentLkr: null, dueDayOfMonth: null, termMonths: null,
+    })),
+  )
+  await denied('flexible loan with an installment is denied', () =>
+    setDoc(doc(manager.db, 'loans', `bad_flex_${RUN}`), loanData({
+      createdBy: managerUid, repaymentType: 'flexible', interestType: 'none',
+      dueDayOfMonth: null, termMonths: null,
+    })),
+  )
+  await denied('fixed loan without due day is denied', () =>
+    setDoc(doc(manager.db, 'loans', `bad_fixed_${RUN}`), loanData({
+      createdBy: managerUid, repaymentType: 'fixed', interestType: 'per_payment',
+      dueDayOfMonth: null,
+    })),
+  )
+  await denied('unknown repaymentType is denied', () =>
+    setDoc(doc(manager.db, 'loans', `bad_type_${RUN}`), loanData({
+      createdBy: managerUid, repaymentType: 'weekly', interestType: 'none',
+      monthlyInstallmentLkr: null, dueDayOfMonth: null, termMonths: null,
+    })),
   )
   await denied('manager cannot hard-delete a loan', () =>
     deleteDoc(doc(manager.db, 'loans', loanId)),
@@ -891,6 +1049,72 @@ async function main() {
     updateDoc(doc(driver.db, 'loans', loanId), { name: 'Hacked' }),
   )
   await denied('anon get a loan', () => getDoc(doc(anon.db, 'loans', loanId)))
+
+  // Phase 3: driver account entries are admin/manager only.
+  const entryId = `driver_entry_${RUN}`
+  await allowed('manager create deposit entry', () =>
+    setDoc(doc(manager.db, 'driverAccountEntries', entryId), driverEntryData({ createdBy: managerUid })),
+  )
+  await allowed('manager get driver entry', () =>
+    getDoc(doc(manager.db, 'driverAccountEntries', entryId)),
+  )
+  await allowed('manager list driver entries', () =>
+    getDocs(query(collection(manager.db, 'driverAccountEntries'))),
+  )
+  await allowed('manager create deposit applied to arrears', () =>
+    setDoc(
+      doc(manager.db, 'driverAccountEntries', `applied_${RUN}`),
+      driverEntryData({
+        createdBy: managerUid,
+        kind: 'deposit_applied',
+        amountLkr: 3000,
+        accountId: null,
+        appliedTo: { kind: 'arrears', refId: `seed_own_${RUN}` },
+      }),
+    ),
+  )
+  await allowed('manager soft-delete driver entry', () =>
+    updateDoc(doc(manager.db, 'driverAccountEntries', entryId), { deletedAt: new Date() }),
+  )
+  await denied('manager cash entry without accountId', () =>
+    setDoc(
+      doc(manager.db, 'driverAccountEntries', `bad_cash_${RUN}`),
+      driverEntryData({ createdBy: managerUid, kind: 'cash_settlement', accountId: null }),
+    ),
+  )
+  await denied('manager deposit_applied without appliedTo', () =>
+    setDoc(
+      doc(manager.db, 'driverAccountEntries', `bad_applied_${RUN}`),
+      driverEntryData({ createdBy: managerUid, kind: 'deposit_applied', accountId: null }),
+    ),
+  )
+  await denied('manager entry with unknown kind', () =>
+    setDoc(
+      doc(manager.db, 'driverAccountEntries', `bad_kind_${RUN}`),
+      driverEntryData({ createdBy: managerUid, kind: 'opening_balance' }),
+    ),
+  )
+  await denied('manager entry with zero amount', () =>
+    setDoc(
+      doc(manager.db, 'driverAccountEntries', `bad_amount_${RUN}`),
+      driverEntryData({ createdBy: managerUid, amountLkr: 0 }),
+    ),
+  )
+  await denied('driver get a driver entry', () =>
+    getDoc(doc(driver.db, 'driverAccountEntries', entryId)),
+  )
+  await denied('driver list driver entries', () =>
+    getDocs(query(collection(driver.db, 'driverAccountEntries'))),
+  )
+  await denied('driver create a driver entry', () =>
+    setDoc(
+      doc(driver.db, 'driverAccountEntries', `driver_entry_hack_${RUN}`),
+      driverEntryData({ createdBy: driverUid }),
+    ),
+  )
+  await denied('driver update a driver entry', () =>
+    updateDoc(doc(driver.db, 'driverAccountEntries', entryId), { amountLkr: 1 }),
+  )
 
   // Phase 9: reminders are admin/manager only; drivers never see them.
   const reminderId = `reminder_${RUN}`
@@ -1143,7 +1367,6 @@ async function main() {
       },
     ],
     // Phase 8 loan link shapes.
-    ['income linked to a loan', { loanId: 'some-loan' }],
     [
       'empty loanId',
       {
@@ -1153,6 +1376,34 @@ async function main() {
         netImpactLkr: -45000,
         loanId: '',
       },
+    ],
+    [
+      'funding split does not add up',
+      { type: 'expense', category: 'Maintenance', amountLkr: 10000, netImpactLkr: -10000, cashImpactLkr: 0, driverPaidLkr: 5000 },
+    ],
+    [
+      'loanFunded without fundedByLoanId',
+      { type: 'expense', category: 'Maintenance', amountLkr: 80000, netImpactLkr: -80000, cashImpactLkr: -10000, driverPaidLkr: 0, loanFundedLkr: 70000 },
+    ],
+    [
+      'fundedByLoanId without loanFunded',
+      { type: 'expense', category: 'Maintenance', amountLkr: 80000, netImpactLkr: -80000, cashImpactLkr: -80000, driverPaidLkr: 0, fundedByLoanId: 'some-loan' },
+    ],
+    [
+      'income with driverPaid funding',
+      { cashImpactLkr: 9500, driverPaidLkr: 9500 },
+    ],
+    [
+      'expense with positive cash impact',
+      { type: 'expense', category: 'Maintenance', amountLkr: 10000, netImpactLkr: -10000, cashImpactLkr: 10000, driverPaidLkr: 0 },
+    ],
+    [
+      'income cash impact above amount',
+      { cashImpactLkr: 999999 },
+    ],
+    [
+      'income cash impact negative',
+      { cashImpactLkr: -1 },
     ],
     [
       'numeric loanId',
@@ -1180,6 +1431,9 @@ async function main() {
     ['bad businessDate', { businessDate: '24-11-2026' }],
     ['source not app/import', { source: 'sheet' }],
     ['deletedAt set on create', { deletedAt: new Date() }],
+    ['settlement cash + offset above rent', { rentCashReceivedLkr: 9000, rentOffsetLkr: 9000 }],
+    ['negative rent offset', { rentOffsetLkr: -1 }],
+    ['string rent cash received', { rentCashReceivedLkr: '9500' }],
   ]
   for (const [label, overrides] of badLogs) {
     await denied(`manager create log rejected — ${label}`, () =>
@@ -1201,6 +1455,9 @@ async function main() {
     ['bad startDate', { startDate: '15/01/2026' }],
     ['isActive not a bool', { isActive: 'yes' }],
     ['deletedAt set on create', { deletedAt: new Date() }],
+    ['settlement cash + offset above rent', { rentCashReceivedLkr: 9000, rentOffsetLkr: 9000 }],
+    ['negative rent offset', { rentOffsetLkr: -1 }],
+    ['string rent cash received', { rentCashReceivedLkr: '9500' }],
   ]
   for (const [label, overrides] of badLoans) {
     await denied(`manager create loan rejected — ${label}`, () =>
@@ -1228,6 +1485,9 @@ async function main() {
     ['bad snoozedUntil', { snoozedUntil: 'tomorrow' }],
     ['completedAt not a timestamp', { completedAt: 'done' }],
     ['deletedAt set on create', { deletedAt: new Date() }],
+    ['settlement cash + offset above rent', { rentCashReceivedLkr: 9000, rentOffsetLkr: 9000 }],
+    ['negative rent offset', { rentOffsetLkr: -1 }],
+    ['string rent cash received', { rentCashReceivedLkr: '9500' }],
   ]
   for (const [label, overrides] of badReminders) {
     await denied(`manager create reminder rejected — ${label}`, () =>
@@ -1249,6 +1509,9 @@ async function main() {
     ['string app total', { kind: 'month', warningId: null, month: '2026-12', appIncomeLkr: '165500' }],
     ['bad checkedDate', { kind: 'month', warningId: null, month: '2026-12', checkedDate: '17/12/2026' }],
     ['deletedAt set on create', { deletedAt: new Date() }],
+    ['settlement cash + offset above rent', { rentCashReceivedLkr: 9000, rentOffsetLkr: 9000 }],
+    ['negative rent offset', { rentOffsetLkr: -1 }],
+    ['string rent cash received', { rentCashReceivedLkr: '9500' }],
   ]
   for (const [label, overrides] of badDataChecks) {
     await denied(`manager create data check rejected — ${label}`, () =>
@@ -1376,6 +1639,12 @@ async function main() {
   )
   await denied('admin cannot set an over-long driverPhone', () =>
     updateDoc(doc(admin.db, 'vehicles', 'KE0595'), { driverPhone: '0'.repeat(21) }),
+  )
+  await allowed('admin sets security deposit target', () =>
+    updateDoc(doc(admin.db, 'vehicles', 'KE0595'), { securityDepositTargetLkr: 40000 }),
+  )
+  await denied('admin cannot set a negative deposit target', () =>
+    updateDoc(doc(admin.db, 'vehicles', 'KE0595'), { securityDepositTargetLkr: -1 }),
   )
 
   console.log('\nDeactivated user: denied everywhere except own profile get')

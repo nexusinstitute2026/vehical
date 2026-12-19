@@ -17,6 +17,9 @@ export const vehicleLogInputSchema = z
     accountId: z.string().min(1),
     status: z.enum(['received', 'pending', 'repair_day', 'leave']),
     vehicleRentLkr: z.number().min(0).max(10_000_000),
+    /** Phase 2 settlement split; absent/null = old defaults by status. */
+    rentCashReceivedLkr: z.number().min(0).max(10_000_000).nullable().optional(),
+    rentOffsetLkr: z.number().min(0).max(10_000_000).nullable().optional(),
     odometerReading: z.number().min(0).max(10_000_000).nullable(),
     manualDayKm: z.number().min(0).max(10_000).nullable(),
     notes: z.string().max(2000),
@@ -25,6 +28,15 @@ export const vehicleLogInputSchema = z
     includeInAccountsLedger: z.boolean(),
   })
   .superRefine((value, ctx) => {
+    const cash = value.rentCashReceivedLkr ?? 0
+    const offset = value.rentOffsetLkr ?? 0
+    if (cash + offset > value.vehicleRentLkr + 0.01) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['rentOffsetLkr'],
+        message: 'Cash received + deducted cannot be more than the rent.',
+      })
+    }
     if (value.manualDayKm !== null && value.notes.trim().length === 0) {
       ctx.addIssue({
         code: 'custom',
@@ -51,6 +63,10 @@ export const transactionInputSchema = z
     interestLkr: z.number().min(0).max(100_000_000).nullable().optional(),
     /** Phase 8: loan this repayment belongs to. */
     loanId: z.string().trim().min(1).max(128).nullable().optional(),
+    cashImpactLkr: z.number().min(-100_000_000).max(100_000_000).nullable().optional(),
+    driverPaidLkr: z.number().min(0).max(100_000_000).nullable().optional(),
+    loanFundedLkr: z.number().min(0).max(100_000_000).nullable().optional(),
+    fundedByLoanId: z.string().trim().min(1).max(128).nullable().optional(),
     notes: z.string().max(2000),
     proofUrl: optionalUrl.nullable(),
     proofStoragePath: z.string().nullable(),
@@ -67,13 +83,28 @@ export const transactionInputSchema = z
       })
       return
     }
-    if (value.type !== 'expense' && value.loanId) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['loanId'],
-        message: 'Only an expense repayment can be linked to a loan.',
-      })
-      return
+    // Income with loanId = loan money received (Borrowed, never earned).
+    const cash = value.cashImpactLkr ?? null
+    const driverPaid = value.driverPaidLkr ?? null
+    const loanFunded = value.loanFundedLkr ?? null
+    const fundedBy = value.fundedByLoanId ?? null
+    if ((loanFunded === null) !== (fundedBy === null)) {
+      ctx.addIssue({ code: 'custom', path: ['loanFundedLkr'], message: 'Loan-funded amount and loan must be set together.' })
+    }
+    if (value.type === 'income') {
+      if (driverPaid !== null || loanFunded !== null || fundedBy !== null) {
+        ctx.addIssue({ code: 'custom', path: ['driverPaidLkr'], message: 'Funding split is for expenses only.' })
+      }
+      // Income cash may be partial (Phase 2 rent settled by offset/pending);
+      // the unpaid part is a receivable, never negative or above the amount.
+      if (cash !== null && (cash < 0 || cash > value.amountLkr + 0.01)) {
+        ctx.addIssue({ code: 'custom', path: ['cashImpactLkr'], message: 'Income cash impact must be between 0 and the amount.' })
+      }
+    } else if (cash !== null || driverPaid !== null || loanFunded !== null || fundedBy !== null) {
+      const total = (driverPaid ?? 0) + Math.abs(cash ?? 0) + (loanFunded ?? 0)
+      if (cash === null || cash > 0 || Math.abs(total - value.amountLkr) > 0.01) {
+        ctx.addIssue({ code: 'custom', path: ['cashImpactLkr'], message: 'Driver paid + business cash + loan funded must equal the amount.' })
+      }
     }
     if (interest !== null && interest > value.amountLkr) {
       ctx.addIssue({
@@ -110,15 +141,31 @@ export const loanInputSchema = z
     lender: z.string().trim().max(80),
     amountBorrowedLkr: z.number().positive().max(100_000_000),
     startDate: businessDate,
-    monthlyInstallmentLkr: z.number().min(0).max(100_000_000),
-    dueDayOfMonth: z.number().int().min(1).max(31),
-    termMonths: z.number().int().min(1).max(600),
+    repaymentType: z.enum(['fixed', 'flexible', 'one_time']),
+    interestType: z.enum(['none', 'per_payment']),
+    monthlyInstallmentLkr: z.number().min(0).max(100_000_000).nullable(),
+    dueDayOfMonth: z.number().int().min(1).max(31).nullable(),
+    termMonths: z.number().int().min(1).max(600).nullable(),
     paidBeforeAppLkr: z.number().min(0).max(100_000_000),
     category: z.string().trim().max(80),
     notes: z.string().max(2000),
     isActive: z.boolean(),
   })
   .superRefine((value, ctx) => {
+    if (value.repaymentType === 'fixed') {
+      if (value.monthlyInstallmentLkr === null)
+        ctx.addIssue({ code: 'custom', path: ['monthlyInstallmentLkr'], message: 'Enter the monthly installment (0 if unknown).' })
+      if (value.dueDayOfMonth === null)
+        ctx.addIssue({ code: 'custom', path: ['dueDayOfMonth'], message: 'Due day must be 1-31.' })
+      if (value.termMonths === null)
+        ctx.addIssue({ code: 'custom', path: ['termMonths'], message: 'Enter the number of months.' })
+    } else if (
+      value.monthlyInstallmentLkr !== null ||
+      value.dueDayOfMonth !== null ||
+      value.termMonths !== null
+    ) {
+      ctx.addIssue({ code: 'custom', path: ['repaymentType'], message: 'Flexible and one-time loans have no installment, due day or term.' })
+    }
     if (value.paidBeforeAppLkr > value.amountBorrowedLkr) {
       ctx.addIssue({
         code: 'custom',
@@ -196,18 +243,99 @@ export const ratesInputSchema = z.object({
 
 export type RatesInput = z.infer<typeof ratesInputSchema>
 
-export const accountInputSchema = z.object({
-  id: z
-    .string()
-    .trim()
-    .min(2)
-    .max(24)
-    .regex(/^[A-Za-z0-9_-]+$/, 'Letters, numbers, dash and underscore only'),
-  name: z.string().trim().min(1).max(60),
-  type: z.enum(['vehicle', 'loan', 'investment', 'cash']),
-})
+export const accountInputSchema = z
+  .object({
+    id: z
+      .string()
+      .trim()
+      .min(2)
+      .max(24)
+      .regex(/^[A-Za-z0-9_-]+$/, 'Letters, numbers, dash and underscore only'),
+    name: z.string().trim().min(1).max(60),
+    type: z.enum(['vehicle', 'loan', 'investment', 'cash']),
+    /** Phase 5: both set or both null. Negative allows an overdraft. */
+    openingBalanceLkr: z
+      .number()
+      .min(-100_000_000)
+      .max(100_000_000)
+      .nullable()
+      .optional(),
+    openingBalanceDate: businessDate.nullable().optional(),
+  })
+  .superRefine((value, ctx) => {
+    const hasAmount = value.openingBalanceLkr != null
+    const hasDate = value.openingBalanceDate != null
+    if (hasAmount !== hasDate) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['openingBalanceDate'],
+        message: 'Enter both the opening balance and its date, or leave both empty.',
+      })
+    }
+  })
 
 export type AccountInput = z.infer<typeof accountInputSchema>
+
+export const DRIVER_ENTRY_KINDS = [
+  'deposit_received',
+  'deposit_returned',
+  'deposit_applied',
+  'cash_settlement',
+  'opening_owed_to_driver',
+  'opening_driver_owes',
+  'opening_deposit_held',
+  'adjustment_owed_to_driver',
+  'adjustment_driver_owes',
+] as const
+
+export const CASH_DRIVER_ENTRY_KINDS = [
+  'deposit_received',
+  'deposit_returned',
+  'cash_settlement',
+] as const
+
+export const driverEntryInputSchema = z
+  .object({
+    vehicleId: z.string().trim().min(1).max(128),
+    kind: z.enum(DRIVER_ENTRY_KINDS),
+    amountLkr: z.number().positive().max(100_000_000),
+    businessDate,
+    accountId: z.string().trim().min(1).max(128).nullable().optional(),
+    appliedTo: z
+      .object({
+        kind: z.enum(['arrears', 'damage_expense']),
+        refId: z.string().trim().min(1).max(128),
+      })
+      .nullable()
+      .optional(),
+    notes: z.string().max(2000),
+  })
+  .superRefine((value, ctx) => {
+    const cashKind = (CASH_DRIVER_ENTRY_KINDS as readonly string[]).includes(value.kind)
+    if (cashKind && !value.accountId) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['accountId'],
+        message: 'Choose the account the cash moved through.',
+      })
+    }
+    if (value.kind === 'deposit_applied' && !value.appliedTo) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['appliedTo'],
+        message: 'Choose what the deposit was applied against.',
+      })
+    }
+    if (value.kind !== 'deposit_applied' && value.appliedTo) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['appliedTo'],
+        message: 'Only an applied deposit has an applied-to link.',
+      })
+    }
+  })
+
+export type DriverEntryInput = z.infer<typeof driverEntryInputSchema>
 
 export const vehicleInputSchema = z.object({
   plateNumber: z.string().trim().min(2).max(20),
@@ -221,6 +349,7 @@ export const vehicleInputSchema = z.object({
     .regex(/^[+0-9\s()-]*$/, 'Digits, spaces and an optional leading + only')
     .optional()
     .default(''),
+  securityDepositTargetLkr: z.number().min(0).max(100_000_000).nullable().optional(),
 })
 
 export type VehicleInput = z.infer<typeof vehicleInputSchema>

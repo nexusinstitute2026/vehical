@@ -489,3 +489,67 @@ describe('sheetCompare', () => {
     expect(isMonthKey(null)).toBe(false)
   })
 })
+
+describe('sheetCompare loan proceeds', () => {
+  it('income with loanId is Borrowed, excluded from app income', () => {
+    const result = sheetCompare({
+      month: '2026-12',
+      transactions: [
+        txn({ id: 'rent', amountLkr: 6000, businessDate: '2026-12-05' }),
+        txn({
+          id: 'proceeds', linkedVehicleLogId: null, amountLkr: 70000,
+          businessDate: '2026-12-06', category: 'Other Income', loanId: 'loan1',
+        }),
+      ],
+      sheetIncome: 6000,
+      sheetExpenses: 0,
+    })
+    expect(result.appIncome).toBe(6000)
+    expect(result.incomeDifference).toBe(0)
+  })
+})
+
+describe('Phase 6 driver/loan/cash checks', () => {
+  const vehicle = { id: 'KE0595', plateNumber: 'KE0595', securityDepositTargetLkr: 40000, isActive: true }
+  it('flags deposit below target, old arrears, unlinked loan income, overpaid loan, negative cash', () => {
+    const warnings = runDataChecks({
+      logs: [log({ id: 'old', businessDate: '2026-12-01', status: 'pending', vehicleRentLkr: 6000, rentCashReceivedLkr: 0, rentOffsetLkr: 0, linkedTransactionId: 'old_tx' })],
+      transactions: [
+        txn({ id: 'old_tx', linkedVehicleLogId: 'old', businessDate: '2026-12-01', amountLkr: 6000, cashImpactLkr: 0 }),
+        txn({ id: 'loaninc', linkedVehicleLogId: null, category: 'LOAN', amountLkr: 80000, accountId: 'loan-acct' }),
+        txn({ id: 'pay', linkedVehicleLogId: null, type: 'expense', category: 'Loan', amountLkr: 80000, principalLkr: 80000, interestLkr: 0, loanId: 'loan1', accountId: 'cash' }),
+      ],
+      today: TODAY,
+      vehicles: [vehicle],
+      accounts: [
+        { id: 'cash', name: 'Cash', type: 'cash' as const, openingBalanceLkr: 10000, openingBalanceDate: '2026-12-01' },
+        { id: 'loan-acct', name: 'Loan', type: 'loan' as const, openingBalanceLkr: null, openingBalanceDate: null },
+      ],
+      loans: [{ id: 'loan1', name: 'Flex', amountBorrowedLkr: 70000, startDate: '2026-11-01', repaymentType: 'flexible' as const, interestType: 'none' as const, monthlyInstallmentLkr: null, dueDayOfMonth: null, termMonths: null, paidBeforeAppLkr: 0, isActive: true }],
+      driverEntries: [{ id: 'd1', vehicleId: 'KE0595', kind: 'deposit_received' as const, amountLkr: 10000, businessDate: '2026-12-02', accountId: 'cash', appliedTo: null }],
+    })
+    expect(kinds(warnings)).toEqual(expect.arrayContaining([
+      'deposit-below-target', 'driver-owes-old', 'loan-income-unlinked', 'loan-overpaid', 'negative-cash-balance',
+    ]))
+  })
+  it('flags offset over owed, cash parts mismatch, deposit applied over, driver-paid inconsistent', () => {
+    const warnings = runDataChecks({
+      logs: [log({ id: 'a', vehicleRentLkr: 6000, rentCashReceivedLkr: 0, rentOffsetLkr: 6000, linkedTransactionId: 'a_tx' })],
+      transactions: [
+        txn({ id: 'a_tx', linkedVehicleLogId: 'a', amountLkr: 6000, cashImpactLkr: 0 }),
+        txn({ id: 'rep', linkedVehicleLogId: null, type: 'expense', category: 'Maintenance', amountLkr: 10000, driverPaidLkr: 4000, cashImpactLkr: -1000 }),
+        txn({ id: 'bad', linkedVehicleLogId: null, type: 'income', category: 'Other', amountLkr: 1000, driverPaidLkr: 500 }),
+      ],
+      today: TODAY,
+      vehicles: [{ ...vehicle, securityDepositTargetLkr: null }],
+      driverEntries: [
+        { id: 'dep', vehicleId: 'KE0595', kind: 'deposit_received' as const, amountLkr: 10000, businessDate: '2026-12-02', accountId: 'cash', appliedTo: null },
+        { id: 'app', vehicleId: 'KE0595', kind: 'deposit_applied' as const, amountLkr: 9000, businessDate: '2026-12-03', accountId: null, appliedTo: { kind: 'damage_expense' as const, refId: 'rep' } },
+        { id: 'app2', vehicleId: 'KE0595', kind: 'deposit_applied' as const, amountLkr: 9000, businessDate: '2026-12-04', accountId: null, appliedTo: { kind: 'damage_expense' as const, refId: 'rep' } },
+      ],
+    })
+    expect(kinds(warnings)).toEqual(expect.arrayContaining([
+      'offset-exceeds-owed', 'cash-impact-mismatch', 'deposit-applied-over', 'driver-paid-inconsistent',
+    ]))
+  })
+})

@@ -1,5 +1,6 @@
 import { enumerateDates, type DateRange } from '@/lib/dates'
 import type { LogStatus, VehicleLog } from '@/types/models'
+import { rentCashReceived, rentOffset, rentReceivable } from '@/domain/driverAccount'
 
 /**
  * Daily Income day rows (Phase 3): one row per day in the selected period.
@@ -113,10 +114,13 @@ export function dailySummary(input: {
   let pendingAmount = 0
   let distanceKm = 0
   for (const log of input.logs) {
-    if (log.status === 'received') rentReceived += log.vehicleRentLkr
-    if (log.status === 'pending') {
+    // Settlement-aware: received = cash + deducted from money owed to the
+    // driver; pending = the unpaid receivable part only.
+    rentReceived += rentCashReceived(log) + rentOffset(log)
+    const receivable = rentReceivable(log)
+    if (receivable > 0) {
       pendingCount += 1
-      pendingAmount += log.vehicleRentLkr
+      pendingAmount += receivable
     }
     if (log.dayKm !== null) distanceKm += log.dayKm
   }

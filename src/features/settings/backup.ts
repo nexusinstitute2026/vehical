@@ -5,6 +5,7 @@ import { listAccounts, listVehicles } from '@/services/catalog'
 import { listLoans } from '@/services/loans'
 import { listReminders } from '@/services/reminders'
 import { listDataChecks } from '@/services/dataChecks'
+import { listDriverEntries } from '@/services/driverAccount'
 import {
   getPreferences,
   getRates,
@@ -14,6 +15,7 @@ import {
 import { listTransactionsInRange } from '@/services/transactions'
 import { listUsers } from '@/services/users'
 import { listVehicleLogs } from '@/services/vehicleLogs'
+import { rentCashReceived, rentOffset, rentReceivable } from '@/domain/driverAccount'
 import type { ImportBatch, Transaction, VehicleLog } from '@/types/models'
 
 async function loadImportBatches(): Promise<ImportBatch[]> {
@@ -36,6 +38,7 @@ export interface FleetBackup {
     loans: unknown
     reminders: unknown
     dataChecks: unknown
+    driverAccountEntries: unknown
     rates: unknown
     rateHistory: unknown
     repaymentCategories: string[]
@@ -55,6 +58,7 @@ export async function buildBackup(uid: string): Promise<FleetBackup> {
     loans,
     reminders,
     dataChecks,
+    driverAccountEntries,
     rates,
     rateHistory,
     repaymentCategories,
@@ -70,6 +74,7 @@ export async function buildBackup(uid: string): Promise<FleetBackup> {
     listLoans(),
     listReminders(),
     listDataChecks(),
+    listDriverEntries(),
     getRates(),
     listRateHistory(100),
     getRepaymentCategories(),
@@ -90,6 +95,7 @@ export async function buildBackup(uid: string): Promise<FleetBackup> {
       loans,
       reminders,
       dataChecks,
+      driverAccountEntries,
       rates,
       rateHistory,
       repaymentCategories,
@@ -138,6 +144,10 @@ const TXN_CSV_COLUMNS = [
   'notes',
   'proofUrl',
   'source',
+  'cashImpactLkr',
+  'driverPaidLkr',
+  'loanFundedLkr',
+  'fundedByLoanId',
 ] as const
 
 const LOG_CSV_COLUMNS = [
@@ -159,6 +169,9 @@ const LOG_CSV_COLUMNS = [
   'notes',
   'proofUrl',
   'source',
+  'rentCashReceivedLkr',
+  'rentOffsetLkr',
+  'rentReceivableLkr',
 ] as const
 
 export function transactionsToCsv(rows: Transaction[]): string {
@@ -172,7 +185,13 @@ export function transactionsToCsv(rows: Transaction[]): string {
 export function vehicleLogsToCsv(rows: VehicleLog[]): string {
   const lines = [LOG_CSV_COLUMNS.join(',')]
   for (const row of rows) {
-    lines.push(LOG_CSV_COLUMNS.map((col) => csvCell(row[col])).join(','))
+    const derived: Record<string, unknown> = {
+      ...row,
+      rentCashReceivedLkr: rentCashReceived(row),
+      rentOffsetLkr: rentOffset(row),
+      rentReceivableLkr: rentReceivable(row),
+    }
+    lines.push(LOG_CSV_COLUMNS.map((col) => csvCell(derived[col])).join(','))
   }
   return `\uFEFF${lines.join('\r\n')}`
 }

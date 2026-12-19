@@ -242,6 +242,10 @@ export function TransactionListPage({ kind }: { kind: TransactionListKind }) {
         Proof: row.proofUrl ?? '',
         Source: row.source,
         ID: row.id,
+        CashImpactLkr: row.cashImpactLkr ?? '',
+        DriverPaidLkr: row.driverPaidLkr ?? '',
+        LoanFundedLkr: row.loanFundedLkr ?? '',
+        FundedByLoanId: row.fundedByLoanId ?? '',
       }))
       const sheet = XLSX.utils.json_to_sheet(sheetRows)
       const book = XLSX.utils.book_new()
@@ -339,7 +343,7 @@ export function TransactionListPage({ kind }: { kind: TransactionListKind }) {
               <Icon name="download" className="h-4.5 w-4.5" />
               {exporting ? t('common.loading') : t('ledger.exportXlsx')}
             </button>
-            <Link to={`${basePath}/new`} className="btn-primary">
+            <Link to={`${basePath}/new`} className="btn-accent">
               <Icon name="plus" className="h-4.5 w-4.5" />
               {t(isExpenses ? 'add.addExpense' : 'add.addOtherIncome')}
             </Link>
@@ -426,7 +430,7 @@ export function TransactionListPage({ kind }: { kind: TransactionListKind }) {
           <label className="flex min-h-10 cursor-pointer items-center gap-2.5 text-sm font-medium text-ink-700">
             <input
               type="checkbox"
-              className="h-4 w-4 rounded border-line accent-[#1b4a38]"
+              className="h-4 w-4 rounded border-line accent-primary-container"
               checked={includePreLedger}
               onChange={(event) => {
                 setIncludePreLedger(event.target.checked)
@@ -441,7 +445,7 @@ export function TransactionListPage({ kind }: { kind: TransactionListKind }) {
           <label className="flex min-h-10 cursor-pointer items-center gap-2.5 text-sm font-medium text-ink-700">
             <input
               type="checkbox"
-              className="h-4 w-4 rounded border-line accent-[#1b4a38]"
+              className="h-4 w-4 rounded border-line accent-primary-container"
               checked={needsInterestOnly}
               onChange={(event) => {
                 setNeedsInterestOnly(event.target.checked)
@@ -472,6 +476,7 @@ export function TransactionListPage({ kind }: { kind: TransactionListKind }) {
           {isExpenses ? (
             <section className="grid grid-cols-1 gap-4 min-[480px]:grid-cols-2 xl:grid-cols-4">
               <KpiCard
+                hero
                 label={t('expenses.total')}
                 value={formatLkr(expenseSummary.total)}
                 icon="receipt"
@@ -497,6 +502,7 @@ export function TransactionListPage({ kind }: { kind: TransactionListKind }) {
           ) : (
             <section className="grid grid-cols-1 gap-4 min-[480px]:grid-cols-2 xl:grid-cols-4">
               <KpiCard
+                hero
                 label={t('otherIncome.total')}
                 value={formatLkr(split.total)}
                 icon="coins"

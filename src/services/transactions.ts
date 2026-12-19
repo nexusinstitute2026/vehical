@@ -68,6 +68,51 @@ function repaymentSplitFields(
 }
 
 /**
+ * Phase 1 cash/funding fields, normalized for storage. Income cash is the
+ * full amount. For expenses, driverPaid + |cashImpact| + loanFunded must
+ * equal the amount whenever a funding split is used; with no split the
+ * business paid everything (cashImpact = -amount). Loan-funded amount and
+ * loan always travel together.
+ */
+function fundingFields(input: TransactionInput, amount: number) {
+  if (input.type === 'income') {
+    // Cash may be partial for rent settled by offset / still pending.
+    const cash = input.cashImpactLkr == null ? amount : round2(input.cashImpactLkr)
+    if (cash < 0 || cash > amount) {
+      throw new AppError('invalid', 'Income cash impact must be between 0 and the amount')
+    }
+    return {
+      cashImpactLkr: cash,
+      driverPaidLkr: null,
+      loanFundedLkr: null,
+      fundedByLoanId: null,
+    }
+  }
+  const driverPaid = round2(input.driverPaidLkr ?? 0)
+  const loanFunded = input.loanFundedLkr == null ? null : round2(input.loanFundedLkr)
+  const fundedByLoanId = input.fundedByLoanId ?? null
+  if ((loanFunded === null) !== (fundedByLoanId === null)) {
+    throw new AppError('invalid', 'Loan-funded amount and loan must be set together')
+  }
+  if (driverPaid < 0 || (loanFunded !== null && loanFunded < 0)) {
+    throw new AppError('invalid', 'Funding amounts cannot be negative')
+  }
+  const cashOut = round2(amount - driverPaid - (loanFunded ?? 0))
+  if (cashOut < 0) {
+    throw new AppError('invalid', 'Driver paid + loan funded cannot exceed the amount')
+  }
+  if (input.cashImpactLkr != null && Math.abs(input.cashImpactLkr + cashOut) > 0.01) {
+    throw new AppError('invalid', 'Driver paid + business cash + loan funded must equal the amount')
+  }
+  return {
+    cashImpactLkr: cashOut === 0 ? 0 : -cashOut,
+    driverPaidLkr: driverPaid,
+    loanFundedLkr: loanFunded,
+    fundedByLoanId,
+  }
+}
+
+/**
  * One page of the ledger, newest first. Pagination is cursor-based so the app
  * never loads the whole collection as it grows.
  */
@@ -159,6 +204,7 @@ export async function createTransaction(
   if (!(amount > 0)) throw new AppError('invalid', 'Amount must be greater than zero')
 
   const split = repaymentSplitFields(input, amount)
+  const funding = fundingFields(input, amount)
   const ref = await addDoc(collection(getDb(), TXNS), {
     businessDate: input.businessDate,
     accountId: input.accountId,
@@ -168,7 +214,8 @@ export async function createTransaction(
     netImpactLkr: input.type === 'income' ? amount : -amount,
     principalLkr: split.principalLkr,
     interestLkr: split.interestLkr,
-    loanId: input.type === 'expense' ? (input.loanId ?? null) : null,
+    loanId: input.loanId ?? null,
+    ...funding,
     notes: input.notes.trim(),
     proofUrl: input.proofUrl,
     proofStoragePath: input.proofStoragePath,
@@ -209,6 +256,7 @@ export async function updateTransaction(
   if (!(amount > 0)) throw new AppError('invalid', 'Amount must be greater than zero')
 
   const split = repaymentSplitFields(input, amount)
+  const funding = fundingFields(input, amount)
   await updateDoc(doc(getDb(), TXNS, id), {
     businessDate: input.businessDate,
     accountId: input.accountId,
@@ -218,7 +266,8 @@ export async function updateTransaction(
     netImpactLkr: input.type === 'income' ? amount : -amount,
     principalLkr: split.principalLkr,
     interestLkr: split.interestLkr,
-    loanId: input.type === 'expense' ? (input.loanId ?? null) : null,
+    loanId: input.loanId ?? null,
+    ...funding,
     notes: input.notes.trim(),
     proofUrl: input.proofUrl,
     proofStoragePath: input.proofStoragePath,
@@ -254,9 +303,9 @@ export async function setTransactionLoan(
       'This transaction belongs to a vehicle log; it cannot be a loan repayment.',
     )
   }
-  if (existing.type !== 'expense') {
-    throw new AppError('invalid', 'Only an expense repayment can be linked to a loan')
-  }
+  // Expense = repayment; income = money received from the lender
+  // (Borrowed, not earned). Linking existing imported loan income here
+  // does not create a second record, so nothing double-counts.
   await updateDoc(doc(getDb(), TXNS, id), {
     loanId,
     updatedAt: serverNow(),

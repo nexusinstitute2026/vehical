@@ -8,11 +8,42 @@ import {
 import { round2 } from '@/domain/calc'
 import { normalizeCategory } from '@/domain/normalize'
 import { isWithinRange, type DateRange } from '@/lib/dates'
+import {
+  driverEntryCashEffect,
+  type DriverEntryLike,
+} from '@/domain/driverAccount'
 
 type TxnLike = Pick<
   Transaction,
-  'type' | 'amountLkr' | 'netImpactLkr' | 'includeInAccountsLedger'
+  | 'type'
+  | 'amountLkr'
+  | 'netImpactLkr'
+  | 'includeInAccountsLedger'
+  | 'loanId'
+  | 'cashImpactLkr'
+  | 'driverPaidLkr'
+  | 'loanFundedLkr'
+  | 'fundedByLoanId'
 > & { deletedAt?: unknown }
+
+/**
+ * Actual business-cash effect of a transaction. Old rows have no
+ * cashImpactLkr, so they behave exactly as before (netImpactLkr).
+ * A driver-paid repair has cashImpactLkr 0: the expense is real, but no
+ * business cash moved. Profit maths always stay on amountLkr.
+ */
+export function cashEffect(
+  txn: Pick<Transaction, 'netImpactLkr' | 'cashImpactLkr'>,
+): number {
+  return typeof txn.cashImpactLkr === 'number' && Number.isFinite(txn.cashImpactLkr)
+    ? txn.cashImpactLkr
+    : txn.netImpactLkr
+}
+
+/** Loan money received: Borrowed, never earned/headline income. */
+export function isLoanProceeds(txn: Pick<Transaction, 'type' | 'loanId'>): boolean {
+  return txn.type === 'income' && Boolean(txn.loanId)
+}
 
 type LogLike = Pick<
   VehicleLog,
@@ -37,6 +68,7 @@ export function summarizeLedger(transactions: TxnLike[]): LedgerTotals {
     if (txn.deletedAt) continue
     if (!txn.includeInAccountsLedger) continue
     if (!Number.isFinite(txn.amountLkr) || txn.amountLkr <= 0) continue
+    if (isLoanProceeds(txn)) continue
     count += 1
     if (txn.type === 'income') income += txn.amountLkr
     else expenses += txn.amountLkr
@@ -85,8 +117,9 @@ export function profitSplit(
       continue
     }
     const accountType = typeByAccount.get(txn.accountId)
-    if (accountType === 'loan' || accountType === 'investment') borrowed += txn.amountLkr
-    else earned += txn.amountLkr
+    if (isLoanProceeds(txn) || accountType === 'loan' || accountType === 'investment') {
+      borrowed += txn.amountLkr
+    } else earned += txn.amountLkr
   }
   return {
     earned: round2(earned),
@@ -190,9 +223,9 @@ export interface TrueProfitTotals {
   interest: number
   /** Earned − running expenses − interest. */
   businessProfit: number
-  /** All money in (earned + borrowed). */
+  /** Actual business cash in (cashEffect of every row). */
   cashIn: number
-  /** All money out (every expense). */
+  /** Actual business cash out (driver/loan-funded parts excluded). */
   cashOut: number
   /** Cash in − cash out. */
   cashLeft: number
@@ -214,6 +247,7 @@ export function trueProfit(
   accounts: Pick<Account, 'id' | 'type'>[],
   transactions: RepaymentTxnLike[],
   repaymentCategories: readonly string[] = DEFAULT_REPAYMENT_CATEGORIES,
+  driverEntries: DriverEntryLike[] = [],
 ): TrueProfitTotals {
   const typeByAccount = new Map(accounts.map((account) => [account.id, account.type]))
   const repaymentSet = repaymentCategorySet(repaymentCategories)
@@ -223,15 +257,21 @@ export function trueProfit(
   let repayments = 0
   let interest = 0
   let incompleteRepayments = 0
+  let cashInTotal = 0
+  let cashOutTotal = 0
 
   for (const txn of transactions) {
     if (txn.deletedAt) continue
     if (!txn.includeInAccountsLedger) continue
     if (!Number.isFinite(txn.amountLkr) || txn.amountLkr <= 0) continue
+    const cash = cashEffect(txn)
+    if (cash >= 0) cashInTotal += cash
+    else cashOutTotal += -cash
     if (txn.type === 'income') {
       const accountType = typeByAccount.get(txn.accountId)
-      if (accountType === 'loan' || accountType === 'investment') borrowed += txn.amountLkr
-      else earned += txn.amountLkr
+      if (isLoanProceeds(txn) || accountType === 'loan' || accountType === 'investment') {
+        borrowed += txn.amountLkr
+      } else earned += txn.amountLkr
       continue
     }
     const isRepayment =
@@ -247,8 +287,16 @@ export function trueProfit(
     else interest += knownInterest
   }
 
+  // Phase 3: deposit/settlement cash moves through driver entries directly
+  // (no linked transaction), so it joins cash here and never touches profit.
+  for (const entry of driverEntries) {
+    const cash = driverEntryCashEffect(entry)
+    if (cash >= 0) cashInTotal += cash
+    else cashOutTotal += -cash
+  }
+
   const spent = runningExpenses + repayments
-  const cashIn = earned + borrowed
+  const cashIn = cashInTotal
   return {
     earned: round2(earned),
     borrowed: round2(borrowed),
@@ -258,8 +306,8 @@ export function trueProfit(
     interest: round2(interest),
     businessProfit: round2(earned - runningExpenses - interest),
     cashIn: round2(cashIn),
-    cashOut: round2(spent),
-    cashLeft: round2(cashIn - spent),
+    cashOut: round2(cashOutTotal),
+    cashLeft: round2(cashIn - cashOutTotal),
     incompleteRepayments,
   }
 }
@@ -268,9 +316,15 @@ export interface AccountSummaryRow {
   accountId: string
   name: string
   type: Account['type']
+  /** Cash in (kept name for existing screens). */
   income: number
+  /** Cash out (kept name for existing screens). */
   expenses: number
+  /** Cash net: income − expenses using cashEffect. */
   net: number
+  cashIn: number
+  cashOut: number
+  cashNet: number
   count: number
   incomeSharePct: number
 }
@@ -279,6 +333,7 @@ export interface AccountSummaryRow {
 export function accountSummary(
   accounts: Pick<Account, 'id' | 'name' | 'type'>[],
   transactions: (TxnLike & { accountId: string })[],
+  driverEntries: DriverEntryLike[] = [],
 ): AccountSummaryRow[] {
   const byAccount = new Map<string, { income: number; expenses: number; count: number }>()
   for (const account of accounts) {
@@ -292,15 +347,32 @@ export function accountSummary(
     if (!txn.includeInAccountsLedger) continue
     if (!Number.isFinite(txn.amountLkr) || txn.amountLkr <= 0) continue
     const bucket = byAccount.get(txn.accountId) ?? { income: 0, expenses: 0, count: 0 }
-    if (txn.type === 'income') {
-      bucket.income += txn.amountLkr
-      totalIncome += txn.amountLkr
+    const cash = cashEffect(txn)
+    if (cash >= 0) {
+      bucket.income += cash
+      totalIncome += cash
     } else {
-      bucket.expenses += txn.amountLkr
-      totalExpenses += txn.amountLkr
+      bucket.expenses += -cash
+      totalExpenses += -cash
     }
     bucket.count += 1
     byAccount.set(txn.accountId, bucket)
+  }
+
+  for (const entry of driverEntries) {
+    if (entry.deletedAt || !entry.accountId) continue
+    const cash = driverEntryCashEffect(entry)
+    if (cash === 0) continue
+    const bucket = byAccount.get(entry.accountId) ?? { income: 0, expenses: 0, count: 0 }
+    if (cash > 0) {
+      bucket.income += cash
+      totalIncome += cash
+    } else {
+      bucket.expenses += -cash
+      totalExpenses += -cash
+    }
+    bucket.count += 1
+    byAccount.set(entry.accountId, bucket)
   }
 
   const rows: AccountSummaryRow[] = []
@@ -317,6 +389,9 @@ export function accountSummary(
       income,
       expenses,
       net: round2(income - expenses),
+      cashIn: income,
+      cashOut: expenses,
+      cashNet: round2(income - expenses),
       count: bucket.count,
       incomeSharePct: totalIncome > 0 ? round2((bucket.income / totalIncome) * 100) : 0,
     })
@@ -333,6 +408,9 @@ export function accountSummary(
       income,
       expenses,
       net: round2(income - expenses),
+      cashIn: income,
+      cashOut: expenses,
+      cashNet: round2(income - expenses),
       count: bucket.count,
       incomeSharePct: totalIncome > 0 ? round2((bucket.income / totalIncome) * 100) : 0,
     })
@@ -345,6 +423,9 @@ export function accountSummary(
     income: round2(totalIncome),
     expenses: round2(totalExpenses),
     net: round2(totalIncome - totalExpenses),
+    cashIn: round2(totalIncome),
+    cashOut: round2(totalExpenses),
+    cashNet: round2(totalIncome - totalExpenses),
     count: rows.reduce((s, r) => s + r.count, 0),
     incomeSharePct: rows.some((r) => r.income > 0) ? 100 : 0,
   }
@@ -435,6 +516,7 @@ export function dailySeries(
     if (txn.deletedAt || !txn.includeInAccountsLedger) continue
     if (!isWithinRange(txn.businessDate, range)) continue
     if (!Number.isFinite(txn.amountLkr)) continue
+    if (isLoanProceeds(txn)) continue
     const point = get(txn.businessDate)
     if (txn.type === 'income') point.income += txn.amountLkr
     else point.expenses += txn.amountLkr
@@ -486,6 +568,7 @@ export function categoryTotals(
   for (const txn of transactions) {
     if (txn.deletedAt || !txn.includeInAccountsLedger) continue
     if (txn.type !== type) continue
+    if (isLoanProceeds(txn)) continue
     if (!Number.isFinite(txn.amountLkr) || txn.amountLkr <= 0) continue
     const category = txn.category?.trim() ? txn.category : '—'
     const bucket = map.get(category) ?? { total: 0, count: 0 }
@@ -538,7 +621,7 @@ export function otherIncomeSplit(
     if (!Number.isFinite(txn.amountLkr) || txn.amountLkr <= 0) continue
     count += 1
     const accountType = typeByAccount.get(txn.accountId)
-    if (accountType === 'loan') borrowed += txn.amountLkr
+    if (isLoanProceeds(txn) || accountType === 'loan') borrowed += txn.amountLkr
     else if (accountType === 'investment') investment += txn.amountLkr
     else operating += txn.amountLkr
   }

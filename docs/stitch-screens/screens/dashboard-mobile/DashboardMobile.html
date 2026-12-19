@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LK Fleet Dashboard — Mobile</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" src="../../tailwind.config.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Alata&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Spline+Sans+Mono:wght@500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Sinhala:wght@400;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+    body.lang-si { font-family: "Noto Sans Sinhala", "Instrument Sans", sans-serif; }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased">
+  <div class="min-h-screen flex flex-col max-w-md mx-auto">
+    <!-- Mobile Top Bar -->
+    <header class="sticky top-0 z-20 bg-light-surface border-b border-light-outline-variant px-gutter-md py-3 flex items-center justify-between gap-gutter-sm">
+      <div class="flex items-center gap-gutter-sm">
+        <div class="w-8 h-8 rounded bg-light-primary text-light-on-primary flex items-center justify-center font-headline text-title-md">
+          <span data-design-text-token="title-md">LK</span>
+        </div>
+        <div class="flex flex-col">
+          <span data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface leading-tight" data-i18n="pageTitle">Dashboard</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">LK (PVT) LTD</span>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-gutter-sm">
+        <!-- COMPONENT: badge-success -->
+        <span data-component-id="badge-success" data-component-type="badge" data-component-variant="success" role="status" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-success-soft text-on-success-soft font-label text-label-sm">
+          <span class="w-1.5 h-1.5 rounded-full bg-success" aria-hidden="true"></span>
+          <span data-design-text-token="label-sm" data-i18n="statusOnline">Online</span>
+        </span>
+
+        <!-- Language Toggle -->
+        <div role="group" aria-label="Language" class="inline-flex items-center bg-light-surface-container-lowest border border-light-outline-variant rounded p-0.5">
+          <button id="m-lang-en" type="button" class="px-2 py-0.5 rounded bg-light-primary text-light-on-primary font-label text-label-sm">
+            <span data-design-text-token="label-sm">EN</span>
+          </button>
+          <button id="m-lang-si" type="button" class="px-2 py-0.5 rounded text-light-on-surface-variant font-label text-label-sm">
+            <span data-design-text-token="label-sm">සිං</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Scrollable Mobile Content -->
+    <main class="flex-1 px-gutter-md py-gutter-md pb-24 flex flex-col gap-gutter-md">
+      <!-- Period Switcher -->
+      <div class="flex items-center justify-between bg-light-surface-container-lowest border border-light-outline-variant rounded-md px-gutter-sm py-1.5">
+        <button id="m-prev-month" data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Previous month" class="inline-flex items-center justify-center w-8 h-8 rounded text-light-on-surface hover:bg-light-surface-container-low">
+          <span class="material-symbols-outlined text-title-lg" aria-hidden="true">chevron_left</span>
+        </button>
+        <span id="m-month-label" data-design-text-token="label-lg" class="font-label text-label-lg text-light-on-surface tabular-nums">December 2026</span>
+        <button id="m-next-month" data-component-id="button-icon-next" data-component-type="button" data-component-variant="icon" type="button" aria-label="Next month" class="inline-flex items-center justify-center w-8 h-8 rounded text-light-on-surface hover:bg-light-surface-container-low">
+          <span class="material-symbols-outlined text-title-lg" aria-hidden="true">chevron_right</span>
+        </button>
+      </div>
+
+      <!-- Hero Profit Card -->
+      <!-- COMPONENT: card-elevated -->
+      <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="bg-light-primary text-light-on-primary rounded-md p-gutter-md flex flex-col gap-gutter-sm">
+        <header class="flex items-center justify-between gap-gutter-sm">
+          <h2 data-design-text-token="label-md" class="font-label text-label-md uppercase tracking-wider text-light-on-primary" data-i18n="kpiProfit">Business profit</h2>
+          <span class="material-symbols-outlined text-title-lg text-light-on-primary" aria-hidden="true">trending_up</span>
+        </header>
+        <p data-design-text-token="display-lg-mobile" class="font-headline text-display-lg-mobile text-light-on-primary tabular-nums">LKR 27,900</p>
+        <div class="pt-gutter-sm border-t border-light-on-primary/20 flex items-center justify-between">
+          <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-primary" data-i18n="kpiCashLeft">Cash left (incl. loan)</span>
+          <span data-design-text-token="title-md" class="font-title text-title-md text-light-on-primary tabular-nums">LKR 107,900</span>
+        </div>
+      </article>
+
+      <!-- 3-Column Cashflow Strip -->
+      <section aria-label="Cashflow breakdown" class="grid grid-cols-3 gap-gutter-sm items-stretch">
+        <article class="h-full bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-3 flex flex-col justify-between gap-1">
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant" data-i18n="kpiEarned">Earned</span>
+          <span data-design-text-token="title-md" class="font-title text-title-md text-light-primary tabular-nums">165,500</span>
+        </article>
+        <article class="h-full bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-3 flex flex-col justify-between gap-1">
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant" data-i18n="kpiSpent">Spent</span>
+          <span data-design-text-token="title-md" class="font-title text-title-md text-light-error tabular-nums">137,600</span>
+        </article>
+        <article class="h-full bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-3 flex flex-col justify-between gap-1">
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant" data-i18n="kpiBorrowed">Borrowed</span>
+          <span data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface tabular-nums">80,000</span>
+        </article>
+      </section>
+
+      <!-- Needs Attention -->
+      <article class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-md flex flex-col gap-gutter-sm">
+        <header class="flex items-center justify-between gap-gutter-sm">
+          <h2 data-design-text-token="title-lg" class="font-title text-title-lg text-light-on-surface" data-i18n="attentionTitle">Needs attention</h2>
+          <span data-component-id="badge-warning" data-component-type="badge" data-component-variant="warning" role="status" class="inline-flex items-center px-2 py-0.5 rounded-full bg-warning-soft text-on-warning-soft font-label text-label-sm">
+            <span data-design-text-token="label-sm">3 open</span>
+          </span>
+        </header>
+        <ul class="flex flex-col gap-2">
+          <li>
+            <a href="#daily-add" class="flex items-center gap-2.5 p-2.5 rounded bg-light-surface-container-low border border-light-outline-variant">
+              <span class="w-8 h-8 rounded bg-error-soft text-on-error-soft flex items-center justify-center shrink-0">
+                <span class="material-symbols-outlined text-title-md" aria-hidden="true">event_busy</span>
+              </span>
+              <div class="min-w-0 flex-1">
+                <p data-design-text-token="label-lg" class="font-label text-label-lg text-light-on-surface">KE0595 · Missing Dec 18</p>
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Tap to add day rent</p>
+              </div>
+              <span class="material-symbols-outlined text-title-lg text-light-on-surface-variant" aria-hidden="true">chevron_right</span>
+            </a>
+          </li>
+          <li>
+            <a href="#reminders" class="flex items-center gap-2.5 p-2.5 rounded bg-light-surface-container-low border border-light-outline-variant">
+              <span class="w-8 h-8 rounded bg-warning-soft text-on-warning-soft flex items-center justify-center shrink-0">
+                <span class="material-symbols-outlined text-title-md" aria-hidden="true">schedule</span>
+              </span>
+              <div class="min-w-0 flex-1">
+                <p data-design-text-token="label-lg" class="font-label text-label-lg text-light-on-surface">Insurance renewal</p>
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Due Dec 23 · LKR 48,500</p>
+              </div>
+              <span class="material-symbols-outlined text-title-lg text-light-on-surface-variant" aria-hidden="true">chevron_right</span>
+            </a>
+          </li>
+          <li>
+            <a href="#whatsapp" class="flex items-center gap-2.5 p-2.5 rounded bg-light-surface-container-low border border-light-outline-variant">
+              <span class="w-8 h-8 rounded bg-light-primary-soft text-light-on-primary-soft flex items-center justify-center shrink-0">
+                <span class="material-symbols-outlined text-title-md" aria-hidden="true">chat</span>
+              </span>
+              <div class="min-w-0 flex-1">
+                <p data-design-text-token="label-lg" class="font-label text-label-lg text-light-on-surface">Remind driver Kasun</p>
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Send WhatsApp prompt</p>
+              </div>
+              <span class="material-symbols-outlined text-title-lg text-light-on-surface-variant" aria-hidden="true">chevron_right</span>
+            </a>
+          </li>
+        </ul>
+      </article>
+
+      <!-- Earned vs Spent Chart -->
+      <article class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-md flex flex-col gap-gutter-sm">
+        <header class="flex items-center justify-between">
+          <h2 data-design-text-token="title-lg" class="font-title text-title-lg text-light-on-surface" data-i18n="chartTitle">Earned vs Spent</h2>
+          <div class="flex items-center gap-2">
+            <span class="inline-flex items-center gap-1 font-label text-label-sm text-light-on-surface">
+              <span class="w-2.5 h-2.5 rounded-sm bg-light-primary" aria-hidden="true"></span>
+              <span data-design-text-token="label-sm" data-i18n="kpiEarned">Earned</span>
+            </span>
+            <span class="inline-flex items-center gap-1 font-label text-label-sm text-light-on-surface">
+              <span class="w-2.5 h-2.5 rounded-sm bg-light-secondary" aria-hidden="true"></span>
+              <span data-design-text-token="label-sm" data-i18n="kpiSpent">Spent</span>
+            </span>
+          </div>
+        </header>
+        <svg viewBox="0 0 340 150" class="w-full h-36 overflow-visible" role="img" aria-label="Earned vs Spent mobile chart">
+          <line x1="34" y1="16" x2="332" y2="16" stroke="#CFC8C1" stroke-dasharray="3 3" stroke-width="1" />
+          <line x1="34" y1="70" x2="332" y2="70" stroke="#CFC8C1" stroke-dasharray="3 3" stroke-width="1" />
+          <line x1="34" y1="124" x2="332" y2="124" stroke="#CFC8C1" stroke-width="1" />
+          <text x="28" y="20" text-anchor="end" class="fill-light-on-surface-variant font-mono text-mono-sm">30k</text>
+          <text x="28" y="74" text-anchor="end" class="fill-light-on-surface-variant font-mono text-mono-sm">15k</text>
+          <text x="28" y="128" text-anchor="end" class="fill-light-on-surface-variant font-mono text-mono-sm">0</text>
+          <!-- 5 Recent Days -->
+          <rect x="46" y="42" width="12" height="82" rx="2" fill="#003323" />
+          <rect x="60" y="32" width="12" height="92" rx="2" fill="#A04100" />
+          <text x="59" y="142" text-anchor="middle" class="fill-light-on-surface-variant font-mono text-mono-sm">D15</text>
+
+          <rect x="106" y="54" width="12" height="70" rx="2" fill="#003323" />
+          <rect x="120" y="96" width="12" height="28" rx="2" fill="#A04100" />
+          <text x="119" y="142" text-anchor="middle" class="fill-light-on-surface-variant font-mono text-mono-sm">D16</text>
+
+          <rect x="166" y="66" width="12" height="58" rx="2" fill="#003323" />
+          <rect x="180" y="102" width="12" height="22" rx="2" fill="#A04100" />
+          <text x="179" y="142" text-anchor="middle" class="fill-light-on-surface-variant font-mono text-mono-sm">D17</text>
+
+          <rect x="226" y="124" width="12" height="0" rx="2" fill="#003323" />
+          <rect x="240" y="58" width="12" height="66" rx="2" fill="#A04100" />
+          <text x="239" y="142" text-anchor="middle" class="fill-light-on-surface-variant font-mono text-mono-sm">D18</text>
+
+          <rect x="286" y="72" width="12" height="52" rx="2" fill="#003323" />
+          <rect x="300" y="98" width="12" height="26" rx="2" fill="#A04100" />
+          <text x="299" y="142" text-anchor="middle" class="fill-light-on-surface-variant font-mono text-mono-sm">D19</text>
+        </svg>
+      </article>
+
+      <!-- Vehicle KE0595 Summary -->
+      <article class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-md flex flex-col gap-gutter-sm">
+        <header class="flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <h2 data-design-text-token="title-lg" class="font-title text-title-lg text-light-on-surface" data-i18n="vehicleTitle">Vehicle &amp; Driver</h2>
+            <span data-design-text-token="mono-sm" class="px-2 py-0.5 rounded-sm bg-light-surface-container font-mono text-mono-sm text-light-on-surface">KE0595</span>
+          </div>
+          <a href="#driver-fuel" class="font-label text-label-md text-light-primary">
+            <span data-design-text-token="label-md" data-i18n="viewReport">Report</span>
+          </a>
+        </header>
+        <div class="grid grid-cols-2 gap-gutter-sm pt-1">
+          <div class="p-2.5 rounded bg-light-surface-container-low">
+            <p data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant" data-i18n="statDistance">Distance</p>
+            <p data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface tabular-nums">3,420 km</p>
+          </div>
+          <div class="p-2.5 rounded bg-light-surface-container-low">
+            <p data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant" data-i18n="statRemain">Driver remain</p>
+            <p data-design-text-token="title-md" class="font-title text-title-md text-light-primary tabular-nums">LKR 38,808</p>
+          </div>
+        </div>
+      </article>
+
+      <!-- Last 5 Records -->
+      <article class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md overflow-hidden">
+        <header class="px-gutter-md py-3 border-b border-light-outline-variant flex items-center justify-between">
+          <h2 data-design-text-token="title-lg" class="font-title text-title-lg text-light-on-surface" data-i18n="recordsTitle">Last 5 records</h2>
+          <a href="#accounts" class="font-label text-label-md text-light-primary">
+            <span data-design-text-token="label-md" data-i18n="viewLedger">View ledger</span>
+          </a>
+        </header>
+        <ul class="divide-y divide-light-outline-variant">
+          <li class="px-gutter-md py-3 flex items-center justify-between gap-2">
+            <div>
+              <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface">KE0595 · Day rent (150 km)</p>
+              <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">2026-12-19</p>
+            </div>
+            <span data-design-text-token="title-md" class="font-title text-title-md text-light-primary tabular-nums">+ 12,500</span>
+          </li>
+          <li class="px-gutter-md py-3 flex items-center justify-between gap-2">
+            <div>
+              <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface">KE0595 · Fuel &amp; service</p>
+              <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">2026-12-18</p>
+            </div>
+            <span data-design-text-token="title-md" class="font-title text-title-md text-light-error tabular-nums">− 18,400</span>
+          </li>
+          <li class="px-gutter-md py-3 flex items-center justify-between gap-2">
+            <div>
+              <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface">KE0595 · Day rent (168 km)</p>
+              <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">2026-12-17</p>
+            </div>
+            <span data-design-text-token="title-md" class="font-title text-title-md text-light-primary tabular-nums">+ 14,000</span>
+          </li>
+          <li class="px-gutter-md py-3 flex items-center justify-between gap-2">
+            <div>
+              <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface">LOAN · Tire advance</p>
+              <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">2026-12-15</p>
+            </div>
+            <span data-design-text-token="title-md" class="font-title text-title-md text-light-error tabular-nums">− 24,500</span>
+          </li>
+          <li class="px-gutter-md py-3 flex items-center justify-between gap-2">
+            <div>
+              <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface">KE0595 · Day rent (142 km)</p>
+              <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">2026-12-14</p>
+            </div>
+            <span data-design-text-token="title-md" class="font-title text-title-md text-light-primary tabular-nums">+ 11,800</span>
+          </li>
+        </ul>
+      </article>
+    </main>
+
+    <!-- Fixed Mobile Bottom Navigation -->
+    <nav aria-label="Mobile navigation" class="fixed bottom-0 left-0 right-0 z-30 max-w-md mx-auto bg-light-surface-container-lowest border-t border-light-outline-variant px-gutter-sm py-2 flex items-center justify-around">
+      <a href="#home" aria-current="page" class="flex flex-col items-center gap-0.5 px-2 py-1 text-light-primary">
+        <span class="material-symbols-outlined text-title-lg" style="font-variation-settings: 'FILL' 1;" aria-hidden="true">home</span>
+        <span data-design-text-token="label-sm" class="font-label text-label-sm" data-i18n="navHome">Home</span>
+      </a>
+      <a href="#daily" class="flex flex-col items-center gap-0.5 px-2 py-1 text-light-on-surface-variant">
+        <span class="material-symbols-outlined text-title-lg" aria-hidden="true">local_shipping</span>
+        <span data-design-text-token="label-sm" class="font-label text-label-sm" data-i18n="navDailyShort">Daily</span>
+      </a>
+      <a href="#add" aria-label="Add entry" class="w-11 h-11 rounded-full bg-light-secondary text-light-on-secondary shadow-md flex items-center justify-center">
+        <span class="material-symbols-outlined text-headline-md" aria-hidden="true">add</span>
+      </a>
+      <a href="#expenses" class="flex flex-col items-center gap-0.5 px-2 py-1 text-light-on-surface-variant">
+        <span class="material-symbols-outlined text-title-lg" aria-hidden="true">receipt_long</span>
+        <span data-design-text-token="label-sm" class="font-label text-label-sm" data-i18n="navExpenses">Expenses</span>
+      </a>
+      <a href="#more" class="flex flex-col items-center gap-0.5 px-2 py-1 text-light-on-surface-variant">
+        <span class="material-symbols-outlined text-title-lg" aria-hidden="true">menu</span>
+        <span data-design-text-token="label-sm" class="font-label text-label-sm" data-i18n="navMore">More</span>
+      </a>
+    </nav>
+  </div>
+
+  <script>
+    (function () {
+      const i18n = {
+        en: {
+          pageTitle: 'Dashboard',
+          statusOnline: 'Online',
+          kpiProfit: 'Business profit',
+          kpiCashLeft: 'Cash left (incl. loan)',
+          kpiEarned: 'Earned',
+          kpiSpent: 'Spent',
+          kpiBorrowed: 'Borrowed',
+          attentionTitle: 'Needs attention',
+          chartTitle: 'Earned vs Spent',
+          vehicleTitle: 'Vehicle & Driver',
+          viewReport: 'Report',
+          statDistance: 'Distance',
+          statRemain: 'Driver remain',
+          recordsTitle: 'Last 5 records',
+          viewLedger: 'View ledger',
+          navHome: 'Home',
+          navDailyShort: 'Daily',
+          navExpenses: 'Expenses',
+          navMore: 'More'
+        },
+        si: {
+          pageTitle: 'උපකරණ පුවරුව',
+          statusOnline: 'සබැඳි',
+          kpiProfit: 'ව්‍යාපාර ලාභය',
+          kpiCashLeft: 'ඉතිරි මුදල',
+          kpiEarned: 'ආදායම',
+          kpiSpent: 'වියදම',
+          kpiBorrowed: 'ණය',
+          attentionTitle: 'අවධානය',
+          chartTitle: 'ආදායම සහ වියදම',
+          vehicleTitle: 'වාහනය සහ රියදුරු',
+          viewReport: 'වාර්තාව',
+          statDistance: 'දුර',
+          statRemain: 'රියදුරු ඉතිරිය',
+          recordsTitle: 'අවසන් වාර්තා 5',
+          viewLedger: 'ගිණුම්',
+          navHome: 'මුල්',
+          navDailyShort: 'දෛනික',
+          navExpenses: 'වියදම්',
+          navMore: 'තවත්'
+        }
+      };
+      const btnEn = document.getElementById('m-lang-en');
+      const btnSi = document.getElementById('m-lang-si');
+      function setLang(lang) {
+        const dict = i18n[lang];
+        document.querySelectorAll('[data-i18n]').forEach((el) => {
+          const key = el.getAttribute('data-i18n');
+          if (dict[key]) el.textContent = dict[key];
+        });
+        document.body.classList.toggle('lang-si', lang === 'si');
+        if (lang === 'si') {
+          btnSi.className = 'px-2 py-0.5 rounded bg-light-primary text-light-on-primary font-label text-label-sm';
+          btnEn.className = 'px-2 py-0.5 rounded text-light-on-surface-variant font-label text-label-sm';
+        } else {
+          btnEn.className = 'px-2 py-0.5 rounded bg-light-primary text-light-on-primary font-label text-label-sm';
+          btnSi.className = 'px-2 py-0.5 rounded text-light-on-surface-variant font-label text-label-sm';
+        }
+      }
+      btnEn.addEventListener('click', () => setLang('en'));
+      btnSi.addEventListener('click', () => setLang('si'));
+
+      const months = ['October 2026', 'November 2026', 'December 2026'];
+      let monthIdx = 2;
+      const monthLabel = document.getElementById('m-month-label');
+      document.getElementById('m-prev-month').addEventListener('click', () => {
+        monthIdx = (monthIdx + months.length - 1) % months.length;
+        monthLabel.textContent = months[monthIdx];
+      });
+      document.getElementById('m-next-month').addEventListener('click', () => {
+        monthIdx = (monthIdx + 1) % months.length;
+        monthLabel.textContent = months[monthIdx];
+      });
+    })();
+  </script>
+</body>
+</html>

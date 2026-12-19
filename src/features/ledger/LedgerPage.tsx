@@ -19,11 +19,13 @@ import { errorMessageKey } from '@/components/errorMessage'
 import { useAsyncData } from '@/hooks/useAsync'
 import { filterAccountTransactions } from '@/domain/accounts'
 import { accountSummary } from '@/domain/ledger'
-import { formatBusinessDate } from '@/lib/dates'
+import { accountCashBalances } from '@/domain/balances'
+import { formatBusinessDate, isWithinRange, todayBusinessDate } from '@/lib/dates'
 import { formatLkr, formatPercent, formatSignedLkr } from '@/lib/format'
 import { useI18n } from '@/lib/i18n'
 import { listAccounts } from '@/services/catalog'
 import { listTransactionsInRange, softDeleteTransaction } from '@/services/transactions'
+import { listDriverEntries } from '@/services/driverAccount'
 import {
   SEED_CATEGORIES,
   type Account,
@@ -90,11 +92,14 @@ export function LedgerPage() {
   }, [searchParams, setSearchParams])
 
   const query = useAsyncData(async () => {
-    const [accounts, txns] = await Promise.all([
+    const [accounts, txns, driverEntries, allTxns] = await Promise.all([
       listAccounts(true),
       listTransactionsInRange({ from, to }),
+      listDriverEntries(),
+      // Phase 5 cash balance is as of today over all records, not the period.
+      listTransactionsInRange({ from: null, to: null }),
     ])
-    return { accounts, txns }
+    return { accounts, txns, driverEntries, allTxns }
   }, [from, to, refreshKey])
 
   const accounts = query.data?.accounts ?? EMPTY_ACCOUNTS
@@ -120,8 +125,26 @@ export function LedgerPage() {
       accountSummary(
         accounts,
         allTxns.filter((txn) => txn.includeInAccountsLedger),
+        (query.data?.driverEntries ?? []).filter((entry) =>
+          isWithinRange(entry.businessDate, { from, to }),
+        ),
       ),
-    [accounts, allTxns],
+    [accounts, allTxns, query.data?.driverEntries, from, to],
+  )
+
+  const cashBalances = useMemo(
+    () =>
+      accountCashBalances(
+        accounts,
+        query.data?.allTxns ?? [],
+        query.data?.driverEntries ?? [],
+        todayBusinessDate(),
+      ),
+    [accounts, query.data?.allTxns, query.data?.driverEntries],
+  )
+  const balanceByAccount = useMemo(
+    () => new Map(cashBalances.rows.map((row) => [row.accountId, row])),
+    [cashBalances],
   )
 
   const categoryOptions = useMemo(() => {
@@ -213,6 +236,11 @@ export function LedgerPage() {
         Proof: row.proofUrl ?? '',
         Source: row.source,
         ID: row.id,
+        CashImpactLkr: row.cashImpactLkr ?? '',
+        DriverPaidLkr: row.driverPaidLkr ?? '',
+        LoanFundedLkr: row.loanFundedLkr ?? '',
+        FundedByLoanId: row.fundedByLoanId ?? '',
+        LoanId: row.loanId ?? '',
       }))
       const sheet = XLSX.utils.json_to_sheet(sheetRows)
       const book = XLSX.utils.book_new()
@@ -245,7 +273,7 @@ export function LedgerPage() {
               <Icon name="download" className="h-4.5 w-4.5" />
               {exporting ? t('common.loading') : t('ledger.exportXlsx')}
             </button>
-            <Link to="/expenses/new" className="btn-primary">
+            <Link to="/expenses/new" className="btn-accent">
               <Icon name="plus" className="h-4.5 w-4.5" />
               {t('add.addExpense')}
             </Link>
@@ -260,7 +288,7 @@ export function LedgerPage() {
       )}
 
       {/* Filters */}
-      <div className="card space-y-4 p-4 sm:p-5">
+      <div className="card animate-fade-up stagger-1 space-y-4 p-4 sm:p-5">
         <MonthSelector idPrefix="ledger-range" />
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div>
@@ -332,7 +360,7 @@ export function LedgerPage() {
           <label className="flex min-h-10 cursor-pointer items-center gap-2.5 text-sm font-medium text-ink-700">
             <input
               type="checkbox"
-              className="h-4 w-4 rounded border-line accent-[#1b4a38]"
+              className="h-4 w-4 rounded border-line accent-primary-container"
               checked={includePreLedger}
               onChange={(event) => setIncludePreLedger(event.target.checked)}
             />
@@ -375,7 +403,8 @@ export function LedgerPage() {
                 {t('ledger.summary')}
               </h2>
               <p className="mt-0.5 text-sm text-ink-500">
-                {t('ledger.tapAccount')} {t('dashboard.preLedgerNote')}
+                {t('ledger.tapAccount')} {t('dashboard.preLedgerNote')}{' '}
+                {t('ledger.cashBalanceNote')}
               </p>
             </div>
 
@@ -388,6 +417,7 @@ export function LedgerPage() {
                     <th className="th text-right">{t('ledger.moneyIn')}</th>
                     <th className="th text-right">{t('ledger.moneyOut')}</th>
                     <th className="th text-right">{t('ledger.balance')}</th>
+                    <th className="th text-right">{t('ledger.cashBalance')}</th>
                     <th className="th text-right">{t('common.count')}</th>
                     <th className="th text-right">{t('ledger.incomeShare')}</th>
                   </tr>
@@ -437,6 +467,27 @@ export function LedgerPage() {
                         >
                           {formatLkr(row.net)}
                         </td>
+                        <td
+                          className={`td tnum text-right font-semibold ${
+                            (isTotal
+                              ? cashBalances.total
+                              : (balanceByAccount.get(row.accountId)?.balance ?? 0)) < 0
+                              ? 'text-danger'
+                              : 'text-ink-900'
+                          }`}
+                        >
+                          {formatLkr(
+                            isTotal
+                              ? cashBalances.total
+                              : (balanceByAccount.get(row.accountId)?.balance ?? 0),
+                          )}
+                          {!isTotal &&
+                            !balanceByAccount.get(row.accountId)?.hasOpeningBalance && (
+                              <span className="block text-[11px] font-normal text-warning">
+                                {t('ledger.noOpeningBalance')}
+                              </span>
+                            )}
+                        </td>
                         <td className="td tnum text-right">{row.count}</td>
                         <td className="td tnum text-right text-ink-700">
                           {formatPercent(row.incomeSharePct)}
@@ -482,6 +533,22 @@ export function LedgerPage() {
                         <span className="tnum font-medium text-danger">
                           {formatLkr(row.expenses)}
                         </span>
+                      </span>
+                      <span>
+                        {t('ledger.cashBalance')}:{' '}
+                        <span className="tnum font-semibold text-ink-900">
+                          {formatLkr(
+                            isTotal
+                              ? cashBalances.total
+                              : (balanceByAccount.get(row.accountId)?.balance ?? 0),
+                          )}
+                        </span>
+                        {!isTotal &&
+                          !balanceByAccount.get(row.accountId)?.hasOpeningBalance && (
+                            <span className="ml-1 text-warning">
+                              ({t('ledger.noOpeningBalance')})
+                            </span>
+                          )}
                       </span>
                       <span className="tnum">
                         {row.count} · {formatPercent(row.incomeSharePct)}

@@ -30,7 +30,10 @@ function loanFields(input: LoanInput) {
     lender: input.lender.trim(),
     amountBorrowedLkr: round2(input.amountBorrowedLkr),
     startDate: input.startDate,
-    monthlyInstallmentLkr: round2(input.monthlyInstallmentLkr),
+    repaymentType: input.repaymentType,
+    interestType: input.interestType,
+    monthlyInstallmentLkr:
+      input.monthlyInstallmentLkr === null ? null : round2(input.monthlyInstallmentLkr),
     dueDayOfMonth: input.dueDayOfMonth,
     termMonths: input.termMonths,
     paidBeforeAppLkr: round2(input.paidBeforeAppLkr),

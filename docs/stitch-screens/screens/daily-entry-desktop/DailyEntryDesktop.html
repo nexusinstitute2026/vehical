@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Daily Income Entry — Desktop</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" src="../../tailwind.config.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Alata&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Spline+Sans+Mono:wght@500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Sinhala:wght@400;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+    body.lang-si { font-family: "Noto Sans Sinhala", "Instrument Sans", sans-serif; }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased">
+  <div class="min-h-screen flex">
+    <!-- Persistent Desktop Navigation Rail -->
+    <aside class="hidden md:flex w-60 shrink-0 min-h-screen bg-light-surface-container-lowest border-r border-light-outline-variant flex-col justify-between">
+      <div class="p-gutter-md flex flex-col gap-gutter-lg">
+        <div class="flex items-center gap-gutter-sm px-2 pt-1">
+          <div class="w-9 h-9 rounded bg-light-primary text-light-on-primary flex items-center justify-center font-headline text-title-md">
+            <span data-design-text-token="title-md">LK</span>
+          </div>
+          <div class="flex flex-col">
+            <span data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface leading-tight">LK (PVT) LTD</span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant" data-i18n="brandSub">Fleet &amp; Finance</span>
+          </div>
+        </div>
+
+        <nav aria-label="Primary" class="flex flex-col gap-gutter-md">
+          <div class="flex flex-col gap-1">
+            <span data-design-text-token="label-sm" class="px-2.5 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider" data-i18n="navOps">Operations</span>
+            <a href="#home" class="flex items-center gap-2.5 px-2.5 py-2 rounded text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface font-label text-label-lg transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-title-lg" aria-hidden="true">home</span>
+              <span data-design-text-token="label-lg" data-i18n="navHome">Home</span>
+            </a>
+            <a href="#daily" aria-current="page" class="flex items-center gap-2.5 px-2.5 py-2 rounded bg-light-primary-soft text-light-on-primary-soft font-label text-label-lg transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-title-lg" style="font-variation-settings: 'FILL' 1;" aria-hidden="true">local_shipping</span>
+              <span data-design-text-token="label-lg" data-i18n="navDaily">Daily Income</span>
+            </a>
+            <a href="#expenses" class="flex items-center gap-2.5 px-2.5 py-2 rounded text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface font-label text-label-lg transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-title-lg" aria-hidden="true">receipt_long</span>
+              <span data-design-text-token="label-lg" data-i18n="navExpenses">Expenses</span>
+            </a>
+            <a href="#other-income" class="flex items-center gap-2.5 px-2.5 py-2 rounded text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface font-label text-label-lg transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-title-lg" aria-hidden="true">paid</span>
+              <span data-design-text-token="label-lg" data-i18n="navOtherIncome">Other Income</span>
+            </a>
+            <a href="#driver-fuel" class="flex items-center gap-2.5 px-2.5 py-2 rounded text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface font-label text-label-lg transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-title-lg" aria-hidden="true">local_gas_station</span>
+              <span data-design-text-token="label-lg" data-i18n="navDriverFuel">Driver &amp; Fuel</span>
+            </a>
+          </div>
+
+          <div class="flex flex-col gap-1">
+            <span data-design-text-token="label-sm" class="px-2.5 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider" data-i18n="navFinance">Finance</span>
+            <a href="#accounts" class="flex items-center gap-2.5 px-2.5 py-2 rounded text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface font-label text-label-lg transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-title-lg" aria-hidden="true">account_balance</span>
+              <span data-design-text-token="label-lg" data-i18n="navAccounts">Accounts</span>
+            </a>
+            <a href="#loans" class="flex items-center gap-2.5 px-2.5 py-2 rounded text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface font-label text-label-lg transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-title-lg" aria-hidden="true">balance</span>
+              <span data-design-text-token="label-lg" data-i18n="navLoans">Loans</span>
+            </a>
+            <a href="#reminders" class="flex items-center justify-between px-2.5 py-2 rounded text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface font-label text-label-lg transition-colors duration-state-change">
+              <span class="flex items-center gap-2.5">
+                <span class="material-symbols-outlined text-title-lg" aria-hidden="true">notifications</span>
+                <span data-design-text-token="label-lg" data-i18n="navReminders">Reminders</span>
+              </span>
+              <!-- COMPONENT: badge-numeric -->
+              <span data-component-id="badge-numeric" data-component-type="badge" data-component-variant="numeric" role="status" class="inline-flex items-center justify-center min-w-6 h-6 px-1.5 rounded-full bg-warning-soft text-on-warning-soft font-label text-label-sm tabular-nums">
+                <span data-design-text-token="label-sm">3</span>
+              </span>
+            </a>
+          </div>
+
+          <div class="flex flex-col gap-1">
+            <span data-design-text-token="label-sm" class="px-2.5 font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider" data-i18n="navSystem">System</span>
+            <a href="#check-data" class="flex items-center gap-2.5 px-2.5 py-2 rounded text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface font-label text-label-lg transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-title-lg" aria-hidden="true">verified_user</span>
+              <span data-design-text-token="label-lg" data-i18n="navCheckData">Check Data</span>
+            </a>
+            <a href="#settings" class="flex items-center gap-2.5 px-2.5 py-2 rounded text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface font-label text-label-lg transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-title-lg" aria-hidden="true">settings</span>
+              <span data-design-text-token="label-lg" data-i18n="navSettings">Settings</span>
+            </a>
+          </div>
+        </nav>
+      </div>
+
+      <div class="p-gutter-md border-t border-light-outline-variant flex items-center gap-gutter-sm">
+        <div class="w-9 h-9 rounded-full bg-light-surface-container-high text-light-on-surface flex items-center justify-center font-label text-label-md shrink-0">
+          <span data-design-text-token="label-md">AP</span>
+        </div>
+        <div class="min-w-0 flex-1 flex flex-col">
+          <span data-design-text-token="label-lg" class="font-label text-label-lg text-light-on-surface">Ashan Perera</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant" data-i18n="roleOwner">Owner · Admin</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div class="flex-1 min-w-0 flex flex-col">
+      <!-- Top Utility Bar -->
+      <header class="sticky top-0 z-20 bg-light-surface border-b border-light-outline-variant px-gutter-lg py-3 flex flex-wrap items-center justify-between gap-gutter-md">
+        <div class="flex flex-wrap items-center gap-gutter-md">
+          <h1 data-design-text-token="headline-lg" class="font-headline text-headline-lg text-light-on-surface" data-i18n="pageTitle">Daily Income Entry</h1>
+          <span data-design-text-token="mono-sm" class="px-2.5 py-1 rounded bg-light-surface-container-lowest border border-light-outline-variant font-mono text-mono-sm text-light-on-surface-variant">Asia/Colombo (+05:30)</span>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-gutter-sm">
+          <!-- COMPONENT: badge-success -->
+          <span data-component-id="badge-success" data-component-type="badge" data-component-variant="success" role="status" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-success-soft text-on-success-soft font-label text-label-sm">
+            <span class="w-2 h-2 rounded-full bg-success" aria-hidden="true"></span>
+            <span data-design-text-token="label-sm" data-i18n="statusOnline">Online</span>
+          </span>
+
+          <div role="group" aria-label="Language" class="inline-flex items-center bg-light-surface-container-lowest border border-light-outline-variant rounded p-0.5">
+            <button id="lang-en" type="button" class="px-2.5 py-1 rounded bg-light-primary text-light-on-primary font-label text-label-md transition-colors duration-state-change">
+              <span data-design-text-token="label-md">EN</span>
+            </button>
+            <button id="lang-si" type="button" class="px-2.5 py-1 rounded text-light-on-surface-variant hover:text-light-on-surface font-label text-label-md transition-colors duration-state-change">
+              <span data-design-text-token="label-md">සිං</span>
+            </button>
+          </div>
+
+          <!-- COMPONENT: button-secondary -->
+          <a href="#daily-logs" data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" class="inline-flex items-center gap-1.5 px-gutter-md py-2 rounded bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant font-label text-label-lg hover:bg-light-surface-container-low transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-title-lg" aria-hidden="true">history</span>
+            <span data-design-text-token="label-lg" data-i18n="viewHistory">View logs</span>
+          </a>
+        </div>
+      </header>
+
+      <!-- Main Form + Live Economics Split -->
+      <main class="p-gutter-lg max-w-[1280px] w-full mx-auto grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
+        <!-- Entry Form (7 cols) -->
+        <form id="daily-entry-form" class="lg:col-span-7 bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+          <header class="pb-gutter-sm border-b border-light-outline-variant flex items-center justify-between gap-gutter-sm">
+            <div>
+              <h2 data-design-text-token="title-lg" class="font-title text-title-lg text-light-on-surface" data-i18n="formTitle">Log daily vehicle rental</h2>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant" data-i18n="formSub">One active log per vehicle per business date. Updates linked accounts ledger automatically.</p>
+            </div>
+          </header>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+            <div class="flex flex-col gap-1.5">
+              <label for="entry-date" data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface" data-i18n="lblDate">Business date</label>
+              <input id="entry-date" type="date" value="2026-12-19" class="w-full rounded border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-mono-md text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary" />
+            </div>
+
+            <div class="flex flex-col gap-1.5">
+              <label for="entry-vehicle" data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface" data-i18n="lblVehicle">Vehicle</label>
+              <select id="entry-vehicle" class="w-full rounded border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary">
+                <option value="KE0595">KE0595 — Toyota Hiace (Driver Kasun)</option>
+                <option value="WP-CAD-4410">WP-CAD-4410 — Nissan Caravan</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Status Segmented Control -->
+          <div class="flex flex-col gap-1.5">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface" data-i18n="lblStatus">Rental status</span>
+            <div role="group" aria-label="Rental status" class="grid grid-cols-3 gap-gutter-sm">
+              <button type="button" data-status="received" class="status-btn px-3 py-2 rounded border border-light-primary bg-light-primary-soft text-light-on-primary-soft font-label text-label-md text-center transition-colors duration-state-change">
+                <span data-design-text-token="label-md" data-i18n="stReceived">Received</span>
+              </button>
+              <button type="button" data-status="pending" class="status-btn px-3 py-2 rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-md text-center transition-colors duration-state-change">
+                <span data-design-text-token="label-md" data-i18n="stPending">Pending</span>
+              </button>
+              <button type="button" data-status="off" class="status-btn px-3 py-2 rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-md text-center transition-colors duration-state-change">
+                <span data-design-text-token="label-md" data-i18n="stOff">Not operated</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+            <div class="flex flex-col gap-1.5">
+              <label for="entry-rent" data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface" data-i18n="lblRent">Vehicle rent (LKR)</label>
+              <input id="entry-rent" type="number" value="3000" min="0" step="100" class="w-full rounded border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-mono-md text-light-on-surface tabular-nums focus:border-light-primary focus:ring-1 focus:ring-light-primary" />
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant" data-i18n="hintRent">Included in accounts ledger when &gt; 0</span>
+            </div>
+
+            <div class="flex flex-col gap-1.5">
+              <label for="entry-odo" data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface" data-i18n="lblOdo">Odometer reading (km)</label>
+              <input id="entry-odo" type="number" value="148570" min="0" class="w-full rounded border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-mono text-mono-md text-light-on-surface tabular-nums focus:border-light-primary focus:ring-1 focus:ring-light-primary" />
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant tabular-nums">Prev: 148,420 km (Dec 17)</span>
+            </div>
+          </div>
+
+          <div class="flex flex-col gap-1.5">
+            <label for="entry-note" data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface" data-i18n="lblNote">Notes (optional)</label>
+            <textarea id="entry-note" rows="2" placeholder="Route, driver handoff, or odometer note..." class="w-full rounded border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary">Colombo – Kandy round trip, clean handover.</textarea>
+          </div>
+
+          <!-- Proof Upload -->
+          <div class="flex flex-col gap-1.5">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface" data-i18n="lblProof">Odometer / receipt photo</span>
+            <div class="border border-dashed border-light-outline rounded-md bg-light-surface-container-low p-gutter-md flex flex-wrap items-center justify-between gap-gutter-sm">
+              <div class="flex items-center gap-gutter-sm min-w-0">
+                <span class="material-symbols-outlined text-headline-md text-light-primary shrink-0" aria-hidden="true">photo_camera</span>
+                <div class="min-w-0">
+                  <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface" data-i18n="proofDrop">Attach odometer photo or slip</p>
+                  <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant text-balance">JPG, PNG, or PDF up to 5 MB</p>
+                </div>
+              </div>
+              <button type="button" class="shrink-0 whitespace-nowrap px-3 py-1.5 rounded bg-light-surface-container-lowest border border-light-outline-variant font-label text-label-md text-light-on-surface hover:bg-light-surface-container transition-colors duration-state-change">
+                <span data-design-text-token="label-md" data-i18n="chooseFile">Choose file</span>
+              </button>
+            </div>
+          </div>
+
+          <footer class="pt-gutter-sm border-t border-light-outline-variant flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-sm">
+            <span id="save-feedback" data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Snapshots current fleet rates on save</span>
+            <!-- COMPONENT: button-primary -->
+            <button id="save-entry-btn" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="submit" class="inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-2.5 rounded bg-light-secondary text-light-on-secondary font-label text-label-lg hover:bg-light-primary transition-colors duration-state-change whitespace-nowrap shrink-0 w-full sm:w-auto">
+              <span class="material-symbols-outlined text-title-lg" aria-hidden="true">check</span>
+              <span data-design-text-token="label-lg" data-i18n="saveBtn">Save daily entry</span>
+            </button>
+          </footer>
+        </form>
+
+        <!-- Live Driver & Fuel Economics Preview (5 cols) -->
+        <aside class="lg:col-span-5 flex flex-col gap-gutter-md">
+          <!-- COMPONENT: card-elevated -->
+          <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="bg-light-primary text-light-on-primary rounded-md p-gutter-lg flex flex-col gap-gutter-sm">
+            <header class="flex items-center justify-between gap-gutter-sm">
+              <h2 data-design-text-token="label-md" class="font-label text-label-md uppercase tracking-wider text-light-on-primary" data-i18n="calcTitle">Driver Remain Preview</h2>
+              <span class="material-symbols-outlined text-title-lg text-light-on-primary" aria-hidden="true">calculate</span>
+            </header>
+            <p id="prev-remain" data-design-text-token="display-lg" class="font-headline text-display-lg text-light-on-primary tabular-nums">LKR 1,860</p>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-primary" data-i18n="calcFormula">Gross − (Fuel cost + Vehicle rent)</p>
+          </article>
+
+          <article class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+            <header class="flex flex-wrap items-center justify-between gap-gutter-xs">
+              <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface whitespace-nowrap" data-i18n="breakdownTitle">Rate breakdown</h3>
+              <span data-design-text-token="mono-sm" class="px-2 py-0.5 rounded-sm bg-light-surface-container font-mono text-mono-sm text-light-on-surface-variant whitespace-nowrap">15 km/L · 60/km</span>
+            </header>
+
+            <dl class="divide-y divide-light-outline-variant">
+              <div class="py-2.5 flex items-center justify-between gap-2">
+                <dt data-design-text-token="body-sm" class="min-w-0 font-body text-body-sm text-light-on-surface-variant" data-i18n="statKm">Calculated distance</dt>
+                <dd id="prev-km" data-design-text-token="title-md" class="shrink-0 font-title text-title-md text-light-on-surface tabular-nums">150 km</dd>
+              </div>
+              <div class="py-2.5 flex items-center justify-between gap-2">
+                <dt data-design-text-token="body-sm" class="min-w-0 font-body text-body-sm text-light-on-surface-variant" data-i18n="statPetrol">Estimated petrol</dt>
+                <dd id="prev-petrol" data-design-text-token="title-md" class="shrink-0 font-title text-title-md text-light-on-surface tabular-nums">10.0 L</dd>
+              </div>
+              <div class="py-2.5 flex items-center justify-between gap-2">
+                <dt data-design-text-token="body-sm" class="min-w-0 font-body text-body-sm text-light-on-surface-variant" data-i18n="statGross">Driver gross</dt>
+                <dd id="prev-gross" data-design-text-token="title-md" class="shrink-0 font-title text-title-md text-light-primary tabular-nums">LKR 9,000</dd>
+              </div>
+              <div class="py-2.5 flex items-center justify-between gap-2">
+                <dt data-design-text-token="body-sm" class="min-w-0 font-body text-body-sm text-light-on-surface-variant" data-i18n="statFuelCost">Fuel cost (@ LKR 414/L)</dt>
+                <dd id="prev-fuel" data-design-text-token="title-md" class="shrink-0 font-title text-title-md text-light-error tabular-nums">− LKR 4,140</dd>
+              </div>
+              <div class="py-2.5 flex items-center justify-between gap-2">
+                <dt data-design-text-token="body-sm" class="min-w-0 font-body text-body-sm text-light-on-surface-variant" data-i18n="statRent">Vehicle rent</dt>
+                <dd id="prev-rent" data-design-text-token="title-md" class="shrink-0 font-title text-title-md text-light-error tabular-nums">− LKR 3,000</dd>
+              </div>
+            </dl>
+          </article>
+        </aside>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const PREV_ODO = 148420;
+      const EFF = 15;
+      const DRIVER_RATE = 60;
+      const FUEL_PRICE = 414;
+
+      const rentEl = document.getElementById('entry-rent');
+      const odoEl = document.getElementById('entry-odo');
+      const kmOut = document.getElementById('prev-km');
+      const petrolOut = document.getElementById('prev-petrol');
+      const grossOut = document.getElementById('prev-gross');
+      const fuelOut = document.getElementById('prev-fuel');
+      const rentOut = document.getElementById('prev-rent');
+      const remainOut = document.getElementById('prev-remain');
+
+      function fmt(n) {
+        return Math.round(n).toLocaleString('en-US');
+      }
+
+      function recalc() {
+        const odo = Number(odoEl.value) || 0;
+        const rent = Math.max(0, Number(rentEl.value) || 0);
+        const km = Math.max(0, odo - PREV_ODO);
+        const petrol = km / EFF;
+        const gross = km * DRIVER_RATE;
+        const fuelCost = petrol * FUEL_PRICE;
+        const remain = gross - (fuelCost + rent);
+
+        kmOut.textContent = fmt(km) + ' km';
+        petrolOut.textContent = petrol.toFixed(1) + ' L';
+        grossOut.textContent = 'LKR ' + fmt(gross);
+        fuelOut.textContent = '− LKR ' + fmt(fuelCost);
+        rentOut.textContent = '− LKR ' + fmt(rent);
+        remainOut.textContent = (remain < 0 ? '− LKR ' : 'LKR ') + fmt(Math.abs(remain));
+      }
+
+      rentEl.addEventListener('input', recalc);
+      odoEl.addEventListener('input', recalc);
+
+      document.querySelectorAll('.status-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('.status-btn').forEach((b) => {
+            b.className = 'status-btn px-3 py-2 rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-md text-center transition-colors duration-state-change';
+          });
+          btn.className = 'status-btn px-3 py-2 rounded border border-light-primary bg-light-primary-soft text-light-on-primary-soft font-label text-label-md text-center transition-colors duration-state-change';
+        });
+      });
+
+      document.getElementById('daily-entry-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        document.getElementById('save-feedback').textContent = 'Saved to vehicle logs & accounts ledger';
+      });
+
+      const i18n = {
+        en: {
+          pageTitle: 'Daily Income Entry',
+          viewHistory: 'View logs',
+          formTitle: 'Log vehicle rental & odometer',
+          lblDate: 'Business date',
+          lblVehicle: 'Vehicle',
+          lblStatus: 'Rental status',
+          lblRent: 'Vehicle rent (LKR)',
+          lblOdo: 'Odometer reading (km)',
+          saveBtn: 'Save daily entry',
+          calcTitle: 'Driver Remain Preview',
+          breakdownTitle: 'Economics breakdown'
+        },
+        si: {
+          pageTitle: 'දෛනික ආදායම් සටහන',
+          viewHistory: 'වාර්තා බලන්න',
+          formTitle: 'වාහන කුලිය සහ මීටර කියවීම',
+          lblDate: 'දිනය',
+          lblVehicle: 'වාහනය',
+          lblStatus: 'තත්ත්වය',
+          lblRent: 'වාහන කුලිය (LKR)',
+          lblOdo: 'මීටර කියවීම (km)',
+          saveBtn: 'දෛනික සටහන සුරකින්න',
+          calcTitle: 'රියදුරු ඉතිරි ඇස්තමේන්තුව',
+          breakdownTitle: 'ආර්ථික විශ්ලේෂණය'
+        }
+      };
+      const btnEn = document.getElementById('lang-en');
+      const btnSi = document.getElementById('lang-si');
+      function setLang(lang) {
+        const dict = i18n[lang];
+        document.querySelectorAll('[data-i18n]').forEach((el) => {
+          const key = el.getAttribute('data-i18n');
+          if (dict[key]) el.textContent = dict[key];
+        });
+        document.body.classList.toggle('lang-si', lang === 'si');
+        if (lang === 'si') {
+          btnSi.className = 'px-2.5 py-1 rounded bg-light-primary text-light-on-primary font-label text-label-md transition-colors duration-state-change';
+          btnEn.className = 'px-2.5 py-1 rounded text-light-on-surface-variant hover:text-light-on-surface font-label text-label-md transition-colors duration-state-change';
+        } else {
+          btnEn.className = 'px-2.5 py-1 rounded bg-light-primary text-light-on-primary font-label text-label-md transition-colors duration-state-change';
+          btnSi.className = 'px-2.5 py-1 rounded text-light-on-surface-variant hover:text-light-on-surface font-label text-label-md transition-colors duration-state-change';
+        }
+      }
+      btnEn.addEventListener('click', () => setLang('en'));
+      btnSi.addEventListener('click', () => setLang('si'));
+    })();
+  </script>
+</body>
+</html>

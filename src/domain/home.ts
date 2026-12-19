@@ -19,6 +19,7 @@ type TxnLike = Pick<
   | 'includeInAccountsLedger'
   | 'linkedVehicleLogId'
   | 'proofUrl'
+  | 'loanId'
 > & { deletedAt?: unknown }
 
 type LogLike = Pick<
@@ -124,7 +125,7 @@ export function earnedSpentSeries(
       continue
     }
     const accountType = typeByAccount.get(txn.accountId)
-    if (accountType === 'loan' || accountType === 'investment') continue
+    if (txn.loanId || accountType === 'loan' || accountType === 'investment') continue
     get(txn.businessDate).earned += txn.amountLkr
   }
 
@@ -194,7 +195,9 @@ export function lastRecords(
       businessDate: txn.businessDate,
       category: txn.category,
       type: txn.type,
-      financing: txn.type === 'income' && (accountType === 'loan' || accountType === 'investment'),
+      financing:
+        txn.type === 'income' &&
+        (Boolean(txn.loanId) || accountType === 'loan' || accountType === 'investment'),
       amountLkr: round2(txn.type === 'income' ? txn.amountLkr : -txn.amountLkr),
     })
   }

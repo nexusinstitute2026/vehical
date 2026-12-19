@@ -45,30 +45,51 @@ export function LoginPage() {
   return (
     <div className="min-h-screen lg:grid lg:grid-cols-2">
       {/* ---------- Brand panel (desktop) ---------- */}
-      <section className="hidden border-r border-line bg-surface lg:flex lg:flex-col lg:justify-between lg:p-12">
-        <div className="flex items-center gap-3">
-          <LogoMark size="h-11 w-11 text-base" />
+      <section className="relative hidden overflow-hidden bg-primary text-on-primary lg:flex lg:flex-col lg:justify-between lg:p-12">
+        <div
+          aria-hidden
+          className="pointer-events-none absolute -right-24 -top-24 h-80 w-80 rounded-full bg-primary-container/60"
+        />
+        <div
+          aria-hidden
+          className="pointer-events-none absolute -bottom-32 -left-20 h-96 w-96 rounded-full bg-secondary/20"
+        />
+        <div className="relative flex items-center gap-3 animate-fade-up">
+          <span
+            aria-hidden
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-on-primary font-display text-base font-medium text-primary shadow-sm"
+          >
+            LK
+          </span>
           <div>
-            <p className="font-display text-lg font-medium text-ink-900">{t('app.company')}</p>
-            <p className="text-sm text-ink-500">{t('app.tagline')}</p>
+            <p className="font-display text-lg font-medium text-on-primary">{t('app.company')}</p>
+            <p className="text-sm text-on-primary/75">{t('app.tagline')}</p>
           </div>
         </div>
-        <div>
-          <h1 className="font-display text-4xl font-medium text-ink-900">{t('app.name')}</h1>
-          <p className="mt-3 max-w-md text-[15px] leading-relaxed text-ink-500">{t('dashboard.subtitle')}</p>
+        <div className="relative animate-fade-up stagger-2">
+          <span className="inline-flex items-center gap-2 rounded-full bg-on-primary/10 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-on-primary/90">
+            <span className="h-1.5 w-1.5 rounded-full bg-secondary-soft animate-pulse-soft" aria-hidden />
+            KE 0595 · Fleet &amp; Finance
+          </span>
+          <h1 className="mt-4 font-display text-4xl font-medium text-on-primary xl:text-5xl">
+            {t('app.name')}
+          </h1>
+          <p className="mt-4 max-w-md text-[15px] leading-relaxed text-on-primary/80">
+            {t('dashboard.subtitle')}
+          </p>
         </div>
-        <p className="flex items-center gap-2 text-sm text-ink-500">
+        <p className="relative flex items-center gap-2 text-sm text-on-primary/80 animate-fade-up stagger-3">
           <Icon name={offline ? 'alert' : 'shield'} className="h-4 w-4 shrink-0" />
           {offline ? t('common.offline') : t('auth.offlineReady')}
         </p>
       </section>
 
       {/* ---------- Sign-in form ---------- */}
-      <section className="relative flex min-h-screen items-center justify-center px-4 py-12 sm:px-8 lg:min-h-0">
+      <section className="relative flex min-h-screen items-center justify-center bg-bg px-4 py-12 sm:px-8 lg:min-h-0">
         <div className="absolute right-4 top-4 sm:right-6 sm:top-6">
           <LanguageToggle />
         </div>
-        <div className="w-full max-w-[400px]">
+        <div className="card animate-fade-up w-full max-w-[420px] p-6 sm:p-8 shadow-sm">
           <div className="mb-8 flex items-center gap-3 lg:hidden">
             <LogoMark size="h-11 w-11 text-base" />
             <div>

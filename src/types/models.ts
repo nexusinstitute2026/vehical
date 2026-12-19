@@ -55,6 +55,8 @@ export interface Vehicle {
    * Included in Backup with the rest of the vehicle document.
    */
   driverPhone?: string | null
+  /** Phase 3 security-deposit target; absent/null = no target set. */
+  securityDepositTargetLkr?: number | null
   isActive: boolean
 }
 
@@ -63,6 +65,14 @@ export interface Account {
   name: string
   type: AccountType
   isActive: boolean
+  /**
+   * Phase 5 opening balance: real balance at the START of
+   * openingBalanceDate, before that day's records. Both absent/null =
+   * not set; the app then shows cash movement only, never a fake balance.
+   * Settings data: kept by Remove-old-data reset, included in Backup.
+   */
+  openingBalanceLkr?: number | null
+  openingBalanceDate?: string | null
 }
 
 /** The four numbers of the driver-economics calculation, all derived from dayKm + rent. */
@@ -105,6 +115,13 @@ export interface VehicleLog extends BaseDoc {
   accountId: string
   status: LogStatus
   vehicleRentLkr: number
+  /**
+   * Phase 2 rent settlement. Optional: old/imported logs have neither field
+   * and behave as before (received = all cash, pending = nothing paid).
+   * rentReceivable is derived: rent - cash received - offset.
+   */
+  rentCashReceivedLkr?: number | null
+  rentOffsetLkr?: number | null
   odometerReading: number | null
   previousOdometerReading: number | null
   dayKm: number | null
@@ -146,6 +163,13 @@ export interface Transaction extends BaseDoc {
    * counts as a repayment for true profit whatever its category.
    */
   loanId?: string | null
+  /** Actual business-cash effect; absent on old rows (= netImpactLkr). */
+  cashImpactLkr?: number | null
+  /** Part of an expense paid from the driver's own money (owed back). */
+  driverPaidLkr?: number | null
+  /** Part paid directly by a lender; always paired with fundedByLoanId. */
+  loanFundedLkr?: number | null
+  fundedByLoanId?: string | null
   notes: string
   proofUrl: string | null
   proofStoragePath: string | null
@@ -160,22 +184,62 @@ export interface Transaction extends BaseDoc {
  * Phase 8 loan (collection `loans`, admin/manager only). How much is still
  * owed is always calculated from linked repayment transactions, never stored.
  */
+export type LoanRepaymentType = 'fixed' | 'flexible' | 'one_time'
+export type LoanInterestType = 'none' | 'per_payment'
+
 export interface Loan extends BaseDoc {
   id: string
   name: string
   lender: string
   amountBorrowedLkr: number
   startDate: string
-  monthlyInstallmentLkr: number
+  /** Phase 4: absent on old loans = fixed installment loan. */
+  repaymentType?: LoanRepaymentType | null
+  /** Phase 4: absent on old loans = interest handling unknown. */
+  interestType?: LoanInterestType | null
+  /** Fixed loans only; null for flexible / one-time loans. */
+  monthlyInstallmentLkr: number | null
   /** Day of month the installment is due, 1-31 (short months clamp). */
-  dueDayOfMonth: number
-  termMonths: number
+  dueDayOfMonth: number | null
+  termMonths: number | null
   /** Principal already repaid before using the app. */
   paidBeforeAppLkr: number
   /** Expense category prefilled when paying an installment. */
   category: string
   notes: string
   isActive: boolean
+}
+
+export type DriverAccountEntryKind =
+  | 'deposit_received'
+  | 'deposit_returned'
+  | 'deposit_applied'
+  | 'cash_settlement'
+  | 'opening_owed_to_driver'
+  | 'opening_driver_owes'
+  | 'opening_deposit_held'
+  | 'adjustment_owed_to_driver'
+  | 'adjustment_driver_owes'
+
+/**
+ * Phase 3 driver-account entry (collection `driverAccountEntries`,
+ * admin/manager only). Only events not already represented by a log or
+ * transaction live here — a driver-paid repair is NEVER duplicated as an
+ * entry. Cash is computed from the entry directly (no linked transaction),
+ * so profit totals are never touched. Amount is always > 0; the kind
+ * carries the direction.
+ */
+export interface DriverAccountEntry extends BaseDoc {
+  id: string
+  vehicleId: string
+  kind: DriverAccountEntryKind
+  amountLkr: number
+  businessDate: string
+  /** Required for cash kinds (deposit received/returned, cash settlement). */
+  accountId: string | null
+  /** Required for deposit_applied: what the deposit was applied against. */
+  appliedTo: { kind: 'arrears' | 'damage_expense'; refId: string } | null
+  notes: string
 }
 
 export type ReminderType =

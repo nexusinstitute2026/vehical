@@ -154,7 +154,7 @@ describe('Zod schemas & parseNumberInput', () => {
       }).success,
     ).toBe(false)
 
-    // Phase 8: expense may link to a loan; income may not.
+    // Expense loanId = repayment; income loanId = loan proceeds (Borrowed).
     expect(
       transactionInputSchema.safeParse({
         ...repayment,
@@ -166,7 +166,7 @@ describe('Zod schemas & parseNumberInput', () => {
     expect(
       transactionInputSchema.safeParse({ ...repayment, type: 'income', loanId: 'loan-1' })
         .success,
-    ).toBe(false)
+    ).toBe(true)
 
     expect(parseNumberInput('LKR 12,500.50')).toBe(12500.5)
     expect(parseNumberInput('')).toBeNull()
@@ -181,6 +181,8 @@ describe('loan input schema (Phase 8)', () => {
     lender: 'LOLC',
     amountBorrowedLkr: 1_000_000,
     startDate: '2026-01-15',
+    repaymentType: 'fixed',
+    interestType: 'per_payment',
     monthlyInstallmentLkr: 45_000,
     dueDayOfMonth: 15,
     termMonths: 36,
@@ -200,6 +202,23 @@ describe('loan input schema (Phase 8)', () => {
     expect(
       loanInputSchema.safeParse({ ...validLoan, paidBeforeAppLkr: 1_000_001 }).success,
     ).toBe(false)
+    // Phase 4: flexible / one-time loans carry null installment fields.
+    const flexible = {
+      ...validLoan,
+      repaymentType: 'flexible',
+      interestType: 'none',
+      monthlyInstallmentLkr: null,
+      dueDayOfMonth: null,
+      termMonths: null,
+    }
+    expect(loanInputSchema.safeParse(flexible).success).toBe(true)
+    expect(
+      loanInputSchema.safeParse({ ...flexible, repaymentType: 'one_time' }).success,
+    ).toBe(true)
+    expect(
+      loanInputSchema.safeParse({ ...flexible, monthlyInstallmentLkr: 5000 }).success,
+    ).toBe(false)
+    expect(loanInputSchema.safeParse({ ...validLoan, dueDayOfMonth: null }).success).toBe(false)
     expect(loanInputSchema.safeParse({ ...validLoan, startDate: '15/01/2026' }).success).toBe(
       false,
     )
@@ -235,7 +254,8 @@ describe('backup CSV export helpers', () => {
     expect(txnCsv).toContain('\r\n')
     // principalLkr/interestLkr columns are empty for a non-repayment row.
     expect(txnCsv).toContain('principalLkr,interestLkr,loanId')
-    expect(txnCsv).toContain(',5500,5500,,,,true,l1,"Line 1, ""quoted""\nLine 2",,import')
+    expect(txnCsv).toContain(',5500,5500,,,,true,l1,"Line 1, ""quoted""\nLine 2",,import,,,,')
+    expect(txnCsv).toContain('cashImpactLkr,driverPaidLkr,loanFundedLkr,fundedByLoanId')
 
     const logs: VehicleLog[] = [
       {

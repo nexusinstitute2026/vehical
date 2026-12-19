@@ -64,6 +64,8 @@ function TransactionForm({
   presetLoanId,
   presetCategory,
   presetAmount,
+  presetInterest,
+  presetRemaining,
 }: {
   txnId?: string
   txn: Transaction | null
@@ -79,6 +81,8 @@ function TransactionForm({
   presetLoanId?: string
   presetCategory?: string
   presetAmount?: string
+  presetInterest?: string
+  presetRemaining?: number
 }) {
   const { t } = useI18n()
   const profile = useProfile()
@@ -119,8 +123,24 @@ function TransactionForm({
   )
   /* Phase 7: interest part of a loan repayment; empty means "not known yet". */
   const [interestInput, setInterestInput] = useState(() =>
-    txn && txn.interestLkr != null ? String(txn.interestLkr) : '',
+    txn && txn.interestLkr != null ? String(txn.interestLkr) : (presetInterest ?? ''),
   )
+  /* Phase 1: who paid this expense — business cash, driver, or split. */
+  const [whoPaid, setWhoPaid] = useState<'business' | 'driver' | 'split'>(() => {
+    if (!txn || txn.type !== 'expense') return 'business'
+    const driverPaid = txn.driverPaidLkr ?? 0
+    const loanFunded = txn.loanFundedLkr ?? 0
+    if (driverPaid > 0 && driverPaid >= txn.amountLkr && loanFunded === 0) return 'driver'
+    if (driverPaid > 0 || loanFunded > 0) return 'split'
+    return 'business'
+  })
+  const [driverPaidInput, setDriverPaidInput] = useState(() =>
+    txn?.driverPaidLkr != null ? String(txn.driverPaidLkr) : '',
+  )
+  const [loanFundedInput, setLoanFundedInput] = useState(() =>
+    txn?.loanFundedLkr != null ? String(txn.loanFundedLkr) : '',
+  )
+  const [fundedByLoanId, setFundedByLoanId] = useState(() => txn?.fundedByLoanId ?? '')
   const [businessDate, setBusinessDate] = useState(
     () => txn?.businessDate ?? todayBusinessDate(),
   )
@@ -139,7 +159,7 @@ function TransactionForm({
       ...usedCategories[type],
     ])
     if (txn && txn.type === type && txn.category) set.add(txn.category)
-    if (presetCategory && type === 'expense') set.add(presetCategory)
+    if (presetCategory) set.add(presetCategory)
     return [...set].sort((a, b) => a.localeCompare(b))
   }, [type, txn, usedCategories, presetCategory])
 
@@ -167,6 +187,22 @@ function TransactionForm({
     interestValue >= 0 &&
     interestValue <= amountValue
       ? round2(amountValue - interestValue)
+      : null
+
+  const driverPaidValue =
+    whoPaid === 'driver'
+      ? amountValue
+      : whoPaid === 'split' && driverPaidInput.trim() !== ''
+        ? parseNumberInput(driverPaidInput)
+        : 0
+  const loanFundedValue =
+    whoPaid === 'split' && loanFundedInput.trim() !== ''
+      ? parseNumberInput(loanFundedInput)
+      : null
+  const businessCashPart =
+    type === 'expense' && amountValue !== null && amountValue > 0 &&
+    driverPaidValue !== null && (loanFundedInput.trim() === '' || loanFundedValue !== null)
+      ? round2(amountValue - driverPaidValue - (loanFundedValue ?? 0))
       : null
 
   function chooseType(next: TxnType) {
@@ -210,7 +246,22 @@ function TransactionForm({
           ? round2(amount - interest)
           : null,
       interestLkr: isRepayment ? interest : null,
-      loanId: type === 'expense' && loanId !== '' ? loanId : null,
+      loanId: loanId !== '' ? loanId : null,
+      cashImpactLkr:
+        type === 'income'
+          ? amount
+          : amount !== null
+            ? -round2(amount - (driverPaidValue ?? 0) - (loanFundedValue ?? 0))
+            : null,
+      driverPaidLkr: type === 'expense' ? (driverPaidValue ?? Number.NaN) : null,
+      loanFundedLkr:
+        type === 'expense' && loanFundedValue !== null && loanFundedValue > 0
+          ? loanFundedValue
+          : null,
+      fundedByLoanId:
+        type === 'expense' && loanFundedValue !== null && fundedByLoanId !== ''
+          ? fundedByLoanId
+          : null,
       notes,
       proofUrl: proof.url,
       proofStoragePath: proof.path,
@@ -228,6 +279,16 @@ function TransactionForm({
     ) {
       nextErrors.interestLkr = t('txn.interestInvalid')
     }
+    if (
+      type === 'expense' &&
+      (driverPaidValue === null ||
+        driverPaidValue < 0 ||
+        (loanFundedInput.trim() !== '' && (loanFundedValue === null || loanFundedValue < 0)) ||
+        (loanFundedValue !== null && loanFundedValue > 0 && fundedByLoanId === '') ||
+        (businessCashPart !== null && businessCashPart < 0))
+    ) {
+      nextErrors.driverPaidLkr = t('txn.fundingInvalid')
+    }
     if (!parsed.success) {
       const raw = fieldErrors(parsed.error)
       const map: Record<string, string> = {
@@ -237,6 +298,9 @@ function TransactionForm({
         amountLkr: t('txn.amountPositive'),
         interestLkr: t('txn.interestInvalid'),
         principalLkr: t('txn.interestInvalid'),
+        driverPaidLkr: t('txn.fundingInvalid'),
+        loanFundedLkr: t('txn.fundingInvalid'),
+        cashImpactLkr: t('txn.fundingInvalid'),
         notes: t('error.invalid'),
         proofUrl: t('entry.proofUrlInvalid'),
       }
@@ -476,6 +540,65 @@ function TransactionForm({
           </div>
         </div>
 
+        {type === 'expense' && (
+          <div className="space-y-4 rounded-xl border border-line bg-subtle p-4">
+            <div>
+              <p className="label">{t('txn.whoPaid')}</p>
+              <div className="grid grid-cols-3 gap-0.5 rounded-lg bg-surface p-0.5 ring-1 ring-line" role="group" aria-label={t('txn.whoPaid')}>
+                {(['business', 'driver', 'split'] as const).map((option) => (
+                  <button
+                    key={option}
+                    type="button"
+                    aria-pressed={whoPaid === option}
+                    disabled={disabled}
+                    onClick={() => setWhoPaid(option)}
+                    className={`flex min-h-11 items-center justify-center rounded-md px-3 text-sm font-medium transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 disabled:opacity-60 ${
+                      whoPaid === option ? 'bg-primary text-white shadow-sm' : 'text-ink-500 hover:text-ink-900'
+                    }`}
+                  >
+                    {t(option === 'business' ? 'txn.paidBusiness' : option === 'driver' ? 'txn.paidDriver' : 'txn.paidSplit')}
+                  </button>
+                ))}
+              </div>
+              <p className="mt-1.5 text-xs text-ink-500">{t('txn.whoPaidHelp')}</p>
+            </div>
+            {whoPaid === 'split' && (
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="label" htmlFor="txn-driver-paid">{t('txn.driverPaidAmount')}</label>
+                  <input id="txn-driver-paid" type="text" inputMode="decimal" autoComplete="off" className="input tnum min-h-12 text-lg font-semibold" placeholder="0.00" value={driverPaidInput} disabled={disabled} onChange={(event) => { setDriverPaidInput(event.target.value); setErrors((prev) => ({ ...prev, driverPaidLkr: '' })) }} />
+                </div>
+                <div>
+                  <label className="label" htmlFor="txn-loan-funded">{t('txn.loanFundedAmount')}</label>
+                  <input id="txn-loan-funded" type="text" inputMode="decimal" autoComplete="off" className="input tnum min-h-12 text-lg font-semibold" placeholder="0.00" value={loanFundedInput} disabled={disabled} onChange={(event) => { setLoanFundedInput(event.target.value); setErrors((prev) => ({ ...prev, driverPaidLkr: '' })) }} />
+                </div>
+                {(loanFundedValue ?? 0) > 0 && (
+                  <div className="sm:col-span-2">
+                    <label className="label" htmlFor="txn-funded-by">{t('txn.fundedByLoan')}</label>
+                    <select id="txn-funded-by" className="input" value={fundedByLoanId} disabled={disabled} onChange={(event) => setFundedByLoanId(event.target.value)}>
+                      <option value="">{t('txn.fundedByLoan')}…</option>
+                      {loans.map((loan) => (
+                        <option key={loan.id} value={loan.id}>
+                          {loan.name}{loan.lender ? ` · ${loan.lender}` : ''}{loan.isActive === false ? ` (${t('settings.inactive')})` : ''}
+                        </option>
+                      ))}
+                      {fundedByLoanId !== '' && !loans.some((loan) => loan.id === fundedByLoanId) && (
+                        <option value={fundedByLoanId}>{fundedByLoanId}</option>
+                      )}
+                    </select>
+                  </div>
+                )}
+              </div>
+            )}
+            {businessCashPart !== null && businessCashPart >= 0 && (
+              <p className="tnum text-sm font-medium text-ink-900">
+                {t('txn.businessCashPart', { amount: formatLkr(businessCashPart) })}
+              </p>
+            )}
+            <FieldError message={errors.driverPaidLkr} />
+          </div>
+        )}
+
         {isRepayment && (
           <div className="space-y-4 rounded-xl border border-line bg-subtle p-4">
             <div>
@@ -546,8 +669,45 @@ function TransactionForm({
                 {t('txn.principalPreview', { amount: formatLkr(principalPreview) })}
               </p>
             )}
+            {principalPreview !== null &&
+              presetRemaining !== undefined &&
+              principalPreview > presetRemaining + 0.01 && (
+                <Notice tone="warning">
+                  {t('loans.overpayWarning', {
+                    amount: formatLkr(principalPreview - presetRemaining),
+                    remaining: formatLkr(presetRemaining),
+                  })}
+                </Notice>
+              )}
             <FieldError message={errors.interestLkr} />
             </div>
+          </div>
+        )}
+
+        {type === 'income' && loanId !== '' && (
+          <div className="space-y-2 rounded-xl border border-line bg-subtle p-4">
+            <label className="label" htmlFor="txn-loan-income">
+              {t('loans.whichLoan')}
+            </label>
+            <select
+              id="txn-loan-income"
+              className="input"
+              value={loanId}
+              disabled={disabled}
+              onChange={(event) => setLoanId(event.target.value)}
+            >
+              <option value="">{t('loans.noLoan')}</option>
+              {loans.map((loan) => (
+                <option key={loan.id} value={loan.id}>
+                  {loan.name}
+                  {loan.lender ? ` · ${loan.lender}` : ''}
+                </option>
+              ))}
+              {loanId !== '' && !loans.some((loan) => loan.id === loanId) && (
+                <option value={loanId}>{loanId}</option>
+              )}
+            </select>
+            <p className="text-xs text-ink-500">{t('loans.moneyReceivedHelp')}</p>
           </div>
         )}
 
@@ -635,16 +795,25 @@ export function TransactionFormPage({ presetType }: { presetType?: TxnType }) {
   }, [])
 
   /* Pay-installment prefill (Loans page): loan + category + amount. */
-  const presetLoanId =
-    !isEdit && presetType === 'expense'
-      ? (searchParams.get('loanId') ?? undefined)
+  const presetLoanId = !isEdit ? (searchParams.get('loanId') ?? undefined) : undefined
+  const presetCategory = !isEdit
+    ? (searchParams.get('category')?.slice(0, 80) ?? undefined)
+    : undefined
+  const presetAmountRaw = !isEdit ? searchParams.get('amount') : null
+  const presetInterestRaw = !isEdit ? searchParams.get('interest') : null
+  const presetInterestValue = presetInterestRaw ? parseNumberInput(presetInterestRaw) : null
+  const presetInterest =
+    presetInterestValue !== null && presetInterestValue >= 0
+      ? String(presetInterestValue)
       : undefined
-  const presetCategory =
-    !isEdit && presetType === 'expense'
-      ? (searchParams.get('category')?.slice(0, 80) ?? undefined)
+  const presetRemainingRaw = !isEdit ? searchParams.get('remaining') : null
+  const presetRemainingValue = presetRemainingRaw
+    ? parseNumberInput(presetRemainingRaw)
+    : null
+  const presetRemaining =
+    presetRemainingValue !== null && presetRemainingValue >= 0
+      ? presetRemainingValue
       : undefined
-  const presetAmountRaw =
-    !isEdit && presetType === 'expense' ? searchParams.get('amount') : null
   const presetAmountValue = presetAmountRaw ? parseNumberInput(presetAmountRaw) : null
   const presetAmount =
     presetAmountValue !== null && presetAmountValue > 0
@@ -703,6 +872,8 @@ export function TransactionFormPage({ presetType }: { presetType?: TxnType }) {
       presetLoanId={presetLoanId}
       presetCategory={presetCategory}
       presetAmount={presetAmount}
+          presetInterest={presetInterest}
+          presetRemaining={presetRemaining}
     />
   )
 }

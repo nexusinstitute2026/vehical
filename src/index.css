@@ -1,68 +1,79 @@
 @import 'tailwindcss';
 
 /*
- * Warm cream ledger-book design system (imported visual design, reimplemented
- * in the existing app). Existing token names (page, surface, ink, brand) are
- * kept and remapped to the warm palette so every screen restyles through the
- * tokens; the new names (bg, ink, muted, primary) are added as aliases.
- * Serif display uses a local stack only — no external CDN fonts.
+ * LK Fleet Design System — aligned with Stitch "Vehicle Fee Portal Redesign"
+ * Warm cream ledger-book aesthetic with deep forest green primary, warm
+ * terracotta secondary accent, crisp white cards, and smooth motion primitives.
  */
 @theme {
-  --font-sans: 'Noto Sans', 'Noto Sans Sinhala', ui-sans-serif, system-ui, -apple-system,
+  --font-sans: 'Instrument Sans', 'Noto Sans Sinhala', ui-sans-serif, system-ui, -apple-system,
     'Segoe UI', Roboto, 'Iskoola Pota', sans-serif;
-  --font-display: ui-serif, Georgia, 'Noto Serif Sinhala', 'Noto Sans Sinhala', serif;
+  --font-display: 'Alata', 'Noto Sans Sinhala', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'Spline Sans Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
   /* Ledger-book surfaces */
-  --color-bg: #f3efe7;
-  --color-page: #f3efe7;
-  --color-surface: #fffcf7;
-  --color-subtle: #f7f2e9;
-  --color-line: #e6dfd4;
-  --color-line-strong: #d4cdc1;
+  --color-bg: #f4efea;
+  --color-page: #f4efea;
+  --color-surface: #ffffff;
+  --color-surface-low: #faf6f2;
+  --color-subtle: #f0eae4;
+  --color-line: #e2d8d2;
+  --color-line-strong: #cfc8c1;
 
   /* Ink */
-  --color-ink: #1c1915;
-  --color-ink-900: #1c1915;
-  --color-ink-700: #45403a;
-  --color-muted: #6f675e;
-  --color-ink-500: #6f675e;
-  --color-faint: #978f85;
-  --color-ink-400: #978f85;
+  --color-ink: #1f1b17;
+  --color-ink-900: #1f1b17;
+  --color-ink-700: #414944;
+  --color-muted: #676058;
+  --color-ink-500: #676058;
+  --color-faint: #8f877e;
+  --color-ink-400: #8f877e;
 
-  /* Deep green primary (brand-* kept as aliases for existing screens) */
-  --color-primary: #1b4a38;
-  --color-primary-soft: #e6f1eb;
-  --color-on-primary: #f7f4ee;
-  --color-brand-50: #e6f1eb;
-  --color-brand-100: #d3e6da;
-  --color-brand-400: #3d7a5f;
-  --color-brand-500: #265c47;
-  --color-brand-600: #1b4a38;
-  --color-brand-700: #143a2c;
+  /* Deep forest green primary */
+  --color-primary: #003323;
+  --color-primary-container: #1b4a38;
+  --color-primary-soft: #e2f1ea;
+  --color-on-primary: #ffffff;
+  --color-on-primary-soft: #003323;
+  --color-brand-50: #e2f1ea;
+  --color-brand-100: #cee5da;
+  --color-brand-400: #396754;
+  --color-brand-500: #1b4a38;
+  --color-brand-600: #003323;
+  --color-brand-700: #00261a;
 
-  /* Light cream sidebar */
-  --color-sidebar: #fffcf7;
-  --color-sidebar-hover: #f3efe7;
+  /* Terracotta secondary accent (quick-add CTAs & highlights) */
+  --color-secondary: #a04100;
+  --color-secondary-hover: #833500;
+  --color-secondary-soft: #ffdbcb;
+  --color-on-secondary: #ffffff;
 
-  /* Semantic, harmonised with the warm palette */
-  --color-success: #1b4a38;
-  --color-success-soft: #e6f1eb;
-  --color-danger: #8f2d2d;
-  --color-danger-soft: #f8eceb;
-  --color-danger-solid: #8f2d2d;
-  --color-warning: #8a5a12;
-  --color-warning-soft: #f7ecd4;
-  --color-info: #33566b;
-  --color-info-soft: #e8eef0;
-  --color-overlay: #1c1915b8;
+  /* Light sidebar */
+  --color-sidebar: #ffffff;
+  --color-sidebar-hover: #faf6f2;
 
-  --radius-lg: 0.875rem;
-  --radius-xl: 1.125rem;
+  /* Semantic tokens */
+  --color-success: #15803d;
+  --color-success-soft: #dcfce7;
+  --color-on-success-soft: #14532d;
+  --color-danger: #b91c1c;
+  --color-danger-soft: #fee2e2;
+  --color-danger-solid: #b91c1c;
+  --color-warning: #b45309;
+  --color-warning-soft: #fef3c7;
+  --color-on-warning-soft: #78350f;
+  --color-info: #2d5a70;
+  --color-info-soft: #e4eef2;
+  --color-overlay: #1f1b17a8;
+
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
 }
 
 @layer base {
   html {
     -webkit-text-size-adjust: 100%;
+    scroll-behavior: smooth;
   }
 
   body {
@@ -89,7 +100,7 @@
     text-wrap: pretty;
   }
 
-  /* Serif display: generous line-height so Sinhala never clips; no fixed heights. */
+  /* Generous line-height so Sinhala glyphs never clip. */
   .font-display {
     line-height: 1.3;
   }
@@ -110,6 +121,170 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* ==========================================================================
+ * Motion & Animation System (GPU-accelerated, respects reduced motion)
+ * ========================================================================== */
+
+@keyframes pageEnter {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes fadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes scaleIn {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes dialogPop {
+  from {
+    opacity: 0;
+    transform: scale(0.95) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes sheetUp {
+  from {
+    opacity: 0;
+    transform: translateY(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes slideInRight {
+  from {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes pulseSoft {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.28);
+    opacity: 0.72;
+  }
+}
+
+@keyframes dropdownIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-page-enter {
+  animation: pageEnter 320ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+.animate-fade-up {
+  animation: fadeUp 420ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+.animate-fade-in {
+  animation: fadeIn 220ms ease-out both;
+}
+
+.animate-scale-in {
+  animation: scaleIn 280ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+.animate-dialog-pop {
+  animation: dialogPop 220ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+.animate-sheet-up {
+  animation: sheetUp 260ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+.animate-slide-in {
+  animation: slideInRight 260ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+.animate-dropdown-in {
+  transform-origin: top right;
+  animation: dropdownIn 180ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+.animate-pulse-soft {
+  animation: pulseSoft 2.4s ease-in-out infinite;
+}
+
+.stagger-1 {
+  animation-delay: 40ms;
+}
+.stagger-2 {
+  animation-delay: 90ms;
+}
+.stagger-3 {
+  animation-delay: 140ms;
+}
+.stagger-4 {
+  animation-delay: 190ms;
+}
+.stagger-5 {
+  animation-delay: 240ms;
+}
+.stagger-6 {
+  animation-delay: 290ms;
+}
+.stagger-7 {
+  animation-delay: 340ms;
+}
+.stagger-8 {
+  animation-delay: 390ms;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -117,13 +292,32 @@
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 
 @layer components {
   .card {
-    @apply rounded-2xl border border-line bg-surface;
-    box-shadow: 0 1px 2px rgb(28 25 21 / 0.04);
+    @apply rounded-xl border border-line bg-surface transition-[box-shadow,border-color,transform] duration-200;
+    box-shadow: 0 1px 2px rgb(31 27 23 / 0.04);
+  }
+
+  .card-interactive {
+    @apply rounded-xl border border-line bg-surface transition-[box-shadow,border-color,transform] duration-200 hover:-translate-y-0.5 hover:border-line-strong;
+    box-shadow: 0 1px 2px rgb(31 27 23 / 0.04);
+  }
+
+  .card-interactive:hover {
+    box-shadow: 0 10px 24px -10px rgb(31 27 23 / 0.14);
+  }
+
+  .card-hero {
+    @apply rounded-xl border border-primary bg-primary text-on-primary transition-[box-shadow,transform] duration-200 hover:-translate-y-0.5;
+    box-shadow: 0 8px 20px -10px rgb(0 51 35 / 0.45);
+  }
+
+  .card-hero:hover {
+    box-shadow: 0 14px 28px -10px rgb(0 51 35 / 0.55);
   }
 
   .label {
@@ -131,24 +325,31 @@
   }
 
   .input {
-    @apply block min-h-12 w-full rounded-lg border border-line-strong bg-surface px-3 py-2.5 text-base text-ink-900 outline-none transition-colors duration-150 placeholder:text-ink-400 hover:border-ink-400 focus:border-primary focus:ring-4 focus:ring-primary/15 disabled:cursor-not-allowed disabled:bg-subtle disabled:text-ink-500 sm:min-h-11 sm:text-sm;
+    @apply block min-h-12 w-full rounded-lg border border-line-strong bg-surface px-3 py-2.5 text-base text-ink-900 outline-none transition-[border-color,box-shadow,background-color] duration-150 placeholder:text-ink-400 hover:border-ink-400 focus:border-primary focus:ring-4 focus:ring-primary/15 disabled:cursor-not-allowed disabled:bg-subtle disabled:text-ink-500 sm:min-h-11 sm:text-sm;
   }
 
   .btn,
   .btn-primary,
+  .btn-accent,
   .btn-secondary,
   .btn-danger,
   .btn-ghost {
-    @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold transition-colors duration-150 focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/25 disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-10;
+    @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold transition-[background-color,border-color,color,box-shadow,transform] duration-150 active:scale-[0.98] focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/25 disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100 sm:min-h-10;
   }
 
   .btn-primary {
-    @apply bg-primary text-on-primary hover:bg-brand-500;
+    @apply bg-primary text-on-primary hover:bg-primary-container;
+    box-shadow: 0 1px 2px rgb(0 51 35 / 0.16);
+  }
+
+  .btn-accent {
+    @apply bg-secondary text-on-secondary hover:bg-secondary-hover focus-visible:ring-secondary/30;
+    box-shadow: 0 2px 6px rgb(160 65 0 / 0.22);
   }
 
   .btn-secondary {
-    @apply border border-line-strong bg-surface text-ink-700 hover:bg-subtle hover:text-ink-900;
-    box-shadow: 0 1px 2px rgb(28 25 21 / 0.04);
+    @apply border border-line-strong bg-surface text-ink-700 hover:bg-surface-low hover:text-ink-900;
+    box-shadow: 0 1px 2px rgb(31 27 23 / 0.04);
   }
 
   .btn-danger {
@@ -160,29 +361,33 @@
   }
 
   .pill {
-    @apply inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-medium;
+    @apply inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold;
   }
 
   .th {
-    @apply whitespace-nowrap px-4 py-2.5 text-left text-xs font-medium text-ink-500;
+    @apply whitespace-nowrap px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-ink-500;
   }
 
   .td {
     @apply whitespace-nowrap px-4 py-3 text-sm text-ink-700;
+  }
+
+  .nav-link-motion {
+    @apply transition-[background-color,color,transform] duration-150 active:scale-[0.98];
   }
 }
 
 /* Warm ledger tables everywhere, including pages that use plain <table>. */
 .card table thead,
 section table thead {
-  background-color: var(--color-subtle);
+  background-color: var(--color-surface-low);
   border-bottom: 1px solid var(--color-line);
 }
 
 .card table tbody tr,
 section table tbody tr {
   border-bottom: 1px solid var(--color-line);
-  transition: background-color 0.15s ease;
+  transition: background-color 150ms ease, transform 150ms ease;
 }
 
 .card table tbody tr:last-child,
@@ -192,7 +397,7 @@ section table tbody tr:last-child {
 
 .card table tbody tr:hover,
 section table tbody tr:hover {
-  background-color: var(--color-subtle);
+  background-color: var(--color-surface-low);
 }
 
 * {
@@ -218,15 +423,18 @@ section table tbody tr:hover {
     padding: 0 !important;
   }
 
-  .card {
+  .card,
+  .card-interactive,
+  .card-hero {
     border: 0;
     box-shadow: none;
     background: #fff;
+    color: #000;
   }
 
   .card table thead,
   section table thead {
-    background: #f7f2e9;
+    background: #faf6f2;
   }
 
   a[href]::after {

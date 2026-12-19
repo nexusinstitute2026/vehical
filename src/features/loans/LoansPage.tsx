@@ -14,13 +14,14 @@ import { Icon } from '@/components/icons'
 import { Notice, type NoticeTone } from '@/components/Notice'
 import { errorMessageKey } from '@/components/errorMessage'
 import { useAsyncData } from '@/hooks/useAsync'
-import { loanPayments, loanProgress } from '@/domain/loans'
+import { loanPayments, loanProgress, loanRepaymentType } from '@/domain/loans'
 import { isRepaymentTxn } from '@/domain/ledger'
 import { fieldErrors, loanInputSchema, parseNumberInput } from '@/domain/schemas'
 import { formatBusinessDate, todayBusinessDate } from '@/lib/dates'
 import { formatLkr, formatNumber, formatPercent } from '@/lib/format'
 import { useI18n } from '@/lib/i18n'
 import { createLoan, listLoans, softDeleteLoan, updateLoan } from '@/services/loans'
+import { listAccounts } from '@/services/catalog'
 import { getRepaymentCategories } from '@/services/settings'
 import {
   listTransactionsInRange,
@@ -31,6 +32,8 @@ import {
   DEFAULT_REPAYMENT_CATEGORIES,
   SEED_CATEGORIES,
   type Loan,
+  type LoanInterestType,
+  type LoanRepaymentType,
   type Transaction,
 } from '@/types/models'
 
@@ -75,11 +78,21 @@ function LoanForm({
     loan ? String(loan.amountBorrowedLkr) : '',
   )
   const [startDate, setStartDate] = useState(() => loan?.startDate ?? todayBusinessDate())
-  const [installment, setInstallment] = useState(() =>
-    loan ? String(loan.monthlyInstallmentLkr) : '',
+  const [repaymentType, setRepaymentType] = useState<LoanRepaymentType>(() =>
+    loan ? loanRepaymentType(loan) : 'flexible',
   )
-  const [dueDay, setDueDay] = useState(() => (loan ? String(loan.dueDayOfMonth) : ''))
-  const [termMonths, setTermMonths] = useState(() => (loan ? String(loan.termMonths) : ''))
+  const [interestType, setInterestType] = useState<LoanInterestType>(
+    () => loan?.interestType ?? 'per_payment',
+  )
+  const [installment, setInstallment] = useState(() =>
+    loan?.monthlyInstallmentLkr != null ? String(loan.monthlyInstallmentLkr) : '',
+  )
+  const [dueDay, setDueDay] = useState(() =>
+    loan?.dueDayOfMonth != null ? String(loan.dueDayOfMonth) : '',
+  )
+  const [termMonths, setTermMonths] = useState(() =>
+    loan?.termMonths != null ? String(loan.termMonths) : '',
+  )
   const [paidBeforeApp, setPaidBeforeApp] = useState(() =>
     loan ? String(loan.paidBeforeAppLkr) : '0',
   )
@@ -102,9 +115,14 @@ function LoanForm({
       lender,
       amountBorrowedLkr: parseNumberInput(amountBorrowed) ?? Number.NaN,
       startDate,
-      monthlyInstallmentLkr: parseNumberInput(installment) ?? Number.NaN,
-      dueDayOfMonth: parseNumberInput(dueDay) ?? Number.NaN,
-      termMonths: parseNumberInput(termMonths) ?? Number.NaN,
+      repaymentType,
+      interestType,
+      monthlyInstallmentLkr:
+        repaymentType === 'fixed' ? (parseNumberInput(installment) ?? Number.NaN) : null,
+      dueDayOfMonth:
+        repaymentType === 'fixed' ? (parseNumberInput(dueDay) ?? Number.NaN) : null,
+      termMonths:
+        repaymentType === 'fixed' ? (parseNumberInput(termMonths) ?? Number.NaN) : null,
       paidBeforeAppLkr: parseNumberInput(paidBeforeApp) ?? Number.NaN,
       category,
       notes,
@@ -181,6 +199,35 @@ function LoanForm({
       </h2>
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
+          <label className="label" htmlFor="loan-repayment-type">
+            {t('loans.repaymentType')}
+          </label>
+          <select
+            id="loan-repayment-type"
+            className="input"
+            value={repaymentType}
+            onChange={(event) => setRepaymentType(event.target.value as LoanRepaymentType)}
+          >
+            <option value="fixed">{t('loans.typeFixed')}</option>
+            <option value="flexible">{t('loans.typeFlexible')}</option>
+            <option value="one_time">{t('loans.typeOneTime')}</option>
+          </select>
+        </div>
+        <div>
+          <label className="label" htmlFor="loan-interest-type">
+            {t('loans.interestType')}
+          </label>
+          <select
+            id="loan-interest-type"
+            className="input"
+            value={interestType}
+            onChange={(event) => setInterestType(event.target.value as LoanInterestType)}
+          >
+            <option value="none">{t('loans.interestNone')}</option>
+            <option value="per_payment">{t('loans.interestPerPayment')}</option>
+          </select>
+        </div>
+        <div>
           <label className="label" htmlFor="loan-name">
             {t('loans.name')}
           </label>
@@ -234,8 +281,9 @@ function LoanForm({
           />
           <FieldError message={errors.startDate} />
         </div>
-        {numberField(
-          'loan-installment',
+        {repaymentType === 'fixed' &&
+          numberField(
+            'loan-installment',
           t('loans.installment'),
           installment,
           setInstallment,
@@ -247,15 +295,16 @@ function LoanForm({
           dueDay,
           setDueDay,
           'dueDayOfMonth',
-          t('loans.dueDayHelp'),
-        )}
-        {numberField(
-          'loan-term',
+            t('loans.dueDayHelp'),
+          )}
+        {repaymentType === 'fixed' &&
+          numberField(
+            'loan-term',
           t('loans.termMonths'),
           termMonths,
           setTermMonths,
-          'termMonths',
-        )}
+            'termMonths',
+          )}
         {numberField(
           'loan-paid-before',
           t('loans.paidBeforeApp'),
@@ -288,7 +337,7 @@ function LoanForm({
         <label className="flex min-h-12 cursor-pointer items-center gap-3 self-end text-sm font-medium text-ink-900">
           <input
             type="checkbox"
-            className="h-4 w-4 rounded border-line accent-[#1b4a38]"
+            className="h-4 w-4 rounded border-line accent-primary-container"
             checked={isActive}
             onChange={(event) => setIsActive(event.target.checked)}
           />
@@ -325,6 +374,7 @@ function LoanCard({
   loan,
   transactions,
   unlinkedRepayments,
+  unlinkedIncome,
   repaymentCategories,
   today,
   onEdit,
@@ -335,6 +385,7 @@ function LoanCard({
   loan: Loan
   transactions: Transaction[]
   unlinkedRepayments: Transaction[]
+  unlinkedIncome: Transaction[]
   repaymentCategories: string[]
   today: string
   onEdit: () => void
@@ -346,6 +397,7 @@ function LoanCard({
   const profile = useProfile()
   const [showAllHistory, setShowAllHistory] = useState(false)
   const [linkOpen, setLinkOpen] = useState(false)
+  const [linkIncomeOpen, setLinkIncomeOpen] = useState(false)
   const [selected, setSelected] = useState<string[]>([])
   const [linking, setLinking] = useState(false)
 
@@ -359,15 +411,27 @@ function LoanCard({
   )
   const shownPayments = showAllHistory ? payments : payments.slice(0, HISTORY_PREVIEW)
 
+  const repaymentType = loanRepaymentType(loan)
   const payCategory = loan.category || repaymentCategories[0] || DEFAULT_REPAYMENT_CATEGORIES[0]
   const payParams = new URLSearchParams({
     loanId: loan.id,
     category: payCategory,
     returnTo: '/loans',
+    remaining: String(Math.max(0, progress.remaining)),
   })
-  if (loan.monthlyInstallmentLkr > 0) {
+  if (loan.interestType === 'none') payParams.set('interest', '0')
+  if (repaymentType === 'fixed' && (loan.monthlyInstallmentLkr ?? 0) > 0) {
     payParams.set('amount', String(loan.monthlyInstallmentLkr))
   }
+  const settleParams = new URLSearchParams(payParams)
+  if (progress.remaining > 0) settleParams.set('amount', String(progress.remaining))
+  const receivedParams = new URLSearchParams({
+    loanId: loan.id,
+    category: 'LOAN',
+    returnTo: '/loans',
+  })
+  const proceedsStillToRecord = progress.borrowed - progress.proceedsReceived - progress.fundedDirectly
+  if (proceedsStillToRecord > 0) receivedParams.set('amount', String(proceedsStillToRecord))
 
   async function linkSelected() {
     if (selected.length === 0) return
@@ -379,6 +443,7 @@ function LoanCard({
       }
       setSelected([])
       setLinkOpen(false)
+      setLinkIncomeOpen(false)
       setBanner({ tone: 'success', text: t('loans.linkedDone') })
       onChanged()
     } catch (reason) {
@@ -396,7 +461,7 @@ function LoanCard({
   )
 
   return (
-    <article className="card space-y-4 p-4 sm:p-5">
+    <article className="card-interactive animate-fade-up space-y-4 p-4 sm:p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 className="break-words font-display text-xl font-medium text-ink-900">
@@ -408,14 +473,21 @@ function LoanCard({
               .join(' · ')}
           </p>
           <p className="tnum mt-0.5 text-sm text-ink-500">
-            {t('loans.installmentLine', {
-              amount: formatLkr(loan.monthlyInstallmentLkr),
-              day: loan.dueDayOfMonth,
-            })}
+            {repaymentType === 'fixed'
+              ? t('loans.installmentLine', {
+                  amount: formatLkr(loan.monthlyInstallmentLkr ?? 0),
+                  day: loan.dueDayOfMonth ?? '—',
+                })
+              : repaymentType === 'flexible'
+                ? t('loans.flexibleLine')
+                : t('loans.oneTimeLine')}
+            {loan.interestType === 'none' ? ` · ${t('loans.noInterestLine')}` : ''}
           </p>
         </div>
         {loan.isActive === false ? (
           <Badge tone="neutral">{t('settings.inactive')}</Badge>
+        ) : progress.remaining <= 0 ? (
+          <Badge tone="brand">{t('loans.settled')}</Badge>
         ) : progress.overdue ? (
           <Badge tone="danger">{t('loans.overdue')}</Badge>
         ) : (
@@ -462,8 +534,17 @@ function LoanCard({
           t('loans.monthsLeft'),
           progress.monthsLeft === null ? '—' : formatNumber(progress.monthsLeft, 0),
         )}
+        {stat(t('loans.interestPaid'), formatLkr(progress.interestPaid))}
+        {stat(t('loans.proceedsReceived'), formatLkr(progress.proceedsReceived))}
+        {progress.fundedDirectly > 0 &&
+          stat(t('loans.fundedDirectly'), formatLkr(progress.fundedDirectly))}
       </dl>
 
+      {progress.overpaidBy > 0 && (
+        <Notice tone="warning">
+          {t('loans.overpaid', { amount: formatLkr(progress.overpaidBy) })}
+        </Notice>
+      )}
       {progress.incompletePayments > 0 && (
         <Notice tone="warning">
           {t('loans.incompletePayments', { count: progress.incompletePayments })}
@@ -472,9 +553,23 @@ function LoanCard({
       {loan.notes && <p className="text-sm text-ink-700">{loan.notes}</p>}
 
       <div className="flex flex-wrap gap-2">
-        <Link to={`/expenses/new?${payParams.toString()}`} className="btn-primary">
-          <Icon name="coins" className="h-4.5 w-4.5" />
-          {t('loans.payInstallment')}
+        {progress.remaining > 0 && (
+          <Link to={`/expenses/new?${payParams.toString()}`} className="btn-primary">
+            <Icon name="coins" className="h-4.5 w-4.5" />
+            {repaymentType === 'fixed'
+              ? t('loans.payInstallment')
+              : repaymentType === 'one_time'
+                ? t('loans.settle')
+                : t('loans.payAmount')}
+          </Link>
+        )}
+        {progress.remaining > 0 && repaymentType !== 'one_time' && (
+          <Link to={`/expenses/new?${settleParams.toString()}`} className="btn-secondary">
+            {t('loans.settle')}
+          </Link>
+        )}
+        <Link to={`/other-income/new?${receivedParams.toString()}`} className="btn-secondary">
+          {t('loans.moneyReceived')}
         </Link>
         <button type="button" className="btn-secondary" onClick={onEdit}>
           {t('common.edit')}
@@ -486,6 +581,14 @@ function LoanCard({
           onClick={() => setLinkOpen((open) => !open)}
         >
           {t('loans.linkOld')}
+        </button>
+        <button
+          type="button"
+          className="btn-secondary"
+          aria-expanded={linkIncomeOpen}
+          onClick={() => setLinkIncomeOpen((open) => !open)}
+        >
+          {t('loans.linkOldIncome')}
         </button>
         <button
           type="button"
@@ -509,7 +612,7 @@ function LoanCard({
                     <label className="flex min-h-12 cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm">
                       <input
                         type="checkbox"
-                        className="h-4 w-4 shrink-0 rounded border-line accent-[#1b4a38]"
+                        className="h-4 w-4 shrink-0 rounded border-line accent-primary-container"
                         checked={selected.includes(txn.id)}
                         aria-label={`${txn.category} ${formatBusinessDate(txn.businessDate, locale)} ${formatLkr(txn.amountLkr)}`}
                         onChange={(event) =>
@@ -545,6 +648,52 @@ function LoanCard({
                 {linking
                   ? t('common.saving')
                   : t('loans.linkSelected', { count: selected.length })}
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
+      {linkIncomeOpen && (
+        <div className="space-y-3 rounded-xl border border-line bg-subtle p-4">
+          <p className="text-sm text-ink-700">{t('loans.linkOldIncomeHelp')}</p>
+          {unlinkedIncome.length === 0 ? (
+            <p className="text-sm text-ink-500">{t('loans.noUnlinked')}</p>
+          ) : (
+            <>
+              <ul className="max-h-72 divide-y divide-line overflow-y-auto rounded-lg border border-line bg-surface">
+                {unlinkedIncome.map((txn) => (
+                  <li key={txn.id}>
+                    <label className="flex min-h-12 cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm">
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 shrink-0 rounded border-line accent-primary-container"
+                        checked={selected.includes(txn.id)}
+                        aria-label={`${txn.category} ${formatBusinessDate(txn.businessDate, locale)} ${formatLkr(txn.amountLkr)}`}
+                        onChange={(event) =>
+                          setSelected((prev) =>
+                            event.target.checked
+                              ? [...prev, txn.id]
+                              : prev.filter((id) => id !== txn.id),
+                          )
+                        }
+                      />
+                      <span className="tnum shrink-0 text-ink-500">
+                        {formatBusinessDate(txn.businessDate, locale)}
+                      </span>
+                      <span className="min-w-0 flex-1 font-medium text-ink-900">{txn.category}</span>
+                      <span className="tnum font-semibold text-ink-900">{formatLkr(txn.amountLkr)}</span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+              <button
+                type="button"
+                className="btn-primary"
+                disabled={selected.length === 0 || linking}
+                onClick={() => void linkSelected()}
+              >
+                {linking ? t('common.saving') : t('loans.linkSelected', { count: selected.length })}
               </button>
             </>
           )}
@@ -645,13 +794,14 @@ export function LoansPage() {
   }, [searchParams, setSearchParams])
 
   const query = useAsyncData(async () => {
-    const [loans, transactions, repaymentCategories, usedCategories] = await Promise.all([
+    const [loans, transactions, repaymentCategories, usedCategories, accounts] = await Promise.all([
       listLoans(),
       listTransactionsInRange({ from: null, to: null }),
       getRepaymentCategories().catch(() => [...DEFAULT_REPAYMENT_CATEGORIES]),
       listUsedCategories().catch(() => ({ income: [] as string[], expense: [] as string[] })),
+      listAccounts(false).catch(() => []),
     ])
-    return { loans, transactions, repaymentCategories, usedCategories }
+    return { loans, transactions, repaymentCategories, usedCategories, accounts }
   }, [])
 
   const loans = query.data?.loans ?? EMPTY_LOANS
@@ -679,6 +829,19 @@ export function LoansPage() {
       ),
     [transactions, repaymentCategories],
   )
+
+  const unlinkedIncome = useMemo(() => {
+    const loanAccountIds = new Set(
+      (query.data?.accounts ?? []).filter((a) => a.type === 'loan').map((a) => a.id),
+    )
+    return transactions.filter(
+      (txn) =>
+        txn.type === 'income' &&
+        !txn.loanId &&
+        !txn.linkedVehicleLogId &&
+        (loanAccountIds.has(txn.accountId) || /loan/i.test(txn.category)),
+    )
+  }, [transactions, query.data?.accounts])
 
   const totals = useMemo(() => {
     let borrowed = 0
@@ -722,7 +885,7 @@ export function LoansPage() {
         actions={
           <button
             type="button"
-            className="btn-primary"
+            className="btn-accent"
             onClick={() => setFormLoan('new')}
           >
             <Icon name="plus" className="h-4.5 w-4.5" />
@@ -789,6 +952,7 @@ export function LoansPage() {
             />
             <KpiCard label={t('loans.totalPaid')} value={formatLkr(totals.paid)} icon="coins" />
             <KpiCard
+              hero
               label={t('loans.totalRemaining')}
               value={formatLkr(totals.remaining)}
               tone={totals.remaining > 0 ? 'negative' : 'positive'}
@@ -803,6 +967,7 @@ export function LoansPage() {
                 loan={loan}
                 transactions={transactions}
                 unlinkedRepayments={unlinkedRepayments}
+                unlinkedIncome={unlinkedIncome}
                 repaymentCategories={repaymentCategories}
                 today={today}
                 onEdit={() => setFormLoan(loan)}

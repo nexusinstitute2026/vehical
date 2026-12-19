@@ -25,6 +25,7 @@ import {
   type DailyRow,
   type DailyStatusFilter,
 } from '@/domain/dailyIncome'
+import { rentCashReceived, rentOffset, rentReceivable } from '@/domain/driverAccount'
 import { formatBusinessDate, todayBusinessDate } from '@/lib/dates'
 import { formatKm, formatLiters, formatLkr, formatNumber } from '@/lib/format'
 import { useI18n } from '@/lib/i18n'
@@ -166,6 +167,9 @@ export function VehicleLogsPage() {
       'Notes',
       'Proof',
       'ID',
+      'RentCashReceivedLkr',
+      'RentOffsetLkr',
+      'RentReceivableLkr',
     ]
     const lines = visibleLogs.map((log) =>
       [
@@ -183,6 +187,9 @@ export function VehicleLogsPage() {
         log.notes,
         log.proofUrl ?? '',
         log.id,
+        rentCashReceived(log),
+        rentOffset(log),
+        rentReceivable(log),
       ]
         .map(csvCell)
         .join(','),
@@ -233,7 +240,7 @@ export function VehicleLogsPage() {
               <Icon name="download" className="h-4.5 w-4.5" />
               {t('common.export')}
             </button>
-            <Link to="/daily/add" className="btn-primary">
+            <Link to="/daily/add" className="btn-accent">
               <Icon name="plus" className="h-4.5 w-4.5" />
               {t('add.addDayRent')}
             </Link>
@@ -334,6 +341,7 @@ export function VehicleLogsPage() {
 
           <section className="grid grid-cols-1 gap-4 min-[480px]:grid-cols-2 xl:grid-cols-4">
             <KpiCard
+              hero
               label={t('daily.rentReceived')}
               value={formatLkr(summary.rentReceived)}
               tone="positive"
@@ -598,6 +606,13 @@ function DayDetailsDialog({
 
   const fields: { label: string; value: string; danger?: boolean }[] = [
     { label: t('logs.rent'), value: formatLkr(log.vehicleRentLkr) },
+    { label: t('entry.settlementCashAmount'), value: formatLkr(rentCashReceived(log)) },
+    { label: t('entry.settlementDeductAmount'), value: formatLkr(rentOffset(log)) },
+    {
+      label: t('entry.settlementReceivable'),
+      value: formatLkr(rentReceivable(log)),
+      danger: rentReceivable(log) > 0,
+    },
     {
       label: t('logs.odometer'),
       value: log.odometerReading !== null ? formatNumber(log.odometerReading, 0) : '—',

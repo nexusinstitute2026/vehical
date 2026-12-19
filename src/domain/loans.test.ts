@@ -178,3 +178,96 @@ describe('nextDueDate', () => {
     expect(nextDueDate(afterDueDay, TODAY, [])).toBe('2027-03-15')
   })
 })
+
+
+describe('flexible loans (Phase 4)', () => {
+  const flexible = (partial: Partial<Loan> = {}) =>
+    loan({
+      amountBorrowedLkr: 70_000,
+      paidBeforeAppLkr: 0,
+      repaymentType: 'flexible',
+      interestType: 'none',
+      monthlyInstallmentLkr: null,
+      dueDayOfMonth: null,
+      termMonths: null,
+      ...partial,
+    })
+  const pay = (id: string, amount: number, interest = 0) =>
+    payment({
+      id,
+      amountLkr: amount,
+      netImpactLkr: -amount,
+      principalLkr: amount - interest,
+      interestLkr: interest,
+    })
+
+  it('no-interest flexible loan 70,000 repaid 5,000 + 5,000 leaves 60,000, no due date', () => {
+    const progress = loanProgress(flexible(), [pay('a', 5000), pay('b', 5000)], TODAY)
+    expect(progress.remaining).toBe(60_000)
+    expect(progress.interestPaid).toBe(0)
+    expect(progress.nextDueDate).toBeNull()
+    expect(progress.monthsLeft).toBeNull()
+    expect(progress.overdue).toBe(false)
+  })
+
+  it('interest payment 12,000 with interest 2,000: principal 10,000, interest paid 2,000', () => {
+    const progress = loanProgress(
+      flexible({ interestType: 'per_payment' }),
+      [pay('a', 12_000, 2000)],
+      TODAY,
+    )
+    expect(progress.principalPaid).toBe(10_000)
+    expect(progress.interestPaid).toBe(2000)
+    expect(progress.remaining).toBe(60_000)
+  })
+
+  it('one-time loan settles in one payment and overpayment is exposed', () => {
+    const once = flexible({ repaymentType: 'one_time' })
+    expect(loanProgress(once, [pay('a', 70_000)], TODAY).remaining).toBe(0)
+    const over = loanProgress(once, [pay('a', 75_000)], TODAY)
+    expect(over.remaining).toBe(-5000)
+    expect(over.overpaidBy).toBe(5000)
+  })
+
+  it('split repair: loan-funded 70,000 is not a repayment; remaining stays 70,000', () => {
+    const repair = payment({
+      id: 'repair',
+      category: 'Maintenance',
+      amountLkr: 80_000,
+      netImpactLkr: -80_000,
+      principalLkr: null,
+      interestLkr: null,
+      loanId: null,
+      driverPaidLkr: 10_000,
+      loanFundedLkr: 70_000,
+      fundedByLoanId: 'loan-1',
+      cashImpactLkr: 0,
+    })
+    const progress = loanProgress(flexible(), [repair], TODAY)
+    expect(progress.remaining).toBe(70_000)
+    expect(progress.fundedDirectly).toBe(70_000)
+    expect(progress.paymentCount).toBe(0)
+  })
+
+  it('money received (income with loanId) is proceeds, not a payment', () => {
+    const received = payment({
+      id: 'recv',
+      type: 'income',
+      category: 'LOAN',
+      amountLkr: 70_000,
+      netImpactLkr: 70_000,
+      principalLkr: null,
+      interestLkr: null,
+    })
+    const progress = loanProgress(flexible(), [received], TODAY)
+    expect(progress.proceedsReceived).toBe(70_000)
+    expect(progress.remaining).toBe(70_000)
+    expect(progress.paymentCount).toBe(0)
+  })
+
+  it('old fixed loan without repaymentType keeps due date and months left', () => {
+    const progress = loanProgress(loan(), [], TODAY)
+    expect(progress.nextDueDate).toBe('2026-12-15')
+    expect(progress.monthsLeft).toBe(20)
+  })
+})
