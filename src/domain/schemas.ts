@@ -347,13 +347,23 @@ export const driverEntryInputSchema = z
 
 export type DriverEntryInput = z.infer<typeof driverEntryInputSchema>
 
-export const driverInputSchema = z.object({
-  name: z.string().trim().min(1).max(80),
-  phone: z.string().trim().max(20).regex(/^[+0-9\s()-]*$/, 'Digits, spaces and an optional leading + only').optional().default(''),
-  notes: z.string().max(2000).optional().default(''),
-  securityDepositTargetLkr: z.number().min(0).max(100_000_000).nullable().optional(),
-  isActive: z.boolean().optional().default(true),
-})
+export const driverInputSchema = z
+  .object({
+    name: z.string().trim().min(1).max(80),
+    phone: z.string().trim().max(20).regex(/^[+0-9\s()-]*$/, 'Digits, spaces and an optional leading + only').optional().default(''),
+    notes: z.string().max(2000).optional().default(''),
+    securityDepositTargetLkr: z.number().min(0).max(100_000_000).nullable().optional(),
+    // Modular CRUD Phase 1: status and isActive must agree when both given.
+    status: z.enum(['active', 'suspended', 'hidden']).optional(),
+    isActive: z.boolean().optional(),
+  })
+  .refine(
+    (value) =>
+      value.status === undefined ||
+      value.isActive === undefined ||
+      value.isActive === (value.status === 'active'),
+    { message: 'Status and active flag must agree', path: ['status'] },
+  )
 
 export type DriverProfileInput = z.infer<typeof driverInputSchema>
 

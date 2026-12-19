@@ -31,6 +31,7 @@ import { formatLkr, formatSignedLkr } from '@/lib/format'
 import { useI18n, type MessageKey } from '@/lib/i18n'
 import { listAccounts, listVehicles } from '@/services/catalog'
 import { listDrivers } from '@/services/drivers'
+import { driverStatus, isDriverActive } from '@/domain/entityStatus'
 import {
   assignLegacyToDriver,
   createDriverEntry,
@@ -104,7 +105,8 @@ export function DriverAccountPage() {
         listLedgerTransactions({ from: null, to: null }),
         listVehicleLogs({ from: null, to: null }),
         listDriverEntries(),
-        listDrivers(true),
+        // All statuses incl. removed: a balance must stay visible/labelled.
+        listDrivers(true, { includeRemoved: true }),
       ])
     return { vehicles, accounts, transactions, logs, entries, drivers }
   }, [])
@@ -123,7 +125,7 @@ export function DriverAccountPage() {
         (vehicle) => vehicle.currentDriverId === row.id && vehicle.isActive !== false,
       ),
     ) ??
-    drivers.find((row) => row.isActive !== false) ??
+    drivers.find((row) => isDriverActive(row)) ??
     drivers[0] ??
     null
   const vehicle =
@@ -364,7 +366,11 @@ export function DriverAccountPage() {
                 {drivers.map((row) => (
                   <option key={row.id} value={row.id}>
                     {row.name}
-                    {row.isActive === false ? ` (${t('settings.inactive')})` : ''}
+                    {row.deletedAt
+                      ? ` (${t('entity.status.removed')})`
+                      : driverStatus(row) !== 'active'
+                        ? ` (${t(`entity.status.${driverStatus(row)}`)})`
+                        : ''}
                   </option>
                 ))}
                 <option value="__legacy__">{t('driverAccount.legacyUnassigned')}</option>

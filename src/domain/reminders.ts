@@ -1,6 +1,7 @@
 import { driverAccountSummary, effectiveDepositTarget, rentReceivable, type DriverEntryLike } from '@/domain/driverAccount'
 import { loanPayments, loanProgress, loanRepaymentType, type LoanPaymentLike } from '@/domain/loans'
 import { addDays, parseBusinessDate } from '@/lib/dates'
+import { isDriverActive } from '@/domain/entityStatus'
 import type { Loan, Reminder, VehicleLog } from '@/types/models'
 
 /**
@@ -374,7 +375,7 @@ export function autoReminders(input: {
   activeVehicleIds: string[]
   today: string
   vehicles?: { id: string; currentDriverId?: string | null; securityDepositTargetLkr?: number | null; isActive?: boolean }[]
-  drivers?: { id: string; name: string; securityDepositTargetLkr?: number | null; isActive?: boolean }[]
+  drivers?: { id: string; name: string; securityDepositTargetLkr?: number | null; isActive?: boolean; status?: string | null; deletedAt?: unknown }[]
   driverEntries?: DriverEntryLike[]
 }): AutoReminder[] {
   const out: AutoReminder[] = []
@@ -420,7 +421,7 @@ export function autoReminders(input: {
      nothing has been paid for a long while — never as "overdue". */
   const driverNameById = new Map((input.drivers ?? []).map((d) => [d.id, d.name]))
   for (const driver of input.drivers ?? []) {
-    if (driver.isActive === false) continue
+    if (!isDriverActive(driver)) continue
     const assigned = (input.vehicles ?? []).find((v) => v.currentDriverId === driver.id)
     const target = effectiveDepositTarget(driver, assigned) ?? 0
     if (target <= 0) continue

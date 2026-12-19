@@ -15,6 +15,12 @@ export type AppErrorCode =
   | 'settlement_exceeds_owed'
   | 'deposit_exceeds_held'
   | 'driver_already_assigned'
+  | 'driver_assigned'
+  | 'driver_has_history'
+  | 'driver_not_active'
+  | 'already_exists'
+  | 'last_admin'
+  | 'self_change'
   | 'unknown'
 
 export class AppError extends Error {

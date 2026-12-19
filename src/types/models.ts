@@ -11,6 +11,9 @@ export type AccountType = 'vehicle' | 'loan' | 'investment' | 'cash'
 
 export type RecordSource = 'app' | 'import'
 
+/** Modular CRUD Phase 1: driver status; isActive stays synced (active only). */
+export type DriverStatus = 'active' | 'suspended' | 'hidden'
+
 export type DayKmSource = 'odometer' | 'manual'
 
 /** Provenance of an imported record, used by batch rollback. */
@@ -61,6 +64,8 @@ export interface Vehicle {
   /** Phase 3 security-deposit target; absent/null = no target set. */
   securityDepositTargetLkr?: number | null
   isActive: boolean
+  /** Soft-delete marker; absent/null = live. List functions filter it out. */
+  deletedAt?: Timestamp | null
 }
 
 /**
@@ -76,6 +81,8 @@ export interface DriverProfile extends BaseDoc {
   notes: string
   /** Per-driver deposit target; when set it wins over the vehicle target. */
   securityDepositTargetLkr?: number | null
+  /** Modular CRUD Phase 1; absent on old docs = derive from isActive. */
+  status?: DriverStatus | null
   isActive: boolean
 }
 
@@ -92,6 +99,8 @@ export interface Account {
    */
   openingBalanceLkr?: number | null
   openingBalanceDate?: string | null
+  /** Soft-delete marker; absent/null = live. List functions filter it out. */
+  deletedAt?: Timestamp | null
 }
 
 /** The four numbers of the driver-economics calculation, all derived from dayKm + rent. */

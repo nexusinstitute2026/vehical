@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState, type FormEvent, type ReactNode } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Navigate, useSearchParams } from 'react-router-dom'
 import { useProfile } from '@/app/authContext'
 import {
   ConfirmDialog,
@@ -31,7 +31,7 @@ import {
   updateVehicleDriverPhone,
 } from '@/services/catalog'
 import { listDrivers } from '@/services/drivers'
-import { DriversSection } from './DriversSection'
+import { driverStatus, pickerDrivers } from '@/domain/entityStatus'
 import {
   getPreferences,
   getRates,
@@ -474,7 +474,7 @@ function AccountsSection() {
     setBanner(null)
     setBusyId(account.id)
     try {
-      await setAccountActive(account.id, account.isActive === false)
+      await setAccountActive(account.id, account.isActive === false, profile.uid)
       query.reload()
     } catch (reason) {
       setBanner({ tone: 'error', text: errorText(t, reason, 'settings.accountError') })
@@ -498,7 +498,7 @@ function AccountsSection() {
     setBanner(null)
     setBusyId(account.id)
     try {
-      await updateAccountOpeningBalance(account.id, amount, date)
+      await updateAccountOpeningBalance(account.id, amount, date, profile.uid)
       setBanner({ tone: 'success', text: t('settings.openingBalanceSaved') })
       query.reload()
     } catch (reason) {
@@ -802,7 +802,7 @@ function VehiclesSection() {
     setBanner(null)
     setBusyId(vehicle.id)
     try {
-      await setVehicleActive(vehicle.id, vehicle.isActive === false)
+      await setVehicleActive(vehicle.id, vehicle.isActive === false, profile.uid)
       query.reload()
     } catch (reason) {
       setBanner({ tone: 'error', text: errorText(t, reason, 'settings.vehicleError') })
@@ -821,7 +821,7 @@ function VehiclesSection() {
     setPhoneErrorId(null)
     setBusyId(vehicle.id)
     try {
-      await updateVehicleDriverPhone(vehicle.id, value)
+      await updateVehicleDriverPhone(vehicle.id, value, profile.uid)
       setPhoneEdits((prev) => {
         const next = { ...prev }
         delete next[vehicle.id]
@@ -851,7 +851,7 @@ function VehiclesSection() {
     setTargetErrorId(null)
     setBusyId(vehicle.id)
     try {
-      await updateVehicleDepositTarget(vehicle.id, value)
+      await updateVehicleDepositTarget(vehicle.id, value, profile.uid)
       setTargetEdits((prev) => {
         const next = { ...prev }
         delete next[vehicle.id]
@@ -874,6 +874,7 @@ function VehiclesSection() {
       await updateVehicleDriver(
         vehicle.id,
         driver ? { id: driver.id, name: driver.name, phone: driver.phone } : null,
+        profile.uid,
       )
       setBanner({ tone: 'success', text: t('settings.currentDriverSaved') })
       query.reload()
@@ -932,18 +933,14 @@ function VehiclesSection() {
                     onChange={(event) => void saveCurrentDriver(vehicle, event.target.value)}
                   >
                     <option value="">{t('settings.noCurrentDriver')}</option>
-                    {drivers
-                      .filter(
-                        (driver) =>
-                          driver.isActive !== false ||
-                          driver.id === vehicle.currentDriverId,
-                      )
-                      .map((driver) => (
-                        <option key={driver.id} value={driver.id}>
-                          {driver.name}
-                          {driver.isActive === false ? ` (${t('settings.inactive')})` : ''}
-                        </option>
-                      ))}
+                    {pickerDrivers(drivers, vehicle.currentDriverId).map((driver) => (
+                      <option key={driver.id} value={driver.id}>
+                        {driver.name}
+                        {driverStatus(driver) !== 'active'
+                          ? ` (${t(`entity.status.${driverStatus(driver)}`)})`
+                          : ''}
+                      </option>
+                    ))}
                   </select>
                   <p className="mt-1 text-xs text-ink-500">
                     {t('settings.currentDriverHelp')} {t('settings.driverChangeKeeps')}
@@ -1078,13 +1075,11 @@ function VehiclesSection() {
                 onChange={(event) => setCurrentDriverId(event.target.value)}
               >
                 <option value="">{t('settings.noCurrentDriver')}</option>
-                {drivers
-                  .filter((driver) => driver.isActive !== false)
-                  .map((driver) => (
-                    <option key={driver.id} value={driver.id}>
-                      {driver.name}
-                    </option>
-                  ))}
+                {pickerDrivers(drivers).map((driver) => (
+                  <option key={driver.id} value={driver.id}>
+                    {driver.name}
+                  </option>
+                ))}
               </select>
             </div>
             <div>
@@ -1308,6 +1303,7 @@ function CategoriesSection() {
 
 function UsersSection() {
   const { t } = useI18n()
+  const profile = useProfile()
   const query = useAsyncData(async () => {
     const [users, vehicles] = await Promise.all([listUsers(), listVehicles(true)])
     return { users, vehicles }
@@ -1326,7 +1322,7 @@ function UsersSection() {
     setBanner(null)
     setBusyUid(uid)
     try {
-      await updateUserFlags(uid, patch)
+      await updateUserFlags(uid, patch, profile.uid)
       setBanner({ tone: 'success', text: t('settings.userUpdated') })
       query.reload()
     } catch (reason) {
@@ -1879,9 +1875,12 @@ export function SettingsPage() {
   const { t } = useI18n()
   const [searchParams, setSearchParams] = useSearchParams()
   const tabParam = searchParams.get('tab')
+  // Modular CRUD Phase 1: Drivers moved to the main menu.
+  if (tabParam === 'drivers') return <Navigate to="/drivers" replace />
   const tab: SettingsTab = isSettingsTab(tabParam) ? tabParam : 'vehicles'
 
   const selectTab = (next: SettingsTab) => {
+    // Drivers tab redirects to /drivers via the tabParam check above.
     setSearchParams(next === 'vehicles' ? {} : { tab: next }, { replace: true })
   }
 
@@ -1922,11 +1921,6 @@ export function SettingsPage() {
         className="min-w-0 space-y-5"
       >
         {tab === 'vehicles' && <VehiclesSection />}
-        {tab === 'drivers' && (
-          <DriversSection
-            card={(props) => <SettingsCard {...props}>{props.children}</SettingsCard>}
-          />
-        )}
         {tab === 'accounts' && <AccountsSection />}
         {tab === 'categories' && <CategoriesSection />}
         {tab === 'rates' && <RatesSection />}

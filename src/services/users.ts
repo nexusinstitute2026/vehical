@@ -13,6 +13,9 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore'
 import { getDb } from '@/lib/firebase'
+import { AppError } from '@/lib/errors'
+import { userPatchBlocker, type UserPatch } from '@/domain/userGuards'
+import { writeAudit } from '@/services/audit'
 import type { AppUser, Role } from '@/types/models'
 
 const USERS = 'users'
@@ -51,15 +54,42 @@ export async function listUsers(): Promise<AppUser[]> {
   return snap.docs.map((d) => ({ uid: d.id, ...(d.data() as Omit<AppUser, 'uid'>) }))
 }
 
-export async function updateUserRole(uid: string, role: Role): Promise<void> {
-  await updateDoc(doc(getDb(), USERS, uid), { role, updatedAt: serverNow() })
+export async function updateUserRole(
+  uid: string,
+  role: Role,
+  actorUid: string,
+): Promise<void> {
+  await updateUserFlags(uid, { role }, actorUid)
 }
 
+/**
+ * Settings-Fix Phase 1: lock-out guards (no self role/active change, never
+ * remove the last active admin) + audit before/after on every user write.
+ */
 export async function updateUserFlags(
   uid: string,
-  patch: Partial<Pick<AppUser, 'role' | 'isActive' | 'displayName' | 'vehicleId'>>,
+  patch: UserPatch,
+  actorUid: string,
 ): Promise<void> {
+  const users = await listUsers()
+  const target = users.find((user) => user.uid === uid)
+  if (!target) throw new AppError('not_found')
+  const blocker = userPatchBlocker(users, actorUid, uid, patch)
+  if (blocker) throw new AppError(blocker)
   await updateDoc(doc(getDb(), USERS, uid), { ...patch, updatedAt: serverNow() })
+  await writeAudit({
+    actorUid,
+    action: 'user.update',
+    collection: USERS,
+    docId: uid,
+    before: {
+      role: target.role,
+      isActive: target.isActive,
+      displayName: target.displayName,
+      vehicleId: target.vehicleId,
+    },
+    after: patch,
+  })
 }
 
 /** Used by the seed script; the UI never creates profiles (roles come from an admin). */

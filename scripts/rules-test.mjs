@@ -1182,6 +1182,65 @@ async function main() {
     getDoc(doc(anon.db, 'drivers', profileId)),
   )
 
+  // Modular CRUD Phase 1: status + isActive consistency, soft delete only.
+  const statusProfileId = `driver_status_${RUN}`
+  await allowed('admin create driver profile with status active', () =>
+    setDoc(
+      doc(admin.db, 'drivers', statusProfileId),
+      driverProfileData({ createdBy: adminUid, status: 'active', isActive: true }),
+    ),
+  )
+  await allowed('admin suspend driver profile (status + isActive in sync)', () =>
+    updateDoc(doc(admin.db, 'drivers', statusProfileId), {
+      status: 'suspended',
+      isActive: false,
+    }),
+  )
+  await allowed('admin hide driver profile', () =>
+    updateDoc(doc(admin.db, 'drivers', statusProfileId), {
+      status: 'hidden',
+      isActive: false,
+    }),
+  )
+  await denied('admin driver status/isActive mismatch (suspended but isActive)', () =>
+    updateDoc(doc(admin.db, 'drivers', statusProfileId), {
+      status: 'suspended',
+      isActive: true,
+    }),
+  )
+  await denied('admin driver status/isActive mismatch (active but not isActive)', () =>
+    updateDoc(doc(admin.db, 'drivers', statusProfileId), {
+      status: 'active',
+      isActive: false,
+    }),
+  )
+  await denied('admin create driver profile with unknown status', () =>
+    setDoc(
+      doc(admin.db, 'drivers', `bad_status_profile_${RUN}`),
+      driverProfileData({ createdBy: adminUid, status: 'banned', isActive: false }),
+    ),
+  )
+  await denied('manager suspend driver profile (admin write only)', () =>
+    updateDoc(doc(manager.db, 'drivers', statusProfileId), {
+      status: 'suspended',
+      isActive: false,
+    }),
+  )
+  await denied('driver suspend a driver profile', () =>
+    updateDoc(doc(driver.db, 'drivers', statusProfileId), {
+      status: 'suspended',
+      isActive: false,
+    }),
+  )
+  await denied('admin cannot hard-delete a driver profile (soft delete only)', () =>
+    deleteDoc(doc(admin.db, 'drivers', statusProfileId)),
+  )
+  await allowed('admin soft-delete (remove) a driver profile', () =>
+    updateDoc(doc(admin.db, 'drivers', statusProfileId), {
+      deletedAt: serverTimestamp(),
+    }),
+  )
+
   // driverId stamps: manager records may carry them; shape is strict.
   await allowed('manager create deposit entry with driverId', () =>
     setDoc(

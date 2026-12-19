@@ -532,9 +532,15 @@ service cloud.firestore {
     // Driver Profiles: one profile per person. Manager reads, admin writes;
     // the driver role gets no access, so the deposit target on the profile
     // is never visible to a driver login.
+    // Modular CRUD Phase 1: status active|suspended|hidden with isActive
+    // kept in sync (isActive == (status == 'active')). Status is optional
+    // so legacy docs without it still validate on update; when present it
+    // must be a known value consistent with isActive. Remove is soft-delete
+    // only: no client hard delete for drivers, not even admin.
     function driverProfileShape(data) {
       let phone = data.get('phone', '');
       let target = data.get('securityDepositTargetLkr', null);
+      let status = data.get('status', null);
       return data.name is string
         && data.name.size() > 0
         && data.name.size() <= 80
@@ -546,6 +552,9 @@ service cloud.firestore {
         && (target == null
             || (target is number && target >= 0 && target <= 100000000))
         && data.get('isActive', true) is bool
+        && (status == null
+            || (status in ['active', 'suspended', 'hidden']
+                && data.get('isActive', true) == (status == 'active')))
         && data.createdBy is string
         && data.createdBy.size() > 0;
     }
@@ -559,7 +568,9 @@ service cloud.firestore {
       allow update: if resetMarkerAdminOnly()
         && isAdmin()
         && driverProfileShape(request.resource.data);
-      allow delete: if isAdmin();
+      // Soft delete only (update setting deletedAt). Hard delete refused
+      // for every client role, admin included.
+      allow delete: if false;
     }
 
     match /accounts/{accountId} {

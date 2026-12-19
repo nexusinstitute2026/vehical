@@ -36,6 +36,18 @@ export function errorMessageKey(reason: unknown, fallback: MessageKey = 'error.u
       return 'driverAccount.depositExceedsHeld'
     case 'driver_already_assigned':
       return 'settings.driverAlreadyAssigned'
+    case 'driver_assigned':
+      return 'drivers.assignedError'
+    case 'driver_has_history':
+      return 'drivers.hasHistoryError'
+    case 'driver_not_active':
+      return 'drivers.notActiveError'
+    case 'already_exists':
+      return 'error.alreadyExists'
+    case 'last_admin':
+      return 'settings.lastAdminError'
+    case 'self_change':
+      return 'settings.selfChangeError'
     default:
       return fallback
   }

@@ -16,6 +16,7 @@ import { formatLkr } from '@/lib/format'
 import { useI18n } from '@/lib/i18n'
 import { listAccounts, listVehicles } from '@/services/catalog'
 import { listDrivers } from '@/services/drivers'
+import { driverStatus, pickerDrivers } from '@/domain/entityStatus'
 import { listLoans } from '@/services/loans'
 import { getRepaymentCategories } from '@/services/settings'
 import {
@@ -664,10 +665,12 @@ function TransactionForm({
                   onChange={(event) => setDriverChoice(event.target.value)}
                 >
                   <option value="">{t('txn.noDriver')}</option>
-                  {drivers.map((driver) => (
+                  {pickerDrivers(drivers, effectiveDriverId).map((driver) => (
                     <option key={driver.id} value={driver.id}>
                       {driver.name}
-                      {driver.isActive === false ? ` (${t('settings.inactive')})` : ''}
+                      {driverStatus(driver) !== 'active'
+                        ? ` (${t(`entity.status.${driverStatus(driver)}`)})`
+                        : ''}
                     </option>
                   ))}
                   {effectiveDriverId &&

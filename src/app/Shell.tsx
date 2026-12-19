@@ -28,6 +28,7 @@ const NAV: NavItem[] = [
   { to: '/other-income', label: 'nav.otherIncome', icon: 'coins', roles: ['admin', 'manager'], group: 'ops' },
   { to: '/driver-fuel', label: 'nav.driverFuel', icon: 'fuel', roles: ['admin', 'manager'], group: 'ops' },
   { to: '/driver-account', label: 'nav.driverAccount', icon: 'driver', roles: ['admin', 'manager'], group: 'ops' },
+  { to: '/drivers', label: 'nav.drivers', icon: 'driver', roles: ['admin', 'manager'], group: 'ops' },
   { to: '/accounts', label: 'nav.accounts', icon: 'ledger', roles: ['admin', 'manager'], group: 'finance' },
   { to: '/loans', label: 'nav.loans', icon: 'scale', roles: ['admin', 'manager'], group: 'finance' },
   { to: '/reminders', label: 'nav.reminders', icon: 'bell', roles: ['admin', 'manager'], group: 'finance' },

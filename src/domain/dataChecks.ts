@@ -3,6 +3,7 @@ import { endOfMonth } from '@/lib/dates'
 import { accountCashBalances } from '@/domain/balances'
 import { driverAccountSummary, effectiveDepositTarget, rentCashReceived, rentReceivable, scopeDriverRecords } from '@/domain/driverAccount'
 import { loanProgress } from '@/domain/loans'
+import { isDriverActive } from '@/domain/entityStatus'
 import type { Account, DriverAccountEntry, DriverProfile, Loan, Transaction, Vehicle, VehicleLog } from '@/types/models'
 
 /**
@@ -157,7 +158,7 @@ export function runDataChecks(input: {
   transactions: TxnLike[]
   today: string
   vehicles?: (Pick<Vehicle, 'id' | 'plateNumber' | 'securityDepositTargetLkr' | 'isActive'> & Partial<Pick<Vehicle, 'accountId' | 'currentDriverId'>>)[]
-  drivers?: Pick<DriverProfile, 'id' | 'name' | 'securityDepositTargetLkr' | 'isActive'>[]
+  drivers?: (Pick<DriverProfile, 'id' | 'name' | 'securityDepositTargetLkr' | 'isActive'> & Partial<Pick<DriverProfile, 'status' | 'deletedAt'>>)[]
   accounts?: Pick<Account, 'id' | 'name' | 'type' | 'openingBalanceLkr' | 'openingBalanceDate'>[]
   loans?: (Pick<Loan, 'id' | 'name' | 'amountBorrowedLkr' | 'startDate' | 'repaymentType' | 'interestType' | 'monthlyInstallmentLkr' | 'dueDayOfMonth' | 'termMonths' | 'paidBeforeAppLkr' | 'isActive'> & { deletedAt?: unknown })[]
   driverEntries?: (Pick<DriverAccountEntry, 'id' | 'vehicleId' | 'driverId' | 'kind' | 'amountLkr' | 'businessDate' | 'accountId' | 'appliedTo'> & { deletedAt?: unknown })[]
@@ -459,7 +460,7 @@ export function runDataChecks(input: {
   const drivers = input.drivers ?? []
   const driverNameById = new Map(drivers.map((driver) => [driver.id, driver.name]))
   for (const driver of drivers) {
-    if (driver.isActive === false) continue
+    if (!isDriverActive(driver)) continue
     const assigned = vehicles.find((vehicle) => vehicle.currentDriverId === driver.id)
     const target = effectiveDepositTarget(driver, assigned) ?? 0
     if (target <= 0) continue

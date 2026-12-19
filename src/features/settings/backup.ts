@@ -78,7 +78,8 @@ export async function buildBackup(uid: string): Promise<FleetBackup> {
     listReminders(),
     listDataChecks(),
     listDriverEntries(),
-    listDrivers(true),
+    // Include removed drivers so a backup never loses a balance owner.
+    listDrivers(true, { includeRemoved: true }),
     getRates(),
     listRateHistory(100),
     getRepaymentCategories(),

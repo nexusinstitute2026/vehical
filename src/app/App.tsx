@@ -38,6 +38,9 @@ const TransactionListPage = lazy(() =>
 const DriverReportPage = lazy(() =>
   import('@/features/driver/DriverReportPage').then((m) => ({ default: m.DriverReportPage })),
 )
+const DriversPage = lazy(() =>
+  import('@/features/drivers/DriversPage').then((m) => ({ default: m.DriversPage })),
+)
 const DriverAccountPage = lazy(() =>
   import('@/features/driver-account/DriverAccountPage').then((m) => ({
     default: m.DriverAccountPage,
@@ -290,6 +293,14 @@ export default function App() {
               }
             />
             <Route path="driver-fuel" element={<DriverReportPage />} />
+            <Route
+              path="drivers"
+              element={
+                <RequireRole roles={[...managerRoles]}>
+                  <DriversPage />
+                </RequireRole>
+              }
+            />
             <Route
               path="driver-account"
               element={

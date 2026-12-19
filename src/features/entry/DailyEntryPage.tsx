@@ -17,6 +17,7 @@ import { toAppError } from '@/lib/errors'
 import { useI18n } from '@/lib/i18n'
 import { listVehicles } from '@/services/catalog'
 import { listDrivers } from '@/services/drivers'
+import { driverStatus, pickerDrivers } from '@/domain/entityStatus'
 import { DriverEntryPage } from '@/features/driver/DriverEntryPage'
 import { getRates } from '@/services/settings'
 import {
@@ -574,10 +575,12 @@ function DailyEntryForm({
                   onChange={(event) => setDriverChoice(event.target.value)}
                 >
                   <option value="">{t('entry.noDriver')}</option>
-                  {drivers.map((driver) => (
+                  {pickerDrivers(drivers, effectiveDriverId).map((driver) => (
                     <option key={driver.id} value={driver.id}>
                       {driver.name}
-                      {driver.isActive === false ? ` (${t('settings.inactive')})` : ''}
+                      {driverStatus(driver) !== 'active'
+                        ? ` (${t(`entity.status.${driverStatus(driver)}`)})`
+                        : ''}
                     </option>
                   ))}
                   {effectiveDriverId &&
