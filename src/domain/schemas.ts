@@ -141,15 +141,31 @@ export const loanInputSchema = z
     lender: z.string().trim().max(80),
     amountBorrowedLkr: z.number().positive().max(100_000_000),
     startDate: businessDate,
-    monthlyInstallmentLkr: z.number().min(0).max(100_000_000),
-    dueDayOfMonth: z.number().int().min(1).max(31),
-    termMonths: z.number().int().min(1).max(600),
+    repaymentType: z.enum(['fixed', 'flexible', 'one_time']),
+    interestType: z.enum(['none', 'per_payment']),
+    monthlyInstallmentLkr: z.number().min(0).max(100_000_000).nullable(),
+    dueDayOfMonth: z.number().int().min(1).max(31).nullable(),
+    termMonths: z.number().int().min(1).max(600).nullable(),
     paidBeforeAppLkr: z.number().min(0).max(100_000_000),
     category: z.string().trim().max(80),
     notes: z.string().max(2000),
     isActive: z.boolean(),
   })
   .superRefine((value, ctx) => {
+    if (value.repaymentType === 'fixed') {
+      if (value.monthlyInstallmentLkr === null)
+        ctx.addIssue({ code: 'custom', path: ['monthlyInstallmentLkr'], message: 'Enter the monthly installment (0 if unknown).' })
+      if (value.dueDayOfMonth === null)
+        ctx.addIssue({ code: 'custom', path: ['dueDayOfMonth'], message: 'Due day must be 1-31.' })
+      if (value.termMonths === null)
+        ctx.addIssue({ code: 'custom', path: ['termMonths'], message: 'Enter the number of months.' })
+    } else if (
+      value.monthlyInstallmentLkr !== null ||
+      value.dueDayOfMonth !== null ||
+      value.termMonths !== null
+    ) {
+      ctx.addIssue({ code: 'custom', path: ['repaymentType'], message: 'Flexible and one-time loans have no installment, due day or term.' })
+    }
     if (value.paidBeforeAppLkr > value.amountBorrowedLkr) {
       ctx.addIssue({
         code: 'custom',

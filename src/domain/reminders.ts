@@ -317,6 +317,8 @@ type AutoLoanLike = Pick<
   | 'name'
   | 'amountBorrowedLkr'
   | 'startDate'
+  | 'repaymentType'
+  | 'interestType'
   | 'monthlyInstallmentLkr'
   | 'dueDayOfMonth'
   | 'termMonths'
@@ -353,7 +355,7 @@ export function autoReminders(input: {
       loanName: loan.name,
       dueDate: progress.nextDueDate,
       daysUntil,
-      installmentLkr: loan.monthlyInstallmentLkr,
+      installmentLkr: loan.monthlyInstallmentLkr ?? 0,
     })
   }
 

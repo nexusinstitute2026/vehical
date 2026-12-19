@@ -64,6 +64,8 @@ function TransactionForm({
   presetLoanId,
   presetCategory,
   presetAmount,
+  presetInterest,
+  presetRemaining,
 }: {
   txnId?: string
   txn: Transaction | null
@@ -79,6 +81,8 @@ function TransactionForm({
   presetLoanId?: string
   presetCategory?: string
   presetAmount?: string
+  presetInterest?: string
+  presetRemaining?: number
 }) {
   const { t } = useI18n()
   const profile = useProfile()
@@ -119,7 +123,7 @@ function TransactionForm({
   )
   /* Phase 7: interest part of a loan repayment; empty means "not known yet". */
   const [interestInput, setInterestInput] = useState(() =>
-    txn && txn.interestLkr != null ? String(txn.interestLkr) : '',
+    txn && txn.interestLkr != null ? String(txn.interestLkr) : (presetInterest ?? ''),
   )
   /* Phase 1: who paid this expense — business cash, driver, or split. */
   const [whoPaid, setWhoPaid] = useState<'business' | 'driver' | 'split'>(() => {
@@ -155,7 +159,7 @@ function TransactionForm({
       ...usedCategories[type],
     ])
     if (txn && txn.type === type && txn.category) set.add(txn.category)
-    if (presetCategory && type === 'expense') set.add(presetCategory)
+    if (presetCategory) set.add(presetCategory)
     return [...set].sort((a, b) => a.localeCompare(b))
   }, [type, txn, usedCategories, presetCategory])
 
@@ -665,8 +669,45 @@ function TransactionForm({
                 {t('txn.principalPreview', { amount: formatLkr(principalPreview) })}
               </p>
             )}
+            {principalPreview !== null &&
+              presetRemaining !== undefined &&
+              principalPreview > presetRemaining + 0.01 && (
+                <Notice tone="warning">
+                  {t('loans.overpayWarning', {
+                    amount: formatLkr(principalPreview - presetRemaining),
+                    remaining: formatLkr(presetRemaining),
+                  })}
+                </Notice>
+              )}
             <FieldError message={errors.interestLkr} />
             </div>
+          </div>
+        )}
+
+        {type === 'income' && loanId !== '' && (
+          <div className="space-y-2 rounded-xl border border-line bg-subtle p-4">
+            <label className="label" htmlFor="txn-loan-income">
+              {t('loans.whichLoan')}
+            </label>
+            <select
+              id="txn-loan-income"
+              className="input"
+              value={loanId}
+              disabled={disabled}
+              onChange={(event) => setLoanId(event.target.value)}
+            >
+              <option value="">{t('loans.noLoan')}</option>
+              {loans.map((loan) => (
+                <option key={loan.id} value={loan.id}>
+                  {loan.name}
+                  {loan.lender ? ` · ${loan.lender}` : ''}
+                </option>
+              ))}
+              {loanId !== '' && !loans.some((loan) => loan.id === loanId) && (
+                <option value={loanId}>{loanId}</option>
+              )}
+            </select>
+            <p className="text-xs text-ink-500">{t('loans.moneyReceivedHelp')}</p>
           </div>
         )}
 
@@ -754,16 +795,25 @@ export function TransactionFormPage({ presetType }: { presetType?: TxnType }) {
   }, [])
 
   /* Pay-installment prefill (Loans page): loan + category + amount. */
-  const presetLoanId =
-    !isEdit && presetType === 'expense'
-      ? (searchParams.get('loanId') ?? undefined)
+  const presetLoanId = !isEdit ? (searchParams.get('loanId') ?? undefined) : undefined
+  const presetCategory = !isEdit
+    ? (searchParams.get('category')?.slice(0, 80) ?? undefined)
+    : undefined
+  const presetAmountRaw = !isEdit ? searchParams.get('amount') : null
+  const presetInterestRaw = !isEdit ? searchParams.get('interest') : null
+  const presetInterestValue = presetInterestRaw ? parseNumberInput(presetInterestRaw) : null
+  const presetInterest =
+    presetInterestValue !== null && presetInterestValue >= 0
+      ? String(presetInterestValue)
       : undefined
-  const presetCategory =
-    !isEdit && presetType === 'expense'
-      ? (searchParams.get('category')?.slice(0, 80) ?? undefined)
+  const presetRemainingRaw = !isEdit ? searchParams.get('remaining') : null
+  const presetRemainingValue = presetRemainingRaw
+    ? parseNumberInput(presetRemainingRaw)
+    : null
+  const presetRemaining =
+    presetRemainingValue !== null && presetRemainingValue >= 0
+      ? presetRemainingValue
       : undefined
-  const presetAmountRaw =
-    !isEdit && presetType === 'expense' ? searchParams.get('amount') : null
   const presetAmountValue = presetAmountRaw ? parseNumberInput(presetAmountRaw) : null
   const presetAmount =
     presetAmountValue !== null && presetAmountValue > 0
@@ -822,6 +872,8 @@ export function TransactionFormPage({ presetType }: { presetType?: TxnType }) {
       presetLoanId={presetLoanId}
       presetCategory={presetCategory}
       presetAmount={presetAmount}
+          presetInterest={presetInterest}
+          presetRemaining={presetRemaining}
     />
   )
 }

@@ -216,15 +216,31 @@ service cloud.firestore {
         && data.amountBorrowedLkr > 0
         && data.amountBorrowedLkr < 100000000
         && isBusinessDate(data.startDate)
-        && data.monthlyInstallmentLkr is number
-        && data.monthlyInstallmentLkr >= 0
-        && data.monthlyInstallmentLkr < 100000000
-        && data.dueDayOfMonth is int
-        && data.dueDayOfMonth >= 1
-        && data.dueDayOfMonth <= 31
-        && data.termMonths is int
-        && data.termMonths >= 1
-        && data.termMonths <= 600
+        // Phase 4: old loans have no repaymentType/interestType (= fixed,
+        // interest unknown). Flexible/one-time loans store nulls.
+        && data.get('repaymentType', 'fixed') in ['fixed', 'flexible', 'one_time']
+        && (data.get('interestType', null) == null
+            || data.get('interestType', null) in ['none', 'per_payment'])
+        && (data.get('monthlyInstallmentLkr', null) == null
+            || (data.monthlyInstallmentLkr is number
+                && data.monthlyInstallmentLkr >= 0
+                && data.monthlyInstallmentLkr < 100000000))
+        && (data.get('dueDayOfMonth', null) == null
+            || (data.dueDayOfMonth is int
+                && data.dueDayOfMonth >= 1
+                && data.dueDayOfMonth <= 31))
+        && (data.get('termMonths', null) == null
+            || (data.termMonths is int
+                && data.termMonths >= 1
+                && data.termMonths <= 600))
+        && (data.get('repaymentType', 'fixed') != 'fixed'
+            || (data.get('monthlyInstallmentLkr', null) != null
+                && data.get('dueDayOfMonth', null) != null
+                && data.get('termMonths', null) != null))
+        && (data.get('repaymentType', 'fixed') == 'fixed'
+            || (data.get('monthlyInstallmentLkr', null) == null
+                && data.get('dueDayOfMonth', null) == null
+                && data.get('termMonths', null) == null))
         && data.paidBeforeAppLkr is number
         && data.paidBeforeAppLkr >= 0
         && data.paidBeforeAppLkr <= data.amountBorrowedLkr

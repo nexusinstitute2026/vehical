@@ -303,9 +303,9 @@ export async function setTransactionLoan(
       'This transaction belongs to a vehicle log; it cannot be a loan repayment.',
     )
   }
-  if (existing.type !== 'expense') {
-    throw new AppError('invalid', 'Only an expense repayment can be linked to a loan')
-  }
+  // Expense = repayment; income = money received from the lender
+  // (Borrowed, not earned). Linking existing imported loan income here
+  // does not create a second record, so nothing double-counts.
   await updateDoc(doc(getDb(), TXNS, id), {
     loanId,
     updatedAt: serverNow(),

@@ -15,6 +15,8 @@ type LoanLike = Pick<
   | 'id'
   | 'amountBorrowedLkr'
   | 'startDate'
+  | 'repaymentType'
+  | 'interestType'
   | 'monthlyInstallmentLkr'
   | 'dueDayOfMonth'
   | 'termMonths'
@@ -22,10 +24,31 @@ type LoanLike = Pick<
   | 'isActive'
 >
 
+/** Old loans have no repaymentType: they are fixed installment loans. */
+export function loanRepaymentType(loan: Pick<Loan, 'repaymentType'>) {
+  return loan.repaymentType ?? 'fixed'
+}
+
 export type LoanPaymentLike = Pick<
   Transaction,
-  'id' | 'businessDate' | 'type' | 'category' | 'amountLkr' | 'principalLkr' | 'interestLkr' | 'loanId'
+  | 'id'
+  | 'businessDate'
+  | 'type'
+  | 'category'
+  | 'amountLkr'
+  | 'principalLkr'
+  | 'interestLkr'
+  | 'loanId'
+  | 'loanFundedLkr'
+  | 'fundedByLoanId'
 > & { deletedAt?: unknown }
+
+/** Money received from the lender (income with loanId = Borrowed, not earned). */
+export function loanProceeds<T extends LoanPaymentLike>(loanId: string, transactions: T[]): T[] {
+  return transactions
+    .filter((txn) => !txn.deletedAt && txn.type === 'income' && txn.loanId === loanId)
+    .sort((a, b) => (a.businessDate < b.businessDate ? 1 : -1))
+}
 
 /** Live payments linked to a loan, newest first. */
 export function loanPayments<T extends LoanPaymentLike>(loanId: string, transactions: T[]): T[] {
@@ -63,11 +86,14 @@ function addMonths(year: number, monthIndex: number, delta: number): [number, nu
  * A loan that starts in the future is first due in its start month.
  */
 export function nextDueDate(
-  loan: Pick<LoanLike, 'startDate' | 'dueDayOfMonth' | 'isActive'>,
+  loan: Pick<LoanLike, 'startDate' | 'repaymentType' | 'dueDayOfMonth' | 'isActive'>,
   today: string,
   paymentDates: string[],
 ): string | null {
   if (!loan.isActive) return null
+  // Flexible / one-time loans have no due day; never invent one.
+  if (loanRepaymentType(loan) !== 'fixed' || loan.dueDayOfMonth === null) return null
+  const dueDay = loan.dueDayOfMonth
   const todayYear = Number(today.slice(0, 4))
   const todayMonth = Number(today.slice(5, 7)) - 1
   const startYear = Number(loan.startDate.slice(0, 4))
@@ -76,18 +102,18 @@ export function nextDueDate(
   // Future loan: first due date in the start month (or the month after if
   // the due day already passed before the start date).
   if (startYear * 12 + startMonth > todayYear * 12 + todayMonth) {
-    const first = dueDateInMonth(startYear, startMonth, loan.dueDayOfMonth)
+    const first = dueDateInMonth(startYear, startMonth, dueDay)
     if (first >= loan.startDate) return first
     const [y, m] = addMonths(startYear, startMonth, 1)
-    return dueDateInMonth(y, m, loan.dueDayOfMonth)
+    return dueDateInMonth(y, m, dueDay)
   }
 
   const paidThisMonth = paymentDates.some((date) => date.slice(0, 7) === today.slice(0, 7))
   if (paidThisMonth) {
     const [y, m] = addMonths(todayYear, todayMonth, 1)
-    return dueDateInMonth(y, m, loan.dueDayOfMonth)
+    return dueDateInMonth(y, m, dueDay)
   }
-  return dueDateInMonth(todayYear, todayMonth, loan.dueDayOfMonth)
+  return dueDateInMonth(todayYear, todayMonth, dueDay)
 }
 
 export interface LoanProgress {
@@ -102,6 +128,14 @@ export interface LoanProgress {
   /** Paid as a percentage of borrowed, clamped 0-100 for the progress bar. */
   progressPct: number
   paymentCount: number
+  /** Interest actually paid in linked payments (known splits only). */
+  interestPaid: number
+  /** Money received from this lender recorded as income with loanId. */
+  proceedsReceived: number
+  /** Repair/expense parts this lender paid directly to a supplier. */
+  fundedDirectly: number
+  /** Principal paid beyond the amount borrowed (0 when not overpaid). */
+  overpaidBy: number
   /** Linked payments with no principal/interest split entered yet. */
   incompletePayments: number
   /** Installments still to pay; null when the installment amount is unknown. */
@@ -117,6 +151,7 @@ export function loanProgress(
 ): LoanProgress {
   const payments = loanPayments(loan.id, transactions)
   let principalPaid = 0
+  let interestPaid = 0
   let incompletePayments = 0
   for (const payment of payments) {
     const principal = payment.principalLkr
@@ -125,7 +160,19 @@ export function loanProgress(
     } else {
       incompletePayments += 1
     }
+    if (typeof payment.interestLkr === 'number' && Number.isFinite(payment.interestLkr)) {
+      interestPaid += payment.interestLkr
+    }
   }
+  const proceedsReceived = loanProceeds(loan.id, transactions).reduce(
+    (sum, txn) => sum + txn.amountLkr,
+    0,
+  )
+  // A loan-funded expense is money the lender paid a supplier directly.
+  // It is NOT a repayment and must never reduce remaining (H6).
+  const fundedDirectly = transactions
+    .filter((txn) => !txn.deletedAt && txn.type === 'expense' && txn.fundedByLoanId === loan.id)
+    .reduce((sum, txn) => sum + (txn.loanFundedLkr ?? 0), 0)
   const borrowed = loan.amountBorrowedLkr
   const paidBeforeApp = loan.paidBeforeAppLkr
   const paid = paidBeforeApp + principalPaid
@@ -147,11 +194,17 @@ export function loanProgress(
     progressPct:
       borrowed > 0 ? Math.min(100, Math.max(0, round2((paid / borrowed) * 100))) : 0,
     paymentCount: payments.length,
+    interestPaid: round2(interestPaid),
+    proceedsReceived: round2(proceedsReceived),
+    fundedDirectly: round2(fundedDirectly),
+    overpaidBy: round2(Math.max(0, -remaining)),
     incompletePayments,
     monthsLeft:
       remaining <= 0
         ? 0
-        : loan.monthlyInstallmentLkr > 0
+        : loanRepaymentType(loan) === 'fixed' &&
+            loan.monthlyInstallmentLkr !== null &&
+            loan.monthlyInstallmentLkr > 0
           ? Math.ceil(remaining / loan.monthlyInstallmentLkr)
           : null,
     nextDueDate: due,

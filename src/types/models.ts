@@ -176,16 +176,24 @@ export interface Transaction extends BaseDoc {
  * Phase 8 loan (collection `loans`, admin/manager only). How much is still
  * owed is always calculated from linked repayment transactions, never stored.
  */
+export type LoanRepaymentType = 'fixed' | 'flexible' | 'one_time'
+export type LoanInterestType = 'none' | 'per_payment'
+
 export interface Loan extends BaseDoc {
   id: string
   name: string
   lender: string
   amountBorrowedLkr: number
   startDate: string
-  monthlyInstallmentLkr: number
+  /** Phase 4: absent on old loans = fixed installment loan. */
+  repaymentType?: LoanRepaymentType | null
+  /** Phase 4: absent on old loans = interest handling unknown. */
+  interestType?: LoanInterestType | null
+  /** Fixed loans only; null for flexible / one-time loans. */
+  monthlyInstallmentLkr: number | null
   /** Day of month the installment is due, 1-31 (short months clamp). */
-  dueDayOfMonth: number
-  termMonths: number
+  dueDayOfMonth: number | null
+  termMonths: number | null
   /** Principal already repaid before using the app. */
   paidBeforeAppLkr: number
   /** Expense category prefilled when paying an installment. */

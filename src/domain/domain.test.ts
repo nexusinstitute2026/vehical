@@ -181,6 +181,8 @@ describe('loan input schema (Phase 8)', () => {
     lender: 'LOLC',
     amountBorrowedLkr: 1_000_000,
     startDate: '2026-01-15',
+    repaymentType: 'fixed',
+    interestType: 'per_payment',
     monthlyInstallmentLkr: 45_000,
     dueDayOfMonth: 15,
     termMonths: 36,
@@ -200,6 +202,23 @@ describe('loan input schema (Phase 8)', () => {
     expect(
       loanInputSchema.safeParse({ ...validLoan, paidBeforeAppLkr: 1_000_001 }).success,
     ).toBe(false)
+    // Phase 4: flexible / one-time loans carry null installment fields.
+    const flexible = {
+      ...validLoan,
+      repaymentType: 'flexible',
+      interestType: 'none',
+      monthlyInstallmentLkr: null,
+      dueDayOfMonth: null,
+      termMonths: null,
+    }
+    expect(loanInputSchema.safeParse(flexible).success).toBe(true)
+    expect(
+      loanInputSchema.safeParse({ ...flexible, repaymentType: 'one_time' }).success,
+    ).toBe(true)
+    expect(
+      loanInputSchema.safeParse({ ...flexible, monthlyInstallmentLkr: 5000 }).success,
+    ).toBe(false)
+    expect(loanInputSchema.safeParse({ ...validLoan, dueDayOfMonth: null }).success).toBe(false)
     expect(loanInputSchema.safeParse({ ...validLoan, startDate: '15/01/2026' }).success).toBe(
       false,
     )

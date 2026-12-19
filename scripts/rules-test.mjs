@@ -1003,6 +1003,37 @@ async function main() {
   await allowed('manager link an old repayment to a loan (loanId only update)', () =>
     updateDoc(doc(manager.db, 'transactions', `repayment_unknown_${RUN}`), { loanId }),
   )
+  // Phase 4: flexible / one-time loans store null installment fields.
+  await allowed('manager create flexible no-interest loan', () =>
+    setDoc(doc(manager.db, 'loans', `flex_loan_${RUN}`), loanData({
+      createdBy: managerUid, repaymentType: 'flexible', interestType: 'none',
+      monthlyInstallmentLkr: null, dueDayOfMonth: null, termMonths: null,
+    })),
+  )
+  await allowed('manager create one-time loan', () =>
+    setDoc(doc(manager.db, 'loans', `once_loan_${RUN}`), loanData({
+      createdBy: managerUid, repaymentType: 'one_time', interestType: 'per_payment',
+      monthlyInstallmentLkr: null, dueDayOfMonth: null, termMonths: null,
+    })),
+  )
+  await denied('flexible loan with an installment is denied', () =>
+    setDoc(doc(manager.db, 'loans', `bad_flex_${RUN}`), loanData({
+      createdBy: managerUid, repaymentType: 'flexible', interestType: 'none',
+      dueDayOfMonth: null, termMonths: null,
+    })),
+  )
+  await denied('fixed loan without due day is denied', () =>
+    setDoc(doc(manager.db, 'loans', `bad_fixed_${RUN}`), loanData({
+      createdBy: managerUid, repaymentType: 'fixed', interestType: 'per_payment',
+      dueDayOfMonth: null,
+    })),
+  )
+  await denied('unknown repaymentType is denied', () =>
+    setDoc(doc(manager.db, 'loans', `bad_type_${RUN}`), loanData({
+      createdBy: managerUid, repaymentType: 'weekly', interestType: 'none',
+      monthlyInstallmentLkr: null, dueDayOfMonth: null, termMonths: null,
+    })),
+  )
   await denied('manager cannot hard-delete a loan', () =>
     deleteDoc(doc(manager.db, 'loans', loanId)),
   )
