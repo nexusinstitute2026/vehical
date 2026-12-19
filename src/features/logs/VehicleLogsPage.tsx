@@ -432,7 +432,7 @@ export function VehicleLogsPage() {
                             <StatusBadge status={row.log.status} />
                           </td>
                           <td className="td tnum text-right font-medium text-ink-900">
-                            {formatLkr(row.log.vehicleRentLkr)}
+                            {formatLkr(rentCashReceived(row.log))}
                           </td>
                           <td className="td tnum text-right">
                             {row.log.dayKm !== null ? formatKm(row.log.dayKm) : '—'}
@@ -532,7 +532,7 @@ export function VehicleLogsPage() {
                           <span>
                             <span className="block text-xs text-ink-500">{t('logs.rent')}</span>
                             <span className="tnum font-semibold text-ink-900">
-                              {formatLkr(row.log.vehicleRentLkr)}
+                              {formatLkr(rentCashReceived(row.log))}
                             </span>
                           </span>
                           <span>
