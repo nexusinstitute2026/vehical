@@ -184,6 +184,9 @@ export interface VehicleLog extends BaseDoc {
    */
   rentCashReceivedLkr?: number | null
   rentOffsetLkr?: number | null
+  /** Extra cash received on a later date that settled this day's unpaid rent. */
+  settledAmountLkr?: number | null
+  settledByDate?: string | null
   odometerReading: number | null
   previousOdometerReading: number | null
   dayKm: number | null

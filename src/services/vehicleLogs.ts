@@ -646,33 +646,59 @@ export async function applyExtraRentPayments(
 
     const oldCash = log.rentCashReceivedLkr ?? (log.status === 'received' ? log.vehicleRentLkr : 0)
     const offset = log.rentOffsetLkr ?? 0
-    const maxAdd = round2(Math.max(0, log.vehicleRentLkr - oldCash - offset))
+    const oldSettled = log.settledAmountLkr ?? 0
+    const maxAdd = round2(Math.max(0, log.vehicleRentLkr - oldCash - offset - oldSettled))
     const add = round2(Math.min(item.amountLkr, maxAdd))
     if (add <= 0.009) continue
 
-    const newCash = round2(oldCash + add)
-    const remaining = round2(Math.max(0, log.vehicleRentLkr - newCash - offset))
+    const newSettled = round2(oldSettled + add)
+    const remaining = round2(Math.max(0, log.vehicleRentLkr - oldCash - offset - newSettled))
     const nextStatus = remaining <= 0.009 ? 'received' : log.status
 
+    // Keep the previous day's rentCashReceivedLkr untouched (e.g. 0),
+    // and mark how much was settled by today's payment.
     batch.update(logRef, {
-      rentCashReceivedLkr: newCash,
+      settledAmountLkr: newSettled,
+      settledByDate: sourceBusinessDate,
       status: nextStatus,
       updatedAt: serverTimestamp(),
     })
 
-    if (log.linkedTransactionId) {
-      batch.update(doc(db, TXNS, log.linkedTransactionId), {
-        cashImpactLkr: newCash,
-        updatedAt: serverTimestamp(),
-      })
-    }
+    // Record the cash received today on today's date so today's income/cash shows it.
+    const txRef = doc(collection(db, TXNS))
+    batch.set(txRef, {
+      businessDate: sourceBusinessDate,
+      accountId: log.accountId,
+      type: 'income',
+      category: 'Rent Arrears',
+      amountLkr: add,
+      netImpactLkr: add,
+      cashImpactLkr: add,
+      driverPaidLkr: null,
+      driverId: log.driverId ?? null,
+      vehicleId: log.vehicleId,
+      loanFundedLkr: null,
+      fundedByLoanId: null,
+      loanId: null,
+      notes: `Settled unpaid rent from ${log.businessDate} (${log.vehicleId})`,
+      proofUrl: null,
+      proofStoragePath: null,
+      includeInAccountsLedger: true,
+      linkedVehicleLogId: null,
+      source: 'app',
+      importRef: null,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+      createdBy: actorUid,
+      deletedAt: null,
+    })
 
     totalApplied = round2(totalApplied + add)
     appliedDetails.push({
       logId: log.id,
       businessDate: log.businessDate,
       addedLkr: add,
-      newCashLkr: newCash,
+      newCashLkr: oldCash,
     })
   }
 

@@ -47,6 +47,8 @@ export interface RentLogLike {
   vehicleRentLkr?: number
   rentCashReceivedLkr?: number | null
   rentOffsetLkr?: number | null
+  settledAmountLkr?: number | null
+  settledByDate?: string | null
   /** Legacy Phase 1 test input; derived from the fields above when absent. */
   rentReceivableLkr?: number | null
   deletedAt?: unknown
@@ -141,7 +143,9 @@ export function rentReceivable(log: RentLogLike): number {
   ) {
     return 0
   }
-  return round2(Math.max(0, rent - rentCashReceived(log) - rentOffset(log)))
+  return round2(
+    Math.max(0, rent - rentCashReceived(log) - rentOffset(log) - amount(log.settledAmountLkr)),
+  )
 }
 
 export interface RentSettlement {
@@ -161,6 +165,8 @@ export function resolveRentSettlement(input: {
   status: LogStatus
   rentCashReceivedLkr?: number | null
   rentOffsetLkr?: number | null
+  settledAmountLkr?: number | null
+  settledByDate?: string | null
   existing?: RentLogLike | null
 }): RentSettlement {
   const rent = round2(Math.max(0, input.rentLkr))
