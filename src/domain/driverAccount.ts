@@ -32,11 +32,16 @@ export type DriverTxnLike = Pick<
   businessDate?: string
   category?: string
   notes?: string
+  accountId?: string
+  driverId?: string | null
+  vehicleId?: string | null
   deletedAt?: unknown
 }
 
 export interface RentLogLike {
   id?: string
+  vehicleId?: string
+  driverId?: string | null
   businessDate?: string
   status?: LogStatus
   vehicleRentLkr?: number
@@ -52,6 +57,7 @@ export type DriverEntryKind = DriverAccountEntryKind
 export interface DriverEntryLike {
   id?: string
   vehicleId?: string
+  driverId?: string | null
   kind: DriverEntryKind
   amountLkr: number
   businessDate?: string
@@ -462,5 +468,95 @@ export function driverStatement(input: DriverAccountInput): DriverStatementRow[]
   return rows.map((row) => {
     balance = round2(balance + row.amountLkr)
     return { ...row, amountLkr: round2(row.amountLkr), balanceLkr: balance }
+  })
+}
+
+
+/* ------------------------------------------------- driver profile scoping */
+
+/**
+ * Which slice of the records a balance is about. Exactly one mode:
+ * - driverId set: only that driver's stamped records (any vehicle — a
+ *   driver who moves vehicles keeps one balance).
+ * - legacyVehicleId set: only unstamped (pre-profile) records of that
+ *   vehicle. Driver-paid expenses have no vehicle on old rows, so they are
+ *   matched by the vehicle's income account (legacyVehicleAccountId).
+ * - vehicleId set: every record of that vehicle, stamped or legacy.
+ * Aggregate/Home totals use no scope at all, so nothing double-counts.
+ */
+export interface DriverScope {
+  driverId?: string | null
+  legacyVehicleId?: string | null
+  legacyVehicleAccountId?: string | null
+  vehicleId?: string | null
+  vehicleAccountId?: string | null
+}
+
+function txnInScope(txn: DriverTxnLike, scope: DriverScope): boolean {
+  if (scope.driverId) return txn.driverId === scope.driverId
+  const vehicleId = scope.legacyVehicleId ?? scope.vehicleId
+  if (!vehicleId) return true
+  if (scope.legacyVehicleId && txn.driverId) return false
+  if (txn.vehicleId) return txn.vehicleId === vehicleId
+  const accountId = scope.legacyVehicleAccountId ?? scope.vehicleAccountId
+  return accountId != null && txn.accountId === accountId
+}
+
+export function scopeDriverRecords<
+  T extends DriverTxnLike,
+  L extends RentLogLike,
+  E extends DriverEntryLike,
+>(
+  input: { transactions?: T[]; logs?: L[]; entries?: E[] },
+  scope: DriverScope,
+): { transactions: T[]; logs: L[]; entries: E[] } {
+  const vehicleId = scope.legacyVehicleId ?? scope.vehicleId
+  const inScope = (row: { vehicleId?: string; driverId?: string | null }) => {
+    if (scope.driverId) return row.driverId === scope.driverId
+    if (!vehicleId) return true
+    if (scope.legacyVehicleId && row.driverId) return false
+    return row.vehicleId === vehicleId
+  }
+  return {
+    transactions: (input.transactions ?? []).filter((txn) => txnInScope(txn, scope)),
+    logs: (input.logs ?? []).filter(inScope),
+    entries: (input.entries ?? []).filter(inScope),
+  }
+}
+
+/** Effective deposit target: the driver profile's target wins over the vehicle's. */
+export function effectiveDepositTarget(
+  driver: { securityDepositTargetLkr?: number | null } | null | undefined,
+  vehicle: { securityDepositTargetLkr?: number | null } | null | undefined,
+): number | null {
+  if (driver?.securityDepositTargetLkr != null) return driver.securityDepositTargetLkr
+  return vehicle?.securityDepositTargetLkr ?? null
+}
+
+/** Plan v2 Phase 2 helpers: one driver's records, across vehicles. */
+export function forDriver<
+  T extends DriverTxnLike,
+  L extends RentLogLike,
+  E extends DriverEntryLike,
+>(
+  input: { transactions?: T[]; logs?: L[]; entries?: E[] },
+  driverId: string,
+): { transactions: T[]; logs: L[]; entries: E[] } {
+  return scopeDriverRecords(input, { driverId })
+}
+
+/** Unassigned (legacy, no driverId) records of one vehicle. */
+export function forUnassigned<
+  T extends DriverTxnLike,
+  L extends RentLogLike,
+  E extends DriverEntryLike,
+>(
+  input: { transactions?: T[]; logs?: L[]; entries?: E[] },
+  vehicleId: string,
+  vehicleAccountId?: string | null,
+): { transactions: T[]; logs: L[]; entries: E[] } {
+  return scopeDriverRecords(input, {
+    legacyVehicleId: vehicleId,
+    legacyVehicleAccountId: vehicleAccountId ?? null,
   })
 }

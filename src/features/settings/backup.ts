@@ -153,6 +153,8 @@ const TXN_CSV_COLUMNS = [
   'driverPaidLkr',
   'loanFundedLkr',
   'fundedByLoanId',
+  'driverId',
+  'vehicleId',
 ] as const
 
 const LOG_CSV_COLUMNS = [
@@ -177,6 +179,7 @@ const LOG_CSV_COLUMNS = [
   'rentCashReceivedLkr',
   'rentOffsetLkr',
   'rentReceivableLkr',
+  'driverId',
 ] as const
 
 export function transactionsToCsv(rows: Transaction[]): string {

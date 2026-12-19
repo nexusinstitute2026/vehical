@@ -1,9 +1,9 @@
 import { round2 } from '@/domain/calc'
 import { endOfMonth } from '@/lib/dates'
 import { accountCashBalances } from '@/domain/balances'
-import { driverAccountSummary, rentCashReceived, rentReceivable } from '@/domain/driverAccount'
+import { driverAccountSummary, effectiveDepositTarget, rentCashReceived, rentReceivable, scopeDriverRecords } from '@/domain/driverAccount'
 import { loanProgress } from '@/domain/loans'
-import type { Account, DriverAccountEntry, Loan, Transaction, Vehicle, VehicleLog } from '@/types/models'
+import type { Account, DriverAccountEntry, DriverProfile, Loan, Transaction, Vehicle, VehicleLog } from '@/types/models'
 
 /**
  * Phase 10 automatic data checks. Pure functions over live records; they
@@ -36,6 +36,9 @@ export type WarningKind =
   | 'loan-income-unlinked'
   | 'deposit-applied-over'
   | 'driver-paid-inconsistent'
+  | 'unknown-driver'
+  | 'driver-paid-unassigned'
+  | 'driver-two-vehicles'
 
 export interface WarningRef {
   recordType: 'log' | 'transaction' | 'driver-account' | 'loan' | 'account'
@@ -84,6 +87,7 @@ type LogLike = Pick<
   | 'linkedTransactionId'
   | 'rentCashReceivedLkr'
   | 'rentOffsetLkr'
+  | 'driverId'
 > & { deletedAt?: unknown }
 
 type TxnLike = Pick<
@@ -109,6 +113,8 @@ type TxnLike = Pick<
       | 'fundedByLoanId'
       | 'principalLkr'
       | 'interestLkr'
+      | 'driverId'
+      | 'vehicleId'
     >
   > & { deletedAt?: unknown }
 
@@ -141,16 +147,20 @@ const KIND_ORDER: WarningKind[] = [
   'loan-income-unlinked',
   'deposit-applied-over',
   'driver-paid-inconsistent',
+  'unknown-driver',
+  'driver-paid-unassigned',
+  'driver-two-vehicles',
 ]
 
 export function runDataChecks(input: {
   logs: LogLike[]
   transactions: TxnLike[]
   today: string
-  vehicles?: Pick<Vehicle, 'id' | 'plateNumber' | 'securityDepositTargetLkr' | 'isActive'>[]
+  vehicles?: (Pick<Vehicle, 'id' | 'plateNumber' | 'securityDepositTargetLkr' | 'isActive'> & Partial<Pick<Vehicle, 'accountId' | 'currentDriverId'>>)[]
+  drivers?: Pick<DriverProfile, 'id' | 'name' | 'securityDepositTargetLkr' | 'isActive'>[]
   accounts?: Pick<Account, 'id' | 'name' | 'type' | 'openingBalanceLkr' | 'openingBalanceDate'>[]
   loans?: (Pick<Loan, 'id' | 'name' | 'amountBorrowedLkr' | 'startDate' | 'repaymentType' | 'interestType' | 'monthlyInstallmentLkr' | 'dueDayOfMonth' | 'termMonths' | 'paidBeforeAppLkr' | 'isActive'> & { deletedAt?: unknown })[]
-  driverEntries?: (Pick<DriverAccountEntry, 'id' | 'vehicleId' | 'kind' | 'amountLkr' | 'businessDate' | 'accountId' | 'appliedTo'> & { deletedAt?: unknown })[]
+  driverEntries?: (Pick<DriverAccountEntry, 'id' | 'vehicleId' | 'driverId' | 'kind' | 'amountLkr' | 'businessDate' | 'accountId' | 'appliedTo'> & { deletedAt?: unknown })[]
 }): DataWarning[] {
   const logs = input.logs.filter((log) => !log.deletedAt)
   const txns = input.transactions.filter((txn) => !txn.deletedAt)
@@ -442,16 +452,37 @@ export function runDataChecks(input: {
   const dayDiff = (to: string, from: string) =>
     Math.round((Date.parse(to) - Date.parse(from)) / 86400000)
 
-  // Per-vehicle driver summary (entries/logs are vehicle-scoped; driver-paid
-  // expenses are not vehicle-scoped in the model, so with one vehicle they
-  // belong to it; with several, payable checks use the whole-business total).
   const summaryAll = driverAccountSummary({ transactions: txns.map((t) => ({ ...t, driverPaidLkr: t.driverPaidLkr ?? null })), logs, entries })
+  // Deposit below target, per driver profile (profile target wins over the
+  // vehicle target). A vehicle with no current driver keeps the old
+  // vehicle/legacy check so pre-profile deposits are still flagged once.
+  const drivers = input.drivers ?? []
+  const driverNameById = new Map(drivers.map((driver) => [driver.id, driver.name]))
+  for (const driver of drivers) {
+    if (driver.isActive === false) continue
+    const assigned = vehicles.find((vehicle) => vehicle.currentDriverId === driver.id)
+    const target = effectiveDepositTarget(driver, assigned) ?? 0
+    if (target <= 0) continue
+    const held = driverAccountSummary({
+      entries: entries.filter((entry) => entry.driverId === driver.id),
+    }).depositHeld
+    if (held < target) {
+      warnings.push({
+        id: `deposit-below-target:driver:${driver.id}:${held}:${target}`,
+        kind: 'deposit-below-target',
+        businessDate: input.today,
+        vehicleId: assigned?.id ?? null,
+        refs: [{ recordType: 'driver-account', id: driver.id, businessDate: input.today }],
+        values: { held, target, still: round2(target - held), driver: driver.name },
+      })
+    }
+  }
   for (const vehicle of vehicles) {
-    if (vehicle.isActive === false) continue
+    if (vehicle.isActive === false || vehicle.currentDriverId) continue
     const target = vehicle.securityDepositTargetLkr ?? 0
     if (target > 0) {
       const held = driverAccountSummary({
-        entries: entries.filter((e) => e.vehicleId === vehicle.id),
+        entries: entries.filter((e) => e.vehicleId === vehicle.id && !e.driverId),
       }).depositHeld
       if (held < target) {
         warnings.push({
@@ -465,15 +496,54 @@ export function runDataChecks(input: {
       }
     }
   }
-  if (summaryAll.payableOwed < 0) {
+  // Offset/settlement over what is owed, checked per driver (and per
+  // vehicle legacy slice) so one driver's money cannot hide another's.
+  const payableScopes: { label: string; vehicleId: string | null; summary: ReturnType<typeof driverAccountSummary> }[] = []
+  for (const driver of drivers) {
+    payableScopes.push({
+      label: driver.name,
+      vehicleId: vehicles.find((v) => v.currentDriverId === driver.id)?.id ?? null,
+      summary: driverAccountSummary(
+        scopeDriverRecords(
+          { transactions: txns.map((t) => ({ ...t, driverPaidLkr: t.driverPaidLkr ?? null })), logs, entries },
+          { driverId: driver.id },
+        ),
+      ),
+    })
+  }
+  for (const vehicle of vehicles) {
+    payableScopes.push({
+      label: vehicle.plateNumber,
+      vehicleId: vehicle.id,
+      summary: driverAccountSummary(
+        scopeDriverRecords(
+          { transactions: txns.map((t) => ({ ...t, driverPaidLkr: t.driverPaidLkr ?? null })), logs, entries },
+          { legacyVehicleId: vehicle.id, legacyVehicleAccountId: vehicle.accountId ?? null },
+        ),
+      ),
+    })
+  }
+  if (payableScopes.length === 0 && summaryAll.payableOwed < 0) {
     warnings.push({
       id: `offset-exceeds-owed:${summaryAll.payableOwed}`,
       kind: 'offset-exceeds-owed',
       businessDate: input.today,
-      vehicleId: vehicles[0]?.id ?? null,
+      vehicleId: null,
       refs: [{ recordType: 'driver-account', id: 'driver-account', businessDate: input.today }],
       values: { amount: round2(-summaryAll.payableOwed) },
     })
+  }
+  for (const scope of payableScopes) {
+    if (scope.summary.payableOwed < 0) {
+      warnings.push({
+        id: `offset-exceeds-owed:${scope.label}:${scope.summary.payableOwed}`,
+        kind: 'offset-exceeds-owed',
+        businessDate: input.today,
+        vehicleId: scope.vehicleId,
+        refs: [{ recordType: 'driver-account', id: 'driver-account', businessDate: input.today }],
+        values: { amount: round2(-scope.summary.payableOwed), driver: scope.label },
+      })
+    }
   }
   if (summaryAll.depositHeld < 0) {
     warnings.push({
@@ -494,7 +564,7 @@ export function runDataChecks(input: {
         businessDate: log.businessDate,
         vehicleId: log.vehicleId,
         refs: [{ recordType: 'log', id: log.id, businessDate: log.businessDate }],
-        values: { amount: receivable, days: dayDiff(input.today, log.businessDate) },
+        values: { amount: receivable, days: dayDiff(input.today, log.businessDate), driver: log.driverId ? (driverNameById.get(log.driverId) ?? '') : '' },
       })
     }
   }
@@ -583,6 +653,49 @@ export function runDataChecks(input: {
           kind: 'negative-cash-balance', businessDate: input.today, vehicleId: null,
           refs: [{ recordType: 'account', id: row.accountId, businessDate: input.today }],
           values: { amount: row.balance, name: row.name },
+        })
+      }
+    }
+  }
+
+  // Plan v2 Phase 4 driver-profile checks (only when profiles are loaded).
+  if (drivers.length > 0) {
+    const known = new Set(drivers.map((d) => d.id))
+    const stamped: { driverId: string; ref: WarningRef; vehicleId: string | null }[] = []
+    for (const log of logs) if (log.driverId) stamped.push({ driverId: log.driverId, ref: { recordType: 'log', id: log.id, businessDate: log.businessDate }, vehicleId: log.vehicleId })
+    for (const txn of txns) if (txn.driverId) stamped.push({ driverId: txn.driverId, ref: { recordType: 'transaction', id: txn.id, businessDate: txn.businessDate }, vehicleId: txn.vehicleId ?? null })
+    for (const entry of entries) if (entry.driverId) stamped.push({ driverId: entry.driverId, ref: { recordType: 'driver-account', id: entry.id, businessDate: entry.businessDate }, vehicleId: entry.vehicleId })
+    for (const row of stamped) {
+      if (!known.has(row.driverId)) {
+        warnings.push({
+          id: `unknown-driver:${row.ref.recordType}:${row.ref.id}:${row.driverId}`,
+          kind: 'unknown-driver', businessDate: row.ref.businessDate, vehicleId: row.vehicleId,
+          refs: [row.ref], values: { driver: row.driverId },
+        })
+      }
+    }
+    for (const txn of txns) {
+      if (txn.type === 'expense' && (txn.driverPaidLkr ?? 0) > 0 && (!txn.driverId || !txn.vehicleId)) {
+        warnings.push({
+          id: `driver-paid-unassigned:${txn.id}`,
+          kind: 'driver-paid-unassigned', businessDate: txn.businessDate, vehicleId: txn.vehicleId ?? null,
+          refs: [{ recordType: 'transaction', id: txn.id, businessDate: txn.businessDate }],
+          values: { amount: txn.driverPaidLkr ?? 0, category: txn.category },
+        })
+      }
+    }
+    const byDriver = new Map<string, string[]>()
+    for (const vehicle of vehicles) {
+      if (vehicle.isActive === false || !vehicle.currentDriverId) continue
+      byDriver.set(vehicle.currentDriverId, [...(byDriver.get(vehicle.currentDriverId) ?? []), vehicle.plateNumber])
+    }
+    for (const [driverId, plates] of byDriver) {
+      if (plates.length > 1) {
+        warnings.push({
+          id: `driver-two-vehicles:${driverId}:${plates.join(',')}`,
+          kind: 'driver-two-vehicles', businessDate: input.today, vehicleId: null,
+          refs: [{ recordType: 'driver-account', id: driverId, businessDate: input.today }],
+          values: { driver: driverNameById.get(driverId) ?? driverId, vehicles: plates.join(', ') },
         })
       }
     }

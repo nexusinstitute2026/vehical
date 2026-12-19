@@ -116,6 +116,33 @@ export function DriversSection({
     }
   }
 
+  async function copyVehicleTarget(driver: DriverProfile, amount: number) {
+    setBanner(null)
+    setBusyId(driver.id)
+    try {
+      await updateDriver(
+        driver.id,
+        {
+          name: driver.name,
+          phone: driver.phone,
+          notes: driver.notes,
+          securityDepositTargetLkr: amount,
+          isActive: driver.isActive !== false,
+        },
+        profile.uid,
+      )
+      setBanner({ tone: 'success', text: t('settings.copyVehicleTargetDone') })
+      query.reload()
+    } catch (reason) {
+      setBanner({
+        tone: 'error',
+        text: t(errorMessageKey(reason, 'settings.driverError')),
+      })
+    } finally {
+      setBusyId(null)
+    }
+  }
+
   async function toggle(driver: DriverProfile) {
     setBanner(null)
     setBusyId(driver.id)
@@ -270,6 +297,34 @@ export function DriversSection({
                       </p>
                     </div>
                     <div className="flex flex-wrap gap-2">
+                      {driver.securityDepositTargetLkr == null &&
+                        assigned.find(
+                          (vehicle) => (vehicle.securityDepositTargetLkr ?? 0) > 0,
+                        ) && (
+                          <button
+                            type="button"
+                            className="btn-secondary min-h-10 px-3"
+                            disabled={busyId === driver.id}
+                            onClick={() =>
+                              void copyVehicleTarget(
+                                driver,
+                                assigned.find(
+                                  (vehicle) =>
+                                    (vehicle.securityDepositTargetLkr ?? 0) > 0,
+                                )!.securityDepositTargetLkr!,
+                              )
+                            }
+                          >
+                            {t('settings.copyVehicleTarget', {
+                              amount: formatLkr(
+                                assigned.find(
+                                  (vehicle) =>
+                                    (vehicle.securityDepositTargetLkr ?? 0) > 0,
+                                )!.securityDepositTargetLkr!,
+                              ),
+                            })}
+                          </button>
+                        )}
                       <button
                         type="button"
                         className="btn-secondary min-h-10 px-3"

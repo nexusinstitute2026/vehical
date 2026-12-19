@@ -6,13 +6,14 @@ import {
   getDocs,
   query,
   updateDoc,
+  writeBatch,
   where,
   type QueryDocumentSnapshot,
 } from 'firebase/firestore'
 import { getDb } from '@/lib/firebase'
 import { AppError } from '@/lib/errors'
 import { round2 } from '@/domain/calc'
-import { validateDriverEntry } from '@/domain/driverAccount'
+import { scopeDriverRecords, validateDriverEntry } from '@/domain/driverAccount'
 import type { DriverEntryInput } from '@/domain/schemas'
 import { serverNow } from '@/services/users'
 import { writeAudit } from '@/services/audit'
@@ -29,6 +30,7 @@ function mapEntry(snap: QueryDocumentSnapshot): DriverAccountEntry {
 function entryFields(input: DriverEntryInput) {
   return {
     vehicleId: input.vehicleId,
+    driverId: input.driverId?.trim() ? input.driverId.trim() : null,
     kind: input.kind,
     amountLkr: round2(input.amountLkr),
     businessDate: input.businessDate,
@@ -73,16 +75,29 @@ async function assertEntryAllowed(
   input: DriverEntryInput,
   excludeEntryId: string | null,
 ): Promise<void> {
-  const [transactions, logs, entries] = await Promise.all([
+  const [transactions, logs, entries, vehicleSnap] = await Promise.all([
     listLedgerTransactions({ from: null, to: null }),
-    listVehicleLogs({ from: null, to: null }, input.vehicleId),
-    listDriverEntries(input.vehicleId),
+    listVehicleLogs({ from: null, to: null }),
+    listDriverEntries(),
+    getDoc(doc(getDb(), 'vehicles', input.vehicleId)),
   ])
-  const problem = validateDriverEntry(entryFields(input), {
-    transactions,
-    logs,
-    entries: entries.filter((entry) => entry.id !== excludeEntryId),
-  })
+  const vehicleAccountId = vehicleSnap.exists()
+    ? ((vehicleSnap.data() as { accountId?: string }).accountId ?? null)
+    : null
+  // Ceilings are per driver when a profile is stamped; a legacy (unstamped)
+  // entry is checked against the vehicle's legacy slice only, so one
+  // driver's deposit can never settle another driver's balance.
+  const context = scopeDriverRecords(
+    {
+      transactions,
+      logs,
+      entries: entries.filter((entry) => entry.id !== excludeEntryId),
+    },
+    input.driverId
+      ? { driverId: input.driverId }
+      : { legacyVehicleId: input.vehicleId, legacyVehicleAccountId: vehicleAccountId },
+  )
+  const problem = validateDriverEntry(entryFields(input), context)
   if (!problem) return
   const code =
     problem.code === 'settlement_exceeds_owed'
@@ -97,6 +112,8 @@ export async function createDriverEntry(
   input: DriverEntryInput,
   actorUid: string,
 ): Promise<string> {
+  // Plan v2 Phase 2: new entries must belong to a driver profile.
+  if (!input.driverId) throw new AppError('invalid', 'driver_required')
   await assertEntryAllowed(input, null)
   const fields = entryFields(input)
   const ref = await addDoc(collection(getDb(), ENTRIES), {
@@ -123,8 +140,11 @@ export async function updateDriverEntry(
 ): Promise<void> {
   const existing = await getDriverEntry(id)
   if (!existing || existing.deletedAt) throw new AppError('not_found')
-  await assertEntryAllowed(input, id)
-  const fields = entryFields(input)
+  // Editing never silently assigns: keep the entry's driver unless the
+  // caller explicitly passes one (Phase 4 assign is the explicit path).
+  const effective = { ...input, driverId: input.driverId ?? existing.driverId ?? null }
+  await assertEntryAllowed(effective, id)
+  const fields = entryFields(effective)
   await updateDoc(doc(getDb(), ENTRIES, id), {
     ...fields,
     updatedAt: serverNow(),
@@ -157,4 +177,106 @@ export async function softDeleteDriverEntry(
     docId: id,
     before: existing,
   })
+}
+
+export interface LegacyAssignCounts {
+  entries: number
+  logs: number
+  transactions: number
+  total: number
+}
+
+/**
+ * Legacy (pre-profile) records of one vehicle that can be stamped with a
+ * driver: unstamped entries/logs of the vehicle, plus unstamped
+ * driver-paid expenses on the vehicle's account. Preview counts only —
+ * nothing is assigned until assignLegacyToDriver is called explicitly.
+ */
+export async function countLegacyUnassigned(
+  vehicleId: string,
+  vehicleAccountId: string,
+): Promise<LegacyAssignCounts> {
+  const [entries, logs, transactions] = await Promise.all([
+    listDriverEntries(vehicleId),
+    listVehicleLogs({ from: null, to: null }, vehicleId),
+    listLedgerTransactions({ from: null, to: null }),
+  ])
+  const entryCount = entries.filter((entry) => !entry.driverId).length
+  const logCount = logs.filter((log) => !log.driverId).length
+  const txnCount = transactions.filter(
+    (txn) =>
+      !txn.driverId &&
+      txn.type === 'expense' &&
+      (txn.driverPaidLkr ?? 0) > 0 &&
+      (txn.vehicleId === vehicleId || (!txn.vehicleId && txn.accountId === vehicleAccountId)),
+  ).length
+  return {
+    entries: entryCount,
+    logs: logCount,
+    transactions: txnCount,
+    total: entryCount + logCount + txnCount,
+  }
+}
+
+/**
+ * Stamp every legacy record of the vehicle with the chosen driver profile.
+ * Explicit admin/manager action only (UI confirms with counts first);
+ * audited. Linked rent transactions follow their log's driver.
+ */
+export async function assignLegacyToDriver(
+  vehicleId: string,
+  vehicleAccountId: string,
+  driverId: string,
+  actorUid: string,
+): Promise<LegacyAssignCounts> {
+  const db = getDb()
+  const [entries, logs, transactions] = await Promise.all([
+    listDriverEntries(vehicleId),
+    listVehicleLogs({ from: null, to: null }, vehicleId),
+    listLedgerTransactions({ from: null, to: null }),
+  ])
+  const legacyEntries = entries.filter((entry) => !entry.driverId)
+  const legacyLogs = logs.filter((log) => !log.driverId)
+  const legacyTxns = transactions.filter(
+    (txn) =>
+      !txn.driverId &&
+      ((txn.type === 'expense' &&
+        (txn.driverPaidLkr ?? 0) > 0 &&
+        (txn.vehicleId === vehicleId ||
+          (!txn.vehicleId && txn.accountId === vehicleAccountId))) ||
+        (txn.linkedVehicleLogId != null &&
+          legacyLogs.some((log) => log.id === txn.linkedVehicleLogId))),
+  )
+  const counts: LegacyAssignCounts = {
+    entries: legacyEntries.length,
+    logs: legacyLogs.length,
+    transactions: legacyTxns.filter((txn) => txn.type === 'expense').length,
+    total: 0,
+  }
+  counts.total = counts.entries + counts.logs + counts.transactions
+
+  const updates: { collection: string; id: string }[] = [
+    ...legacyEntries.map((row) => ({ collection: ENTRIES, id: row.id })),
+    ...legacyLogs.map((row) => ({ collection: 'vehicleLogs', id: row.id })),
+    ...legacyTxns.map((row) => ({ collection: 'transactions', id: row.id })),
+  ]
+  for (let i = 0; i < updates.length; i += 400) {
+    const batch = writeBatch(db)
+    for (const row of updates.slice(i, i + 400)) {
+      batch.update(doc(db, row.collection, row.id), {
+        driverId,
+        ...(row.collection === 'transactions' ? { vehicleId } : {}),
+        updatedAt: serverNow(),
+      })
+    }
+    await batch.commit()
+  }
+  await writeAudit({
+    actorUid,
+    action: 'driverAccount.assignLegacy',
+    collection: ENTRIES,
+    docId: vehicleId,
+    after: { vehicleId, driverId, counts },
+  })
+  return counts
 }

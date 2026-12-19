@@ -81,8 +81,8 @@ service cloud.firestore {
         && (cash == null ? 0 : cash) + (offset == null ? 0 : offset) <= data.vehicleRentLkr + 0.01;
     }
 
-    // Driver Profiles: optional id reference. Absent/null = none/legacy;
-    // when present a short id string.
+    // Driver Profiles: optional driver/vehicle stamps. Absent/null = legacy
+    // vehicle-scoped record; when present a short id string.
     function optId(value) {
       return value == null
         || (value is string && value.size() > 0 && value.size() <= 128);
@@ -103,6 +103,7 @@ service cloud.firestore {
         && data.createdBy is string
         && data.createdBy.size() > 0
         && (data.linkedTransactionId == null || data.linkedTransactionId is string)
+        && optId(data.get('driverId', null))
         && validRentSettlement(data);
     }
 
@@ -177,6 +178,9 @@ service cloud.firestore {
         && data.get('driverPaidLkr', null) == null
         && data.get('loanFundedLkr', null) == null
         && data.get('fundedByLoanId', null) == null
+        && data.get('driverId', null) == log.get('driverId', null)
+        && (data.get('vehicleId', null) == null
+            || data.get('vehicleId', null) == log.vehicleId)
         && (cash == null
             || cash == (logCash == null
                 ? (log.status == 'received' ? data.amountLkr : 0)
@@ -207,6 +211,18 @@ service cloud.firestore {
         && data.createdBy is string
         && data.createdBy.size() > 0
         && (data.linkedVehicleLogId == null || data.linkedVehicleLogId is string)
+        && optId(data.get('driverId', null))
+        && optId(data.get('vehicleId', null))
+        // driverId stamps a driver-paid expense, or the rent income linked
+        // to that driver's daily log. Nothing else may carry one.
+        && (data.get('driverId', null) == null
+            || (data.type == 'expense'
+                && data.get('driverPaidLkr', null) is number
+                && data.get('driverPaidLkr', null) > 0)
+            || (data.type == 'income' && data.linkedVehicleLogId != null))
+        && (data.get('vehicleId', null) == null
+            || data.type == 'expense'
+            || (data.type == 'income' && data.linkedVehicleLogId != null))
         && validRepaymentSplit(data)
         && validLoanLink(data)
         && validCashFields(data);
@@ -418,6 +434,18 @@ service cloud.firestore {
         && getAfter(logPath).data.linkedTransactionId != txnId;
     }
 
+    // Plan v2 Phase 4: assigning old records (driverId absent/null -> a
+    // driver) is admin-only, and the assign write may only touch
+    // driverId/vehicleId/updatedAt. Ordinary edits that keep driverId
+    // unchanged are unaffected.
+    function assignDriverAdminOnly() {
+      return resource.data.get('driverId', null) != null
+        || request.resource.data.get('driverId', null) == null
+        || (isAdmin()
+            && request.resource.data.diff(resource.data).affectedKeys()
+                .hasOnly(['driverId', 'vehicleId', 'updatedAt']));
+    }
+
     function driverLogPairingValid(logId, data) {
       return data.vehicleRentLkr > 0
         ? (data.linkedTransactionId == logId + '_tx'
@@ -436,6 +464,7 @@ service cloud.firestore {
       return data.vehicleId is string
         && data.vehicleId.size() > 0
         && data.vehicleId.size() <= 128
+        && optId(data.get('driverId', null))
         && data.kind in ['deposit_received', 'deposit_returned', 'deposit_applied',
             'cash_settlement', 'opening_owed_to_driver', 'opening_driver_owes',
             'opening_deposit_held', 'adjustment_owed_to_driver',
@@ -500,9 +529,9 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // Driver Profiles (Plan v2 Phase 1): one profile per person. Manager
-    // reads, admin writes; the driver role gets no access, so the deposit
-    // target on the profile is never visible to a driver login.
+    // Driver Profiles: one profile per person. Manager reads, admin writes;
+    // the driver role gets no access, so the deposit target on the profile
+    // is never visible to a driver login.
     function driverProfileShape(data) {
       let phone = data.get('phone', '');
       let target = data.get('securityDepositTargetLkr', null);
@@ -566,9 +595,12 @@ service cloud.firestore {
             && request.resource.data.source == 'app'
             && request.resource.data.includeInAccountsLedger == true
             && driverLogSettlementClean(request.resource.data)
+            && (request.resource.data.get('driverId', null) == null
+                || request.resource.data.get('driverId', null)
+                    == get(/databases/$(database)/documents/vehicles/$(request.resource.data.vehicleId)).data.get('currentDriverId', null))
             && driverLogPairingValid(logId, request.resource.data));
 
-      allow update: if resetMarkerAdminOnly() && ((isManager() && validLogUpdate(request.resource.data))
+      allow update: if resetMarkerAdminOnly() && assignDriverAdminOnly() && ((isManager() && validLogUpdate(request.resource.data))
         || (isDriver()
             && validLogUpdate(request.resource.data)
             && driverOwnsVehicle(resource.data.vehicleId)
@@ -582,6 +614,8 @@ service cloud.firestore {
             && request.resource.data.deletedAt == null
             && request.resource.data.includeInAccountsLedger == true
             && request.time < resource.data.createdAt + duration.value(12, 'h')
+            && request.resource.data.get('driverId', null)
+                == resource.data.get('driverId', null)
             && (driverLogSettlementClean(request.resource.data)
                 || request.resource.data.get('rentOffsetLkr', null)
                     == resource.data.get('rentOffsetLkr', null))
@@ -605,6 +639,7 @@ service cloud.firestore {
         || driverRentTxnCreate(txnId);
 
       allow update: if resetMarkerAdminOnly()
+        && assignDriverAdminOnly()
         && ((isManager() && validTxnUpdate(request.resource.data))
         || driverRentTxnUpdate(txnId)
         || driverRentTxnRetire(txnId));
@@ -672,6 +707,7 @@ service cloud.firestore {
         && noResetMarkerOnCreate(request.resource.data);
 
       allow update: if resetMarkerAdminOnly()
+        && assignDriverAdminOnly()
         && isManager()
         && driverEntryShape(request.resource.data);
 

@@ -41,7 +41,8 @@ import { listReminders } from '@/services/reminders'
 import { listLedgerTransactions, listTransactionsInRange } from '@/services/transactions'
 import { listVehicleLogs } from '@/services/vehicleLogs'
 import { listDriverEntries } from '@/services/driverAccount'
-import type { Account, Loan, Reminder, Transaction, Vehicle, VehicleLog } from '@/types/models'
+import { listDrivers } from '@/services/drivers'
+import type { Account, DriverProfile, Loan, Reminder, Transaction, Vehicle, VehicleLog } from '@/types/models'
 
 const EMPTY_ACCOUNTS: Account[] = []
 const EMPTY_TXNS: Transaction[] = []
@@ -49,6 +50,7 @@ const EMPTY_LOGS: VehicleLog[] = []
 const EMPTY_VEHICLES: Vehicle[] = []
 const EMPTY_LOANS: Loan[] = []
 const EMPTY_REMINDERS: Reminder[] = []
+const EMPTY_DRIVERS: DriverProfile[] = []
 
 const COLORS = {
   earned: '#003323',
@@ -180,6 +182,7 @@ export function DashboardPage() {
       allTransactions,
       allLogs,
       driverEntries,
+      drivers,
     ] = await Promise.all([
       listAccounts(true),
       listLedgerTransactions(range),
@@ -197,6 +200,7 @@ export function DashboardPage() {
       listTransactionsInRange({ from: null, to: null }),
       listVehicleLogs({ from: null, to: null }),
       listDriverEntries(),
+      listDrivers(true),
     ])
     return {
       accounts,
@@ -210,6 +214,7 @@ export function DashboardPage() {
       allTransactions,
       allLogs,
       driverEntries,
+      drivers,
     }
     // range/currentMonthRange are recreated each render; their fields are the inputs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -273,9 +278,10 @@ export function DashboardPage() {
         activeVehicleIds: vehicles.filter((v) => v.isActive !== false).map((v) => v.id),
         today,
         vehicles,
+        drivers: query.data?.drivers ?? EMPTY_DRIVERS,
         driverEntries: query.data?.driverEntries ?? [],
       }),
-    [loans, allTransactions, allLogs, vehicles, today, query.data?.driverEntries],
+    [loans, allTransactions, allLogs, vehicles, today, query.data?.driverEntries, query.data?.drivers],
   )
   const loanAutos = autos.filter((item) => item.kind === 'loan')
   // Phase 5 three numbers: cash balance (today, all records), business

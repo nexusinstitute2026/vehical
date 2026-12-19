@@ -28,6 +28,7 @@ import { formatLkr, formatNumber } from '@/lib/format'
 import { useI18n, type MessageKey } from '@/lib/i18n'
 import { listVehicles } from '@/services/catalog'
 import { listDriverEntries } from '@/services/driverAccount'
+import { listDrivers } from '@/services/drivers'
 import { listLoans } from '@/services/loans'
 import {
   completeReminder,
@@ -48,7 +49,7 @@ import type {
   ReminderType,
   Transaction,
   Vehicle,
-  VehicleLog,
+  DriverProfile, VehicleLog,
   DriverAccountEntry,
 } from '@/types/models'
 
@@ -60,6 +61,7 @@ const EMPTY_LOANS: Loan[] = []
 const EMPTY_TXNS: Transaction[] = []
 const EMPTY_LOGS: VehicleLog[] = []
 const EMPTY_ENTRIES: DriverAccountEntry[] = []
+const EMPTY_DRIVERS: DriverProfile[] = []
 
 const REMINDER_TYPES: ReminderType[] = [
   'insurance',
@@ -649,14 +651,14 @@ function AutoCard({ item, plate }: { item: AutoReminder; plate: string | null })
       held: formatLkr(item.heldLkr),
       target: formatLkr(item.targetLkr),
     })
-    detail = plate ?? ''
+    detail = [plate, item.driverName].filter(Boolean).join(' · ')
     action = { to: '/driver-account', label: t('reminders.openDriverAccount') }
   } else if (item.kind === 'driver-owes-old') {
     title = t('reminders.autoDriverOwes', {
       amount: formatLkr(item.amountLkr),
       days: item.daysOld,
     })
-    detail = plate ?? ''
+    detail = [plate, item.driverName].filter(Boolean).join(' · ')
     action = { to: '/driver-account', label: t('reminders.openDriverAccount') }
   } else if (item.kind === 'flexible-loan-quiet') {
     title = t('reminders.autoFlexibleQuiet', {
@@ -743,15 +745,16 @@ export function RemindersPage() {
   const [deleting, setDeleting] = useState(false)
 
   const query = useAsyncData(async () => {
-    const [reminders, vehicles, loans, transactions, logs, driverEntries] = await Promise.all([
+    const [reminders, vehicles, loans, transactions, logs, driverEntries, drivers] = await Promise.all([
       listReminders(),
       listVehicles(true),
       listLoans(),
       listTransactionsInRange({ from: null, to: null }),
       listVehicleLogs({ from: null, to: null }),
       listDriverEntries(),
+      listDrivers(true),
     ])
-    return { reminders, vehicles, loans, transactions, logs, driverEntries }
+    return { reminders, vehicles, loans, transactions, logs, driverEntries, drivers }
   }, [])
 
   const reminders = query.data?.reminders ?? EMPTY_REMINDERS
@@ -760,6 +763,7 @@ export function RemindersPage() {
   const transactions = query.data?.transactions ?? EMPTY_TXNS
   const logs = query.data?.logs ?? EMPTY_LOGS
   const driverEntries = query.data?.driverEntries ?? EMPTY_ENTRIES
+  const drivers = query.data?.drivers ?? EMPTY_DRIVERS
 
   const plateById = useMemo(() => {
     const map = new Map<string, string>()
@@ -780,9 +784,10 @@ export function RemindersPage() {
         activeVehicleIds: vehicles.filter((v) => v.isActive !== false).map((v) => v.id),
         today,
         vehicles,
+        drivers,
         driverEntries,
       }),
-    [loans, transactions, logs, vehicles, today, driverEntries],
+    [loans, transactions, logs, vehicles, drivers, today, driverEntries],
   )
 
   const attention = evaluated.filter(

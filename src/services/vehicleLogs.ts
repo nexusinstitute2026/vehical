@@ -21,7 +21,7 @@ import { getRates } from '@/services/settings'
 import { serverNow } from '@/services/users'
 import { writeAudit } from '@/services/audit'
 import { linkedTransactionIdFor, listLedgerTransactions } from '@/services/transactions'
-import { driverPayableOwed, resolveRentSettlement } from '@/domain/driverAccount'
+import { driverPayableOwed, resolveRentSettlement, scopeDriverRecords } from '@/domain/driverAccount'
 import type {
   RateSnapshot,
   Transaction,
@@ -191,6 +191,33 @@ export async function saveVehicleLog(
     : snapshotFrom(await getRates())
   const economics = calculateDriverEconomics(resolution.dayKm, rent, rates)
 
+  // Driver Profiles: stamp who drove this day. An explicit admin/manager
+  // choice wins; editing keeps the stamped driver; a new entry defaults to
+  // the vehicle's currently assigned profile. A driver-role edit can never
+  // move a day to another driver.
+  let driverId: string | null
+  if (!actor.allowManual) {
+    if (existing) {
+      driverId = existing.driverId ?? null
+    } else if (input.driverId !== undefined) {
+      driverId = input.driverId ?? null
+    } else {
+      const vehicleSnap = await getDoc(doc(db, 'vehicles', input.vehicleId))
+      driverId = vehicleSnap.exists()
+        ? ((vehicleSnap.data() as { currentDriverId?: string | null }).currentDriverId ?? null)
+        : null
+    }
+  } else if (input.driverId !== undefined) {
+    driverId = input.driverId ?? null
+  } else if (existing) {
+    driverId = existing.driverId ?? null
+  } else {
+    const vehicleSnap = await getDoc(doc(db, 'vehicles', input.vehicleId))
+    driverId = vehicleSnap.exists()
+      ? ((vehicleSnap.data() as { currentDriverId?: string | null }).currentDriverId ?? null)
+      : null
+  }
+
   // Phase 2 rent settlement: cash / deducted from money owed to the driver /
   // not paid yet. Only admin/manager may set an offset; a driver edit keeps
   // any settlement a manager already recorded. Income stays the full rent;
@@ -219,22 +246,27 @@ export async function saveVehicleLog(
     // rent never count towards what an offset may use.
     const [allTxns, allLogs, entrySnap] = await Promise.all([
       listLedgerTransactions({ from: null, to: null }),
-      listVehicleLogs({ from: null, to: null }, input.vehicleId),
+      listVehicleLogs({ from: null, to: null }),
       getDocs(
-        query(
-          collection(db, 'driverAccountEntries'),
-          where('deletedAt', '==', null),
-          where('vehicleId', '==', input.vehicleId),
-        ),
+        query(collection(db, 'driverAccountEntries'), where('deletedAt', '==', null)),
       ),
     ])
-    const available = driverPayableOwed({
-      transactions: allTxns,
-      logs: allLogs.filter((log) => log.id !== existing?.id),
-      entries: entrySnap.docs.map(
-        (d) => ({ id: d.id, ...(d.data() as Omit<DriverAccountEntry, 'id'>) }),
+    // Offset ceiling is THIS driver's payable balance (legacy slice when
+    // the day has no driver stamped), never another driver's money.
+    const available = driverPayableOwed(
+      scopeDriverRecords(
+        {
+          transactions: allTxns,
+          logs: allLogs.filter((log) => log.id !== existing?.id),
+          entries: entrySnap.docs.map(
+            (d) => ({ id: d.id, ...(d.data() as Omit<DriverAccountEntry, 'id'>) }),
+          ),
+        },
+        driverId
+          ? { driverId }
+          : { legacyVehicleId: input.vehicleId, legacyVehicleAccountId: input.accountId },
       ),
-    })
+    )
     if (settlement.rentOffsetLkr > available + 0.01) {
       throw new AppError(
         'offset_exceeds_owed',
@@ -268,6 +300,7 @@ export async function saveVehicleLog(
   const fields: LogWrite['fields'] = {
     businessDate: input.businessDate,
     vehicleId: input.vehicleId,
+    driverId,
     accountId: input.accountId,
     status: effectiveStatus,
     vehicleRentLkr: rent,
@@ -317,6 +350,8 @@ export async function saveVehicleLog(
       netImpactLkr: rent,
       cashImpactLkr: settlement.rentCashReceivedLkr,
       driverPaidLkr: null,
+      driverId,
+      vehicleId: input.vehicleId,
       loanFundedLkr: null,
       fundedByLoanId: null,
       loanId: null,

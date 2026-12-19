@@ -126,6 +126,8 @@ npx --yes firebase-tools deploy --only hosting,firestore:rules,firestore:indexes
 - Direct Google Sheets API sync, custom claims, and summary rollups are later-phase items and not built.
 - `xlsx` (SheetJS) 0.18.5 from npm is used for parsing; if the project later requires SheetJS's patched CDN builds, swap the dependency source without touching the engine API.
 
-## Driver Account, flexible loans, Home three numbers
+## Driver Account, Driver Profiles, flexible loans, Home three numbers
 
 See [docs/DRIVER-ACCOUNT-AND-LOANS.md](docs/DRIVER-ACCOUNT-AND-LOANS.md) for the owner guide: who-paid expenses, rent cash/deduct/pending, security deposit, flexible loans, opening-balance semantics, checks/reminders, backup/reset, rollback, and the opening-data checklist.
+
+**Driver Profiles:** `drivers` collection (name, phone, optional notes, optional per-driver deposit target, `isActive`); `vehicles.currentDriverId` assigns the current driver (legacy `driverName`/`driverPhone` kept as display fallback and synced on assignment). New `driverAccountEntries`, `vehicleLogs`, and driver-paid expense `transactions` are stamped with `driverId` (transactions also `vehicleId`), so deposit/arrears/repair-owed and offset/settlement ceilings are per driver. Records without `driverId` are legacy vehicle-scoped: they count once in Home totals and can be bulk-assigned to a profile from the Driver Account page (preview + confirm, audited, never automatic). Effective deposit target = profile target if set, else vehicle target. Driver role cannot read/write profiles or the Driver Account. Backup includes `drivers`; reset keeps profiles (settings-like) and removes business entries.

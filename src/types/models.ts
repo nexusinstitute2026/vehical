@@ -131,6 +131,8 @@ export interface VehicleLog extends BaseDoc {
   id: string
   businessDate: string
   vehicleId: string
+  /** Driver who drove this day; absent/null on legacy logs. */
+  driverId?: string | null
   accountId: string
   status: LogStatus
   vehicleRentLkr: number
@@ -189,6 +191,10 @@ export interface Transaction extends BaseDoc {
   /** Part paid directly by a lender; always paired with fundedByLoanId. */
   loanFundedLkr?: number | null
   fundedByLoanId?: string | null
+  /** Driver who paid part of this expense (or rent driver on linked income). */
+  driverId?: string | null
+  /** Vehicle a driver-paid expense belongs to, when known. */
+  vehicleId?: string | null
   notes: string
   proofUrl: string | null
   proofStoragePath: string | null
@@ -251,6 +257,8 @@ export type DriverAccountEntryKind =
 export interface DriverAccountEntry extends BaseDoc {
   id: string
   vehicleId: string
+  /** Driver this entry belongs to; absent/null on legacy entries. */
+  driverId?: string | null
   kind: DriverAccountEntryKind
   amountLkr: number
   businessDate: string

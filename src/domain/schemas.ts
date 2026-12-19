@@ -14,6 +14,7 @@ export const vehicleLogInputSchema = z
   .object({
     businessDate,
     vehicleId: z.string().min(1),
+    driverId: z.string().trim().min(1).max(128).nullable().optional(),
     accountId: z.string().min(1),
     status: z.enum(['received', 'pending', 'repair_day', 'leave']),
     vehicleRentLkr: z.number().min(0).max(10_000_000),
@@ -67,6 +68,8 @@ export const transactionInputSchema = z
     driverPaidLkr: z.number().min(0).max(100_000_000).nullable().optional(),
     loanFundedLkr: z.number().min(0).max(100_000_000).nullable().optional(),
     fundedByLoanId: z.string().trim().min(1).max(128).nullable().optional(),
+    driverId: z.string().trim().min(1).max(128).nullable().optional(),
+    vehicleId: z.string().trim().min(1).max(128).nullable().optional(),
     notes: z.string().max(2000),
     proofUrl: optionalUrl.nullable(),
     proofStoragePath: z.string().nullable(),
@@ -105,6 +108,12 @@ export const transactionInputSchema = z
       if (cash === null || cash > 0 || Math.abs(total - value.amountLkr) > 0.01) {
         ctx.addIssue({ code: 'custom', path: ['cashImpactLkr'], message: 'Driver paid + business cash + loan funded must equal the amount.' })
       }
+    }
+    if (value.driverId && !(value.type === 'expense' && (value.driverPaidLkr ?? 0) > 0)) {
+      ctx.addIssue({ code: 'custom', path: ['driverId'], message: 'A driver can only be set on an expense the driver paid part of.' })
+    }
+    if (value.vehicleId && value.type !== 'expense') {
+      ctx.addIssue({ code: 'custom', path: ['vehicleId'], message: 'Vehicle is for expenses only.' })
     }
     if (interest !== null && interest > value.amountLkr) {
       ctx.addIssue({
@@ -297,6 +306,7 @@ export const CASH_DRIVER_ENTRY_KINDS = [
 export const driverEntryInputSchema = z
   .object({
     vehicleId: z.string().trim().min(1).max(128),
+    driverId: z.string().trim().min(1).max(128).nullable().optional(),
     kind: z.enum(DRIVER_ENTRY_KINDS),
     amountLkr: z.number().positive().max(100_000_000),
     businessDate,

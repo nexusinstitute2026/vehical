@@ -14,7 +14,9 @@ import { useAsyncData } from '@/hooks/useAsync'
 import {
   driverAccountSummary,
   driverStatement,
+  effectiveDepositTarget,
   rentReceivable,
+  scopeDriverRecords,
   type DriverEntryKind,
 } from '@/domain/driverAccount'
 import {
@@ -28,7 +30,9 @@ import { AppError } from '@/lib/errors'
 import { formatLkr, formatSignedLkr } from '@/lib/format'
 import { useI18n, type MessageKey } from '@/lib/i18n'
 import { listAccounts, listVehicles } from '@/services/catalog'
+import { listDrivers } from '@/services/drivers'
 import {
+  assignLegacyToDriver,
   createDriverEntry,
   listDriverEntries,
   softDeleteDriverEntry,
@@ -39,6 +43,7 @@ import { listVehicleLogs } from '@/services/vehicleLogs'
 import type {
   Account,
   DriverAccountEntry,
+  DriverProfile,
   Transaction,
   Vehicle,
   VehicleLog,
@@ -51,6 +56,7 @@ const EMPTY_ACCOUNTS: Account[] = []
 const EMPTY_TXNS: Transaction[] = []
 const EMPTY_LOGS: VehicleLog[] = []
 const EMPTY_ENTRIES: DriverAccountEntry[] = []
+const EMPTY_DRIVERS: DriverProfile[] = []
 
 const OPENING_KINDS: DriverEntryKind[] = [
   'opening_owed_to_driver',
@@ -73,6 +79,9 @@ export function DriverAccountPage() {
   const { t, locale } = useI18n()
   const profile = useProfile()
   const [vehicleId, setVehicleId] = useState('')
+  const [driverId, setDriverId] = useState('')
+  const [showLegacy, setShowLegacy] = useState(false)
+  const [assignConfirm, setAssignConfirm] = useState(false)
   const [banner, setBanner] = useState<Banner | null>(null)
   const [formKind, setFormKind] = useState<DriverEntryKind | null>(null)
   const [editing, setEditing] = useState<DriverAccountEntry | null>(null)
@@ -88,14 +97,16 @@ export function DriverAccountPage() {
   const [errors, setErrors] = useState<Record<string, string>>({})
 
   const query = useAsyncData(async () => {
-    const [vehicles, accounts, transactions, logs, entries] = await Promise.all([
-      listVehicles(true),
-      listAccounts(true),
-      listLedgerTransactions({ from: null, to: null }),
-      listVehicleLogs({ from: null, to: null }),
-      listDriverEntries(),
-    ])
-    return { vehicles, accounts, transactions, logs, entries }
+    const [vehicles, accounts, transactions, logs, entries, drivers] =
+      await Promise.all([
+        listVehicles(true),
+        listAccounts(true),
+        listLedgerTransactions({ from: null, to: null }),
+        listVehicleLogs({ from: null, to: null }),
+        listDriverEntries(),
+        listDrivers(true),
+      ])
+    return { vehicles, accounts, transactions, logs, entries, drivers }
   }, [])
 
   const vehicles = query.data?.vehicles ?? EMPTY_VEHICLES
@@ -103,38 +114,77 @@ export function DriverAccountPage() {
   const transactions = query.data?.transactions ?? EMPTY_TXNS
   const allLogs = query.data?.logs ?? EMPTY_LOGS
   const allEntries = query.data?.entries ?? EMPTY_ENTRIES
+  const drivers = query.data?.drivers ?? EMPTY_DRIVERS
 
+  const driver =
+    drivers.find((row) => row.id === driverId) ??
+    drivers.find((row) =>
+      vehicles.some(
+        (vehicle) => vehicle.currentDriverId === row.id && vehicle.isActive !== false,
+      ),
+    ) ??
+    drivers.find((row) => row.isActive !== false) ??
+    drivers[0] ??
+    null
   const vehicle =
     vehicles.find((row) => row.id === vehicleId) ??
+    vehicles.find((row) => driver && row.currentDriverId === driver.id) ??
     vehicles.find((row) => row.isActive !== false) ??
     vehicles[0] ??
     null
-  const logs = useMemo(
-    () => (vehicle ? allLogs.filter((log) => log.vehicleId === vehicle.id) : []),
-    [allLogs, vehicle],
+  const legacyScope = vehicle
+    ? { legacyVehicleId: vehicle.id, legacyVehicleAccountId: vehicle.accountId }
+    : {}
+  const scoped = useMemo(
+    () =>
+      scopeDriverRecords(
+        { transactions, logs: allLogs, entries: allEntries },
+        showLegacy || !driver ? legacyScope : { driverId: driver.id },
+      ),
+    // legacyScope is derived from vehicle each render
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [transactions, allLogs, allEntries, showLegacy, driver, vehicle],
   )
-  const entries = useMemo(
-    () => (vehicle ? allEntries.filter((entry) => entry.vehicleId === vehicle.id) : []),
-    [allEntries, vehicle],
-  )
+  const logs = scoped.logs
+  const entries = scoped.entries
+  const scopedTxns = scoped.transactions
   const summary = useMemo(
-    () => driverAccountSummary({ transactions, logs, entries }),
-    [transactions, logs, entries],
+    () => driverAccountSummary({ transactions: scopedTxns, logs, entries }),
+    [scopedTxns, logs, entries],
   )
   const statement = useMemo(
-    () => driverStatement({ transactions, logs, entries }).slice().reverse(),
-    [transactions, logs, entries],
+    () => driverStatement({ transactions: scopedTxns, logs, entries }).slice().reverse(),
+    [scopedTxns, logs, entries],
   )
+  const legacyScoped = useMemo(
+    () =>
+      scopeDriverRecords(
+        { transactions, logs: allLogs, entries: allEntries },
+        legacyScope,
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [transactions, allLogs, allEntries, vehicle],
+  )
+  const legacySummary = useMemo(
+    () => driverAccountSummary(legacyScoped),
+    [legacyScoped],
+  )
+  const legacyCount =
+    legacyScoped.entries.length +
+    legacyScoped.logs.length +
+    legacyScoped.transactions.filter(
+      (txn) => txn.type === 'expense' && (txn.driverPaidLkr ?? 0) > 0,
+    ).length
   const arrearsLogs = useMemo(
     () => logs.filter((log) => rentReceivable(log) > 0),
     [logs],
   )
   const damageExpenses = useMemo(
-    () => transactions.filter((txn) => txn.type === 'expense'),
-    [transactions],
+    () => scopedTxns.filter((txn) => txn.type === 'expense'),
+    [scopedTxns],
   )
 
-  const target = vehicle?.securityDepositTargetLkr ?? null
+  const target = showLegacy || !driver ? (vehicle?.securityDepositTargetLkr ?? null) : effectiveDepositTarget(driver, vehicle)
   const depositRemaining = target === null ? null : Math.max(0, target - summary.depositHeld)
   const depositHint =
     target === null
@@ -176,7 +226,8 @@ export function DriverAccountPage() {
     if (!vehicle || !formKind) return
     const cashKind = (CASH_DRIVER_ENTRY_KINDS as readonly string[]).includes(formKind)
     const candidate = {
-      vehicleId: vehicle.id,
+      vehicleId: editing?.vehicleId ?? vehicle.id,
+      driverId: showLegacy || !driver ? (editing?.driverId ?? null) : driver.id,
       kind: formKind,
       amountLkr: parseNumberInput(amount) ?? Number.NaN,
       businessDate,
@@ -250,6 +301,33 @@ export function DriverAccountPage() {
     }
   }
 
+  async function onAssignLegacy() {
+    if (!vehicle || !driver) return
+    setBusy(true)
+    try {
+      const counts = await assignLegacyToDriver(
+        vehicle.id,
+        vehicle.accountId,
+        driver.id,
+        profile.uid,
+      )
+      setAssignConfirm(false)
+      setShowLegacy(false)
+      setBanner({
+        tone: 'success',
+        text: t('driverAccount.assignLegacyDone', { count: counts.total }),
+      })
+      query.reload()
+    } catch (reason) {
+      setBanner({
+        tone: 'error',
+        text: t(errorMessageKey(reason, 'driverAccount.saveError')),
+      })
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const kindLabel = (kind: string) =>
     t(`driverAccount.kind.${kind}` as MessageKey)
   const statementLabel = (labelKey: string) =>
@@ -264,20 +342,49 @@ export function DriverAccountPage() {
         subtitle={t('driverAccount.subtitle')}
         icon="driver"
         actions={
-          vehicles.length > 1 && vehicle ? (
-            <select
-              aria-label={t('common.vehicle')}
-              className="input w-auto"
-              value={vehicle.id}
-              onChange={(event) => setVehicleId(event.target.value)}
-            >
-              {vehicles.map((row) => (
-                <option key={row.id} value={row.id}>
-                  {row.plateNumber}
-                </option>
-              ))}
-            </select>
-          ) : undefined
+          <div className="flex flex-wrap gap-2">
+            {drivers.length > 0 && driver && (
+              <select
+                aria-label={t('driverAccount.selectDriver')}
+                className="input w-auto"
+                value={showLegacy ? '__legacy__' : driver.id}
+                onChange={(event) => {
+                  if (event.target.value === '__legacy__') {
+                    setShowLegacy(true)
+                  } else {
+                    setShowLegacy(false)
+                    setDriverId(event.target.value)
+                    const assigned = vehicles.find(
+                      (row) => row.currentDriverId === event.target.value,
+                    )
+                    if (assigned) setVehicleId(assigned.id)
+                  }
+                }}
+              >
+                {drivers.map((row) => (
+                  <option key={row.id} value={row.id}>
+                    {row.name}
+                    {row.isActive === false ? ` (${t('settings.inactive')})` : ''}
+                  </option>
+                ))}
+                <option value="__legacy__">{t('driverAccount.legacyUnassigned')}</option>
+              </select>
+            )}
+            {vehicle && (
+              <select
+                aria-label={t('driverAccount.vehicleContext')}
+                className="input w-auto"
+                value={vehicle.id}
+                onChange={(event) => setVehicleId(event.target.value)}
+              >
+                {vehicles.map((row) => (
+                  <option key={row.id} value={row.id}>
+                    {row.plateNumber}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
         }
       />
 
@@ -324,6 +431,51 @@ export function DriverAccountPage() {
             />
           </section>
 
+          {!driver && (
+            <Notice tone="info">{t('driverAccount.noDriverProfile')}</Notice>
+          )}
+          {showLegacy && vehicle && (
+            <Notice tone="warning">
+              {t('driverAccount.showingLegacy', { vehicle: vehicle.plateNumber })}{' '}
+              {t('driverAccount.legacyHelp')}
+            </Notice>
+          )}
+          {!showLegacy && driver && vehicle && legacyCount > 0 && (
+            <section className="card flex flex-wrap items-center gap-3 p-4 sm:p-5">
+              <div className="min-w-0 flex-1 basis-64">
+                <h2 className="font-display text-lg font-medium text-ink-900">
+                  {t('driverAccount.legacyUnassigned')} · {vehicle.plateNumber}
+                </h2>
+                <p className="mt-0.5 text-xs text-ink-500">
+                  {t('driverAccount.legacyHelp')}
+                </p>
+                <p className="tnum mt-1 text-sm font-medium text-ink-900">
+                  {t('driverAccount.net')}: {formatLkr(legacySummary.netWithDeposit)} ·{' '}
+                  {t('driverAccount.depositHeld')}: {formatLkr(legacySummary.depositHeld)}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => setShowLegacy(true)}
+                >
+                  {t('driverAccount.legacyUnassigned')}
+                </button>
+                {profile.role === 'admin' && (
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    onClick={() => setAssignConfirm(true)}
+                  >
+                    {t('driverAccount.assignLegacy')}
+                  </button>
+                )}
+              </div>
+            </section>
+          )}
+
+          {!showLegacy && driver && (
           <div className="flex flex-wrap gap-2">
             <button type="button" className="btn-accent" onClick={() => openForm('deposit_received')}>
               {t('driverAccount.addDeposit')}
@@ -345,6 +497,7 @@ export function DriverAccountPage() {
               {t('driverAccount.opening')}
             </button>
           </div>
+          )}
 
           {formKind && (
             <form onSubmit={onSubmit} noValidate className="card space-y-4 p-4 sm:p-6">
@@ -569,6 +722,24 @@ export function DriverAccountPage() {
         </>
       )}
 
+      <ConfirmDialog
+        open={assignConfirm}
+        title={
+          vehicle && driver
+            ? t('driverAccount.assignLegacyConfirm', {
+                count: legacyCount,
+                vehicle: vehicle.plateNumber,
+                driver: driver.name,
+              })
+            : ''
+        }
+        body={t('driverAccount.assignLegacyBody')}
+        confirmLabel={t('driverAccount.assignLegacy')}
+        cancelLabel={t('common.cancel')}
+        busy={busy}
+        onConfirm={() => void onAssignLegacy()}
+        onCancel={() => setAssignConfirm(false)}
+      />
       <ConfirmDialog
         open={deleting !== null}
         title={t('driverAccount.deleteConfirm')}

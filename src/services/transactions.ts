@@ -216,6 +216,12 @@ export async function createTransaction(
     interestLkr: split.interestLkr,
     loanId: input.loanId ?? null,
     ...funding,
+    // Driver stamp only where the driver actually paid part of the expense.
+    driverId:
+      input.type === 'expense' && (funding.driverPaidLkr ?? 0) > 0
+        ? (input.driverId ?? null)
+        : null,
+    vehicleId: input.type === 'expense' ? (input.vehicleId ?? null) : null,
     notes: input.notes.trim(),
     proofUrl: input.proofUrl,
     proofStoragePath: input.proofStoragePath,
@@ -268,6 +274,12 @@ export async function updateTransaction(
     interestLkr: split.interestLkr,
     loanId: input.loanId ?? null,
     ...funding,
+    driverId:
+      input.type === 'expense' && (funding.driverPaidLkr ?? 0) > 0
+        ? (input.driverId ?? existing.driverId ?? null)
+        : null,
+    vehicleId:
+      input.type === 'expense' ? (input.vehicleId ?? existing.vehicleId ?? null) : null,
     notes: input.notes.trim(),
     proofUrl: input.proofUrl,
     proofStoragePath: input.proofStoragePath,

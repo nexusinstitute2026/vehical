@@ -27,6 +27,7 @@ import { formatLkr, formatNumber, formatSignedLkr } from '@/lib/format'
 import { useI18n, type MessageKey } from '@/lib/i18n'
 import { listAccounts, listVehicles } from '@/services/catalog'
 import { listDriverEntries } from '@/services/driverAccount'
+import { listDrivers } from '@/services/drivers'
 import { listLoans } from '@/services/loans'
 import {
   dismissWarning,
@@ -37,7 +38,7 @@ import {
 } from '@/services/dataChecks'
 import { listTransactionsInRange } from '@/services/transactions'
 import { listVehicleLogs } from '@/services/vehicleLogs'
-import type { Account, DataCheck, DriverAccountEntry, Loan, Transaction, Vehicle, VehicleLog } from '@/types/models'
+import type { Account, DataCheck, DriverAccountEntry, DriverProfile, Loan, Transaction, Vehicle, VehicleLog } from '@/types/models'
 
 type Banner = { tone: NoticeTone; text: string }
 
@@ -48,6 +49,7 @@ const EMPTY_CHECKS: DataCheck[] = []
 const EMPTY_ACCOUNTS: Account[] = []
 const EMPTY_LOANS: Loan[] = []
 const EMPTY_ENTRIES: DriverAccountEntry[] = []
+const EMPTY_DRIVERS: DriverProfile[] = []
 const PREVIEW_COUNT = 20
 
 function kindLabelKey(kind: WarningKind): MessageKey {
@@ -78,7 +80,7 @@ export function CheckDataPage() {
   const [monthBusy, setMonthBusy] = useState(false)
 
   const query = useAsyncData(async () => {
-    const [logs, transactions, vehicles, checks, accounts, loans, driverEntries] =
+    const [logs, transactions, vehicles, checks, accounts, loans, driverEntries, drivers] =
       await Promise.all([
         listVehicleLogs({ from: null, to: null }),
         listTransactionsInRange({ from: null, to: null }),
@@ -87,8 +89,9 @@ export function CheckDataPage() {
         listAccounts(true),
         listLoans(),
         listDriverEntries(),
+        listDrivers(true),
       ])
-    return { logs, transactions, vehicles, checks, accounts, loans, driverEntries }
+    return { logs, transactions, vehicles, checks, accounts, loans, driverEntries, drivers }
   }, [])
 
   const logs = query.data?.logs ?? EMPTY_LOGS
@@ -98,6 +101,7 @@ export function CheckDataPage() {
   const accounts = query.data?.accounts ?? EMPTY_ACCOUNTS
   const loans = query.data?.loans ?? EMPTY_LOANS
   const driverEntries = query.data?.driverEntries ?? EMPTY_ENTRIES
+  const drivers = query.data?.drivers ?? EMPTY_DRIVERS
 
   const plateById = useMemo(() => {
     const map = new Map<string, string>()
@@ -107,8 +111,8 @@ export function CheckDataPage() {
 
   const warnings = useMemo(
     () =>
-      runDataChecks({ logs, transactions, today, vehicles, accounts, loans, driverEntries }),
-    [logs, transactions, today, vehicles, accounts, loans, driverEntries],
+      runDataChecks({ logs, transactions, today, vehicles, drivers, accounts, loans, driverEntries }),
+    [logs, transactions, today, vehicles, drivers, accounts, loans, driverEntries],
   )
   const dismissedIds = useMemo(
     () =>
@@ -265,14 +269,14 @@ export function CheckDataPage() {
             })
       case 'deposit-below-target':
         return t('check.text.depositBelowTarget', {
-          vehicle,
+          vehicle: v.driver ? `${vehicle} · ${String(v.driver)}` : vehicle,
           held: formatLkr(Number(v.held)),
           target: formatLkr(Number(v.target)),
           still: formatLkr(Number(v.still)),
         })
       case 'driver-owes-old':
         return t('check.text.driverOwesOld', {
-          vehicle,
+          vehicle: v.driver ? `${vehicle} · ${String(v.driver)}` : vehicle,
           date,
           amount: formatLkr(Number(v.amount)),
           days: v.days,
@@ -305,6 +309,18 @@ export function CheckDataPage() {
         return t('check.text.depositAppliedOver', {
           applied: formatLkr(Number(v.applied)),
           limit: formatLkr(Number(v.limit)),
+        })
+      case 'unknown-driver':
+        return t('check.text.unknownDriver', { driver: String(v.driver) })
+      case 'driver-paid-unassigned':
+        return t('check.text.driverPaidUnassigned', {
+          category: String(v.category),
+          amount: formatLkr(Number(v.amount)),
+        })
+      case 'driver-two-vehicles':
+        return t('check.text.driverTwoVehicles', {
+          driver: String(v.driver),
+          vehicles: String(v.vehicles),
         })
       case 'driver-paid-inconsistent':
         return t('check.text.driverPaidInconsistent', {

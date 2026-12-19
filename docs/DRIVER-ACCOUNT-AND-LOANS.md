@@ -44,6 +44,40 @@ other.
   Account page. Confirm amounts in writing before entering them.
 - Drivers never see the Driver Account, deposit, or loans.
 
+## Driver Profiles
+
+Money follows the **person**, not only the vehicle. Each driver has one
+profile, so a driver change on the same vehicle never mixes deposit, rent
+arrears, or repair money between the old and new driver. Two vehicles keep
+separate income accounts, and each deposit is identifiable by driver and
+vehicle.
+
+1. **Create the profile:** Settings → Drivers → Add driver (name, WhatsApp
+   phone, optional notes, optional deposit target for this driver).
+   Deactivate instead of deleting; history stays. Manager can read
+   profiles; only admin creates/edits them, and the driver login cannot
+   see them at all (so the deposit target stays private).
+2. **Assign to the vehicle:** Settings → Vehicles → Current driver. New daily
+   entries, deposits, and driver-paid repairs are stamped with that driver
+   automatically. Admin/manager can change the driver on a single daily
+   entry or expense when needed. The driver login still only enters the day;
+   drivers never see profiles or the Driver Account.
+3. **Deposit target:** the driver profile target wins when set; otherwise the
+   vehicle target is used. If the target still sits on the vehicle,
+   Settings → Drivers shows a one-click **Copy vehicle target** button.
+4. **Deposit flow:** Driver Account page → select the driver (vehicle shown
+   for context) → Add deposit. Return / apply / cash-settle from the same
+   driver view; limits are checked against that driver only.
+5. **Driver change:** create the new profile, set it as the vehicle's
+   current driver. Old money stays under the old driver; new records belong
+   to the new driver. Settle the old driver from their own Driver Account
+   view.
+6. **Old records:** records made before profiles have no driver. They still
+   count in Home totals exactly once and appear under **Old records — no
+   driver yet** on the Driver Account page. When you are sure whose they
+   are, use **Assign old records to this driver** (admin only, count shown,
+   confirmation required, audited). Nothing is assigned automatically.
+
 ## Flexible loans
 
 - Each loan is **fixed installment**, **flexible** (small irregular payments,
@@ -70,14 +104,19 @@ overdue, because they have no due date.
 
 ## Backup, reset, rollback
 
-- Backup (Settings → Backup) includes `driverAccountEntries`, accounts
-  (with opening balances), and vehicles (with deposit targets).
-- Remove old business data also removes driver-account entries; opening
-  balances and deposit targets are settings and are kept.
-- Rollback: every phase is its own commit on `driver-account`. To roll back,
-  deploy the previous commit from Windows; data fields are optional, so older
-  code ignores them, but do not roll back Firestore rules below a version
-  that understands fields already saved — take a backup first.
+- Backup (Settings → Backup) includes `drivers` profiles,
+  `driverAccountEntries`, accounts (with opening balances), and vehicles
+  (with deposit targets and current driver). CSV exports append `driverId`
+  (and `vehicleId` for transactions) columns.
+- Remove old business data also removes driver-account entries, daily logs,
+  and transactions; driver profiles are settings-like and are kept, like
+  vehicles and accounts, so assignments survive a reset.
+- Rollback: every phase is its own commit on `driver-account`; Driver
+  Profiles is its own commit on `driver-profiles`. To roll back, deploy the
+  previous commit from Windows; `driverId` / `currentDriverId` fields are
+  optional, so older code ignores them and totals stay correct, but do not
+  roll back Firestore rules below a version that understands fields already
+  saved — take a backup first.
 
 ## Owner opening-data checklist
 

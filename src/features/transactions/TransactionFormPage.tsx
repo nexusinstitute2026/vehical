@@ -14,7 +14,8 @@ import { round2 } from '@/domain/calc'
 import { todayBusinessDate } from '@/lib/dates'
 import { formatLkr } from '@/lib/format'
 import { useI18n } from '@/lib/i18n'
-import { listAccounts } from '@/services/catalog'
+import { listAccounts, listVehicles } from '@/services/catalog'
+import { listDrivers } from '@/services/drivers'
 import { listLoans } from '@/services/loans'
 import { getRepaymentCategories } from '@/services/settings'
 import {
@@ -27,9 +28,11 @@ import {
   DEFAULT_REPAYMENT_CATEGORIES,
   SEED_CATEGORIES,
   type Account,
+  type DriverProfile,
   type Loan,
   type Transaction,
   type TxnType,
+  type Vehicle,
 } from '@/types/models'
 import { readLastAccount, rememberLastAccount } from './lastAccount'
 
@@ -49,6 +52,8 @@ function FieldError({ message }: { message?: string }) {
 const RETURN_PATHS = ['/accounts', '/expenses', '/other-income', '/loans', '/check-data'] as const
 
 const EMPTY_LOANS: Loan[] = []
+const EMPTY_DRIVERS: DriverProfile[] = []
+const EMPTY_VEHICLES: Vehicle[] = []
 
 function TransactionForm({
   txnId,
@@ -61,6 +66,8 @@ function TransactionForm({
   usedCategories,
   repaymentCategories,
   loans,
+  drivers,
+  vehicles,
   presetLoanId,
   presetCategory,
   presetAmount,
@@ -77,6 +84,8 @@ function TransactionForm({
   usedCategories: { income: string[]; expense: string[] }
   repaymentCategories: string[]
   loans: Loan[]
+  drivers: DriverProfile[]
+  vehicles: Vehicle[]
   /** Pay-installment prefill from the Loans page (new expense only). */
   presetLoanId?: string
   presetCategory?: string
@@ -141,6 +150,9 @@ function TransactionForm({
     txn?.loanFundedLkr != null ? String(txn.loanFundedLkr) : '',
   )
   const [fundedByLoanId, setFundedByLoanId] = useState(() => txn?.fundedByLoanId ?? '')
+  /* Driver Profiles: who paid part of this expense (null = untouched/auto). */
+  const [driverChoice, setDriverChoice] = useState<string | null>(null)
+  const [vehicleChoice, setVehicleChoice] = useState<string | null>(null)
   const [businessDate, setBusinessDate] = useState(
     () => txn?.businessDate ?? todayBusinessDate(),
   )
@@ -205,6 +217,19 @@ function TransactionForm({
       ? round2(amountValue - driverPaidValue - (loanFundedValue ?? 0))
       : null
 
+  const accountVehicle = vehicles.find((vehicle) => vehicle.accountId === effectiveAccountId)
+  const effectiveDriverId =
+    driverChoice !== null
+      ? driverChoice || null
+      : (txn?.driverId ?? accountVehicle?.currentDriverId ?? null)
+  const effectiveVehicleId =
+    vehicleChoice !== null
+      ? vehicleChoice || null
+      : (txn?.vehicleId ??
+        vehicles.find((vehicle) => vehicle.currentDriverId === effectiveDriverId)?.id ??
+        accountVehicle?.id ??
+        null)
+
   function chooseType(next: TxnType) {
     setType(next)
     if (!isEdit && !accountTouched) {
@@ -262,10 +287,21 @@ function TransactionForm({
         type === 'expense' && loanFundedValue !== null && fundedByLoanId !== ''
           ? fundedByLoanId
           : null,
+      driverId:
+        type === 'expense' && (driverPaidValue ?? 0) > 0 ? effectiveDriverId : null,
+      vehicleId: type === 'expense' ? effectiveVehicleId : null,
       notes,
       proofUrl: proof.url,
       proofStoragePath: proof.path,
       includeInAccountsLedger,
+    }
+    if (
+      type === 'expense' &&
+      (driverPaidValue ?? 0) > 0 &&
+      (!effectiveDriverId || !effectiveVehicleId)
+    ) {
+      setSaveError(t('txn.driverVehicleRequired'))
+      return
     }
     const parsed = transactionInputSchema.safeParse(candidate)
     const nextErrors: Record<string, string> = {}
@@ -590,6 +626,58 @@ function TransactionForm({
                 )}
               </div>
             )}
+            {(driverPaidValue ?? 0) > 0 && (
+              <div>
+                <label className="label" htmlFor="txn-vehicle">
+                  {t('txn.vehicleForExpense')}
+                </label>
+                <select
+                  id="txn-vehicle"
+                  className="input"
+                  value={effectiveVehicleId ?? ''}
+                  disabled={disabled}
+                  onChange={(event) => {
+                    setVehicleChoice(event.target.value)
+                    const vehicle = vehicles.find((row) => row.id === event.target.value)
+                    if (vehicle?.currentDriverId) setDriverChoice(vehicle.currentDriverId)
+                  }}
+                >
+                  <option value="">{t('txn.vehicleForExpense')}</option>
+                  {vehicles.map((vehicle) => (
+                    <option key={vehicle.id} value={vehicle.id}>
+                      {vehicle.plateNumber}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            {(driverPaidValue ?? 0) > 0 && (
+              <div>
+                <label className="label" htmlFor="txn-driver">
+                  {t('txn.driverPaidBy')}
+                </label>
+                <select
+                  id="txn-driver"
+                  className="input"
+                  value={effectiveDriverId ?? ''}
+                  disabled={disabled}
+                  onChange={(event) => setDriverChoice(event.target.value)}
+                >
+                  <option value="">{t('txn.noDriver')}</option>
+                  {drivers.map((driver) => (
+                    <option key={driver.id} value={driver.id}>
+                      {driver.name}
+                      {driver.isActive === false ? ` (${t('settings.inactive')})` : ''}
+                    </option>
+                  ))}
+                  {effectiveDriverId &&
+                    !drivers.some((driver) => driver.id === effectiveDriverId) && (
+                      <option value={effectiveDriverId}>{effectiveDriverId}</option>
+                    )}
+                </select>
+                <p className="mt-1 text-xs text-ink-500">{t('txn.driverPaidByHelp')}</p>
+              </div>
+            )}
             {businessCashPart !== null && businessCashPart >= 0 && (
               <p className="tnum text-sm font-medium text-ink-900">
                 {t('txn.businessCashPart', { amount: formatLkr(businessCashPart) })}
@@ -786,6 +874,20 @@ export function TransactionFormPage({ presetType }: { presetType?: TxnType }) {
       return [...DEFAULT_REPAYMENT_CATEGORIES]
     }
   }, [])
+  const driversQuery = useAsyncData(async () => {
+    try {
+      return await listDrivers(true)
+    } catch {
+      return EMPTY_DRIVERS
+    }
+  }, [])
+  const vehiclesQuery = useAsyncData(async () => {
+    try {
+      return await listVehicles(true)
+    } catch {
+      return EMPTY_VEHICLES
+    }
+  }, [])
   const loansQuery = useAsyncData(async () => {
     try {
       return await listLoans()
@@ -869,6 +971,8 @@ export function TransactionFormPage({ presetType }: { presetType?: TxnType }) {
         repaymentCategoriesQuery.data ?? [...DEFAULT_REPAYMENT_CATEGORIES]
       }
       loans={loansQuery.data ?? EMPTY_LOANS}
+      drivers={driversQuery.data ?? EMPTY_DRIVERS}
+      vehicles={vehiclesQuery.data ?? EMPTY_VEHICLES}
       presetLoanId={presetLoanId}
       presetCategory={presetCategory}
       presetAmount={presetAmount}

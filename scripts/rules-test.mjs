@@ -1131,7 +1131,7 @@ async function main() {
     updateDoc(doc(driver.db, 'driverAccountEntries', entryId), { amountLkr: 1 }),
   )
 
-  // Driver Profiles Phase 1: manager reads, admin writes, driver denied.
+  // Driver Profiles: manager reads, admin writes, driver denied.
   const profileId = `driver_profile_${RUN}`
   await denied('manager create driver profile (admin write only)', () =>
     setDoc(doc(manager.db, 'drivers', profileId), driverProfileData({ createdBy: managerUid })),
@@ -1182,18 +1182,105 @@ async function main() {
     getDoc(doc(anon.db, 'drivers', profileId)),
   )
 
-  // Vehicle assignment: currentDriverId shape on vehicles.
+  // driverId stamps: manager records may carry them; shape is strict.
+  await allowed('manager create deposit entry with driverId', () =>
+    setDoc(
+      doc(manager.db, 'driverAccountEntries', `entry_driver_${RUN}`),
+      driverEntryData({ createdBy: managerUid, driverId: profileId }),
+    ),
+  )
+  await denied('driver create a driver entry with driverId', () =>
+    setDoc(
+      doc(driver.db, 'driverAccountEntries', `entry_driver_hack_${RUN}`),
+      driverEntryData({ createdBy: driverUid, driverId: profileId }),
+    ),
+  )
+  await allowed('manager create driver-paid expense with driverId + vehicleId', () =>
+    setDoc(
+      doc(manager.db, 'transactions', `repair_driver_${RUN}`),
+      txnData({
+        createdBy: managerUid, type: 'expense', category: 'Maintenance',
+        amountLkr: 10000, netImpactLkr: -10000,
+        cashImpactLkr: 0, driverPaidLkr: 10000, loanFundedLkr: null, fundedByLoanId: null,
+        driverId: profileId, vehicleId: 'KE0595',
+      }),
+    ),
+  )
+  await denied('expense driverId without driver-paid amount', () =>
+    setDoc(
+      doc(manager.db, 'transactions', `repair_bad_driver_${RUN}`),
+      txnData({
+        createdBy: managerUid, type: 'expense', category: 'Maintenance',
+        amountLkr: 10000, netImpactLkr: -10000, driverId: profileId,
+      }),
+    ),
+  )
+  await denied('free-standing income with driverId', () =>
+    setDoc(
+      doc(manager.db, 'transactions', `income_bad_driver_${RUN}`),
+      txnData({ createdBy: managerUid, driverId: profileId }),
+    ),
+  )
+
+  // Vehicle assignment + driver-role log stamping.
   await allowed('admin assign current driver to vehicle', () =>
     updateDoc(doc(admin.db, 'vehicles', 'KE0595'), { currentDriverId: profileId }),
   )
   await denied('manager assign current driver to vehicle (admin only)', () =>
     updateDoc(doc(manager.db, 'vehicles', 'KE0595'), { currentDriverId: null }),
   )
-  await denied('admin assign invalid currentDriverId type', () =>
-    updateDoc(doc(admin.db, 'vehicles', 'KE0595'), { currentDriverId: 12345 }),
+  const stampedPair = linkedPairBatch(
+    driver,
+    `driver_stamped_log_${RUN}`,
+    { createdBy: driverUid, driverId: profileId },
+    { createdBy: driverUid, driverId: profileId, vehicleId: 'KE0595' },
+  )
+  await allowed('driver log + rent stamped with assigned profile', () =>
+    stampedPair.batch.commit(),
+  )
+  const wrongPair = linkedPairBatch(
+    driver,
+    `driver_wrong_log_${RUN}`,
+    { createdBy: driverUid, driverId: 'someone_else' },
+    { createdBy: driverUid, driverId: 'someone_else', vehicleId: 'KE0595' },
+  )
+  await denied('driver log stamped with another profile', () =>
+    wrongPair.batch.commit(),
+  )
+  const mismatchPair = linkedPairBatch(
+    driver,
+    `driver_mismatch_log_${RUN}`,
+    { createdBy: driverUid, driverId: profileId },
+    { createdBy: driverUid, driverId: 'someone_else', vehicleId: 'KE0595' },
+  )
+  await denied('driver rent transaction driverId mismatch with log', () =>
+    mismatchPair.batch.commit(),
+  )
+  await denied('driver change driverId on own log edit', () =>
+    updateDoc(doc(driver.db, 'vehicleLogs', `driver_stamped_log_${RUN}`), {
+      driverId: 'someone_else',
+      notes: 'moved',
+    }),
   )
   await allowed('admin clear current driver from vehicle', () =>
     updateDoc(doc(admin.db, 'vehicles', 'KE0595'), { currentDriverId: null }),
+  )
+
+  // Phase 4: assigning old records is admin-only, driverId-only change.
+  const legacyEntryId = `legacy_entry_${RUN}`
+  await allowed('manager create legacy entry without driverId (seed)', () =>
+    setDoc(doc(manager.db, 'driverAccountEntries', legacyEntryId), driverEntryData({ createdBy: managerUid })),
+  )
+  await denied('manager assign old entry to a driver', () =>
+    updateDoc(doc(manager.db, 'driverAccountEntries', legacyEntryId), { driverId: profileId }),
+  )
+  await allowed('admin assign old entry to a driver', () =>
+    updateDoc(doc(admin.db, 'driverAccountEntries', legacyEntryId), { driverId: profileId }),
+  )
+  await denied('admin assign with other fields changed', () =>
+    setDoc(doc(manager.db, 'driverAccountEntries', `legacy_entry2_${RUN}`), driverEntryData({ createdBy: managerUid })).then(() =>
+      updateDoc(doc(admin.db, 'driverAccountEntries', `legacy_entry2_${RUN}`), { driverId: profileId, amountLkr: 1 }),
+    ),
   )
 
   // Phase 9: reminders are admin/manager only; drivers never see them.

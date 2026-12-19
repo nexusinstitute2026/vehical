@@ -332,6 +332,7 @@ function DriverDayForm({
     const candidate = {
       businessDate,
       vehicleId: vehicle.id,
+      driverId: editingLog ? (editingLog.driverId ?? null) : (vehicle.currentDriverId ?? null),
       accountId: editingLog?.accountId ?? vehicle.accountId,
       status: editingLog?.status ?? ('received' as const),
       vehicleRentLkr: amount ?? Number.NaN,

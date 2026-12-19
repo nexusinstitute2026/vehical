@@ -1,4 +1,4 @@
-import { driverAccountSummary, rentReceivable, type DriverEntryLike } from '@/domain/driverAccount'
+import { driverAccountSummary, effectiveDepositTarget, rentReceivable, type DriverEntryLike } from '@/domain/driverAccount'
 import { loanPayments, loanProgress, loanRepaymentType, type LoanPaymentLike } from '@/domain/loans'
 import { addDays, parseBusinessDate } from '@/lib/dates'
 import type { Loan, Reminder, VehicleLog } from '@/types/models'
@@ -308,6 +308,7 @@ export type AutoReminder =
       id: string
       severity: 'upcoming'
       vehicleId: string
+      driverName?: string
       businessDate: string
       heldLkr: number
       targetLkr: number
@@ -317,6 +318,7 @@ export type AutoReminder =
       id: string
       severity: 'overdue'
       vehicleId: string
+      driverName?: string
       businessDate: string
       amountLkr: number
       daysOld: number
@@ -341,7 +343,7 @@ export type AutoReminder =
 
 type AutoLogLike = Pick<
   VehicleLog,
-  'id' | 'businessDate' | 'vehicleId' | 'status' | 'vehicleRentLkr' | 'rentCashReceivedLkr' | 'rentOffsetLkr'
+  'id' | 'businessDate' | 'vehicleId' | 'driverId' | 'status' | 'vehicleRentLkr' | 'rentCashReceivedLkr' | 'rentOffsetLkr'
 > & { deletedAt?: unknown }
 
 type AutoLoanLike = Pick<
@@ -371,7 +373,8 @@ export function autoReminders(input: {
   logs: AutoLogLike[]
   activeVehicleIds: string[]
   today: string
-  vehicles?: { id: string; securityDepositTargetLkr?: number | null; isActive?: boolean }[]
+  vehicles?: { id: string; currentDriverId?: string | null; securityDepositTargetLkr?: number | null; isActive?: boolean }[]
+  drivers?: { id: string; name: string; securityDepositTargetLkr?: number | null; isActive?: boolean }[]
   driverEntries?: DriverEntryLike[]
 }): AutoReminder[] {
   const out: AutoReminder[] = []
@@ -415,12 +418,36 @@ export function autoReminders(input: {
   /* Phase 6: deposit below target, old driver arrears, quiet flexible loans.
      Flexible/one-time loans have no due date, so they are reminded only when
      nothing has been paid for a long while — never as "overdue". */
+  const driverNameById = new Map((input.drivers ?? []).map((d) => [d.id, d.name]))
+  for (const driver of input.drivers ?? []) {
+    if (driver.isActive === false) continue
+    const assigned = (input.vehicles ?? []).find((v) => v.currentDriverId === driver.id)
+    const target = effectiveDepositTarget(driver, assigned) ?? 0
+    if (target <= 0) continue
+    const held = driverAccountSummary({
+      entries: (input.driverEntries ?? []).filter((e) => e.driverId === driver.id),
+    }).depositHeld
+    if (held < target) {
+      out.push({
+        kind: 'deposit-below-target',
+        id: `auto:deposit:driver:${driver.id}`,
+        severity: 'upcoming',
+        vehicleId: assigned?.id ?? '',
+        driverName: driver.name,
+        businessDate: input.today,
+        heldLkr: held,
+        targetLkr: target,
+      })
+    }
+  }
   for (const vehicle of input.vehicles ?? []) {
-    if (vehicle.isActive === false) continue
+    if (vehicle.isActive === false || vehicle.currentDriverId) continue
     const target = vehicle.securityDepositTargetLkr ?? 0
     if (target <= 0) continue
     const held = driverAccountSummary({
-      entries: (input.driverEntries ?? []).filter((e) => e.vehicleId === vehicle.id),
+      entries: (input.driverEntries ?? []).filter(
+        (e) => e.vehicleId === vehicle.id && !e.driverId,
+      ),
     }).depositHeld
     if (held < target) {
       out.push({
@@ -434,22 +461,29 @@ export function autoReminders(input: {
       })
     }
   }
-  const arrearsByVehicle = new Map<string, { amount: number; oldest: string }>()
+  const arrearsByKey = new Map<string, { vehicleId: string; driverName?: string; amount: number; oldest: string }>()
   for (const log of liveLogs) {
     const receivable = rentReceivable(log)
     if (receivable <= 0) continue
     if (diffDays(input.today, log.businessDate) <= DRIVER_OWES_REMIND_AFTER_DAYS) continue
-    const row = arrearsByVehicle.get(log.vehicleId) ?? { amount: 0, oldest: log.businessDate }
+    const key = `${log.vehicleId}|${log.driverId ?? ''}`
+    const row = arrearsByKey.get(key) ?? {
+      vehicleId: log.vehicleId,
+      driverName: log.driverId ? driverNameById.get(log.driverId) : undefined,
+      amount: 0,
+      oldest: log.businessDate,
+    }
     row.amount += receivable
     if (log.businessDate < row.oldest) row.oldest = log.businessDate
-    arrearsByVehicle.set(log.vehicleId, row)
+    arrearsByKey.set(key, row)
   }
-  for (const [vehicleId, row] of arrearsByVehicle) {
+  for (const [key, row] of arrearsByKey) {
     out.push({
       kind: 'driver-owes-old',
-      id: `auto:driver-owes:${vehicleId}:${row.oldest}`,
+      id: `auto:driver-owes:${key}:${row.oldest}`,
       severity: 'overdue',
-      vehicleId,
+      vehicleId: row.vehicleId,
+      driverName: row.driverName,
       businessDate: row.oldest,
       amountLkr: Math.round(row.amount * 100) / 100,
       daysOld: diffDays(input.today, row.oldest),

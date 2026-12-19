@@ -946,7 +946,7 @@ function VehiclesSection() {
                       ))}
                   </select>
                   <p className="mt-1 text-xs text-ink-500">
-                    {t('settings.currentDriverHelp')}
+                    {t('settings.currentDriverHelp')} {t('settings.driverChangeKeeps')}
                   </p>
                 </div>
                 <div className="mt-3 flex flex-wrap items-end gap-2">

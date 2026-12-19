@@ -16,6 +16,7 @@ import { formatKm, formatLiters, formatLkr, formatNumber } from '@/lib/format'
 import { toAppError } from '@/lib/errors'
 import { useI18n } from '@/lib/i18n'
 import { listVehicles } from '@/services/catalog'
+import { listDrivers } from '@/services/drivers'
 import { DriverEntryPage } from '@/features/driver/DriverEntryPage'
 import { getRates } from '@/services/settings'
 import {
@@ -26,6 +27,7 @@ import {
 } from '@/services/vehicleLogs'
 import {
   LOG_STATUSES,
+  type DriverProfile,
   type LogStatus,
   type RateSnapshot,
   type Vehicle,
@@ -33,6 +35,7 @@ import {
 } from '@/types/models'
 
 const EMPTY_VEHICLES: Vehicle[] = []
+const EMPTY_DRIVERS: DriverProfile[] = []
 const TWELVE_HOURS_MS = 12 * 60 * 60 * 1000
 
 function FieldError({ message }: { message?: string }) {
@@ -56,6 +59,7 @@ function DailyEntryForm({
   editId,
   log,
   vehicles,
+  drivers,
   rates,
   onReloadLog,
   initialDate,
@@ -66,6 +70,7 @@ function DailyEntryForm({
   editId: string | null
   log: VehicleLog | null
   vehicles: Vehicle[]
+  drivers: DriverProfile[]
   rates: RateSnapshot
   onReloadLog: () => void
   /** Prefilled date from a Daily Income "Not entered" row (Phase 3). */
@@ -107,6 +112,7 @@ function DailyEntryForm({
           : ''),
   )
   const [status, setStatus] = useState<LogStatus>(() => initialStatus ?? log?.status ?? 'received')
+  const [driverChoice, setDriverChoice] = useState<string | null>(null)
   const rentRef = useRef<HTMLInputElement>(null)
   useEffect(() => {
     if (focusAmount) {
@@ -194,6 +200,10 @@ function DailyEntryForm({
   const economics = calculateDriverEconomics(resolution.dayKm, rentNumber ?? 0, effectiveRates)
 
   const selectedVehicle = vehicles.find((vehicle) => vehicle.id === effectiveVehicleId)
+  const effectiveDriverId =
+    driverChoice !== null
+      ? driverChoice || null
+      : (log?.driverId ?? selectedVehicle?.currentDriverId ?? null)
   const accountId =
     selectedVehicle?.accountId ?? (log && log.vehicleId === effectiveVehicleId ? log.accountId : '')
 
@@ -276,6 +286,7 @@ function DailyEntryForm({
       ...settlementAmounts,
       businessDate,
       vehicleId: effectiveVehicleId,
+      driverId: effectiveDriverId,
       accountId,
       status,
       vehicleRentLkr: rent ?? Number.NaN,
@@ -549,6 +560,34 @@ function DailyEntryForm({
               </select>
               <FieldError message={errors.vehicleId} />
             </div>
+
+            {!isDriver && (
+              <div>
+                <label className="label" htmlFor="entry-driver">
+                  {t('entry.driver')}
+                </label>
+                <select
+                  id="entry-driver"
+                  className="input"
+                  value={effectiveDriverId ?? ''}
+                  disabled={formDisabled}
+                  onChange={(event) => setDriverChoice(event.target.value)}
+                >
+                  <option value="">{t('entry.noDriver')}</option>
+                  {drivers.map((driver) => (
+                    <option key={driver.id} value={driver.id}>
+                      {driver.name}
+                      {driver.isActive === false ? ` (${t('settings.inactive')})` : ''}
+                    </option>
+                  ))}
+                  {effectiveDriverId &&
+                    !drivers.some((driver) => driver.id === effectiveDriverId) && (
+                      <option value={effectiveDriverId}>{effectiveDriverId}</option>
+                    )}
+                </select>
+                <p className="mt-1 text-xs text-ink-500">{t('entry.driverHelp')}</p>
+              </div>
+            )}
 
             <div>
               <label className="label" htmlFor="entry-status">
@@ -943,6 +982,13 @@ function AdminDailyEntryPage() {
     [editId],
   )
   const vehiclesQuery = useAsyncData(() => listVehicles(false), [])
+  const driversQuery = useAsyncData(async () => {
+    try {
+      return await listDrivers(true)
+    } catch {
+      return EMPTY_DRIVERS
+    }
+  }, [])
   const ratesQuery = useAsyncData(async () => {
     try {
       return await getRates()
@@ -1016,6 +1062,7 @@ function AdminDailyEntryPage() {
       editId={editId}
       log={log}
       vehicles={vehicles}
+      drivers={driversQuery.data ?? EMPTY_DRIVERS}
       rates={rates}
       onReloadLog={logQuery.reload}
       initialDate={initialDate}
