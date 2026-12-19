@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Accounts Ledger — Mobile</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" src="../../tailwind.config.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Alata&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Spline+Sans+Mono:wght@500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Sinhala:wght@400;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+    body.lang-si { font-family: "Noto Sans Sinhala", "Instrument Sans", sans-serif; }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased">
+  <div class="min-h-screen flex flex-col max-w-md mx-auto">
+    <!-- Mobile Top Bar -->
+    <header class="sticky top-0 z-20 bg-light-surface border-b border-light-outline-variant px-gutter-md py-3 flex items-center justify-between gap-gutter-sm">
+      <div class="flex items-center gap-gutter-sm">
+        <div class="w-8 h-8 rounded bg-light-primary text-light-on-primary flex items-center justify-center font-headline text-title-md">
+          <span data-design-text-token="title-md">LK</span>
+        </div>
+        <div class="flex flex-col">
+          <span data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface leading-tight" data-i18n="pageTitle">Accounts</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">December 2026</span>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-gutter-sm">
+        <span data-component-id="badge-success" data-component-type="badge" data-component-variant="success" role="status" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-success-soft text-on-success-soft font-label text-label-sm">
+          <span class="w-1.5 h-1.5 rounded-full bg-success" aria-hidden="true"></span>
+          <span data-design-text-token="label-sm">Online</span>
+        </span>
+        <div role="group" aria-label="Language" class="inline-flex items-center bg-light-surface-container-lowest border border-light-outline-variant rounded p-0.5">
+          <button id="m-lang-en" type="button" class="px-2 py-0.5 rounded bg-light-primary text-light-on-primary font-label text-label-sm">
+            <span data-design-text-token="label-sm">EN</span>
+          </button>
+          <button id="m-lang-si" type="button" class="px-2 py-0.5 rounded text-light-on-surface-variant font-label text-label-sm">
+            <span data-design-text-token="label-sm">සිං</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="flex-1 px-gutter-md py-gutter-md pb-24 flex flex-col gap-gutter-md">
+      <!-- Account Summary Strip -->
+      <section aria-label="Account summary" class="flex flex-col gap-gutter-sm">
+        <article class="bg-light-surface-container-lowest border border-light-primary rounded-md p-gutter-md flex items-center justify-between gap-2">
+          <div>
+            <div class="flex items-center gap-2">
+              <span data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface">KE0595</span>
+              <span data-design-text-token="label-sm" class="px-2 py-0.5 rounded-full bg-light-primary-soft text-light-on-primary-soft font-label text-label-sm">Vehicle</span>
+            </div>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant tabular-nums">In 165,500 · Out 113,100</p>
+          </div>
+          <span data-design-text-token="title-md" class="font-title text-title-md text-light-primary tabular-nums">+ 52,400</span>
+        </article>
+
+        <article class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-md flex items-center justify-between gap-2">
+          <div>
+            <div class="flex items-center gap-2">
+              <span data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface">LOAN</span>
+              <span data-design-text-token="label-sm" class="px-2 py-0.5 rounded-full bg-warning-soft text-on-warning-soft font-label text-label-sm">Loan</span>
+            </div>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant tabular-nums">In 80,000 · Out 24,500</p>
+          </div>
+          <span data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface tabular-nums">+ 55,500</span>
+        </article>
+      </section>
+
+      <!-- Search & Filter Bar -->
+      <div class="flex flex-col gap-gutter-sm">
+        <div class="relative">
+          <span class="material-symbols-outlined text-title-lg text-light-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true">search</span>
+          <input id="m-ledger-search" type="search" placeholder="Search account or note..." class="w-full pl-9 pr-3 py-2 rounded border border-light-outline-variant bg-light-surface-container-lowest font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary" />
+        </div>
+        <div class="flex items-center justify-between gap-2">
+          <div role="group" aria-label="Type filter" class="inline-flex items-center gap-1">
+            <button type="button" data-type="all" class="m-type-btn px-2.5 py-1 rounded bg-light-primary text-light-on-primary font-label text-label-sm">
+              <span data-design-text-token="label-sm">All</span>
+            </button>
+            <button type="button" data-type="income" class="m-type-btn px-2.5 py-1 rounded bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface-variant font-label text-label-sm">
+              <span data-design-text-token="label-sm">Income</span>
+            </button>
+            <button type="button" data-type="expense" class="m-type-btn px-2.5 py-1 rounded bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface-variant font-label text-label-sm">
+              <span data-design-text-token="label-sm">Expense</span>
+            </button>
+          </div>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">5 entries</span>
+        </div>
+      </div>
+
+      <!-- Ledger Records List -->
+      <article class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md overflow-hidden">
+        <ul id="m-ledger-list" class="divide-y divide-light-outline-variant">
+          <li data-kind="income" class="px-gutter-md py-3 flex items-center justify-between gap-2">
+            <div>
+              <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface">KE0595 · Day rent (150 km)</p>
+              <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">2026-12-19</p>
+            </div>
+            <span data-design-text-token="title-md" class="font-title text-title-md text-light-primary tabular-nums">+ 12,500</span>
+          </li>
+          <li data-kind="expense" class="px-gutter-md py-3 flex items-center justify-between gap-2">
+            <div>
+              <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface">KE0595 · Oil &amp; filter service</p>
+              <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">2026-12-18</p>
+            </div>
+            <span data-design-text-token="title-md" class="font-title text-title-md text-light-error tabular-nums">− 18,400</span>
+          </li>
+          <li data-kind="income" class="px-gutter-md py-3 flex items-center justify-between gap-2">
+            <div>
+              <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface">KE0595 · Day rent (168 km)</p>
+              <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">2026-12-17</p>
+            </div>
+            <span data-design-text-token="title-md" class="font-title text-title-md text-light-primary tabular-nums">+ 14,000</span>
+          </li>
+          <li data-kind="expense" class="px-gutter-md py-3 flex items-center justify-between gap-2">
+            <div>
+              <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface">LOAN · Tire &amp; battery advance</p>
+              <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">2026-12-15</p>
+            </div>
+            <span data-design-text-token="title-md" class="font-title text-title-md text-light-error tabular-nums">− 24,500</span>
+          </li>
+          <li data-kind="income" class="px-gutter-md py-3 flex items-center justify-between gap-2">
+            <div>
+              <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface">KE0595 · Day rent (142 km)</p>
+              <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">2026-12-14</p>
+            </div>
+            <span data-design-text-token="title-md" class="font-title text-title-md text-light-primary tabular-nums">+ 11,800</span>
+          </li>
+        </ul>
+      </article>
+    </main>
+
+    <!-- Fixed Mobile Bottom Navigation -->
+    <nav aria-label="Mobile navigation" class="fixed bottom-0 left-0 right-0 z-30 max-w-md mx-auto bg-light-surface-container-lowest border-t border-light-outline-variant px-gutter-sm py-2 flex items-center justify-around">
+      <a href="#home" class="flex flex-col items-center gap-0.5 px-2 py-1 text-light-on-surface-variant">
+        <span class="material-symbols-outlined text-title-lg" aria-hidden="true">home</span>
+        <span data-design-text-token="label-sm" class="font-label text-label-sm">Home</span>
+      </a>
+      <a href="#daily" class="flex flex-col items-center gap-0.5 px-2 py-1 text-light-on-surface-variant">
+        <span class="material-symbols-outlined text-title-lg" aria-hidden="true">local_shipping</span>
+        <span data-design-text-token="label-sm" class="font-label text-label-sm">Daily</span>
+      </a>
+      <a href="#add" aria-label="Add entry" class="w-11 h-11 rounded-full bg-light-secondary text-light-on-secondary shadow-md flex items-center justify-center">
+        <span class="material-symbols-outlined text-headline-md" aria-hidden="true">add</span>
+      </a>
+      <a href="#expenses" class="flex flex-col items-center gap-0.5 px-2 py-1 text-light-on-surface-variant">
+        <span class="material-symbols-outlined text-title-lg" aria-hidden="true">receipt_long</span>
+        <span data-design-text-token="label-sm" class="font-label text-label-sm">Expenses</span>
+      </a>
+      <a href="#more" aria-current="page" class="flex flex-col items-center gap-0.5 px-2 py-1 text-light-primary">
+        <span class="material-symbols-outlined text-title-lg" style="font-variation-settings: 'FILL' 1;" aria-hidden="true">account_balance</span>
+        <span data-design-text-token="label-sm" class="font-label text-label-sm" data-i18n="pageTitle">Accounts</span>
+      </a>
+    </nav>
+  </div>
+
+  <script>
+    (function () {
+      const searchEl = document.getElementById('m-ledger-search');
+      let activeType = 'all';
+      function applyFilters() {
+        const q = searchEl.value.trim().toLowerCase();
+        document.querySelectorAll('#m-ledger-list li').forEach((li) => {
+          const kind = li.getAttribute('data-kind');
+          li.hidden = (activeType !== 'all' && kind !== activeType) || (q && !li.textContent.toLowerCase().includes(q));
+        });
+      }
+      searchEl.addEventListener('input', applyFilters);
+      document.querySelectorAll('.m-type-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          activeType = btn.getAttribute('data-type');
+          document.querySelectorAll('.m-type-btn').forEach((b) => {
+            b.className = 'm-type-btn px-2.5 py-1 rounded bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface-variant font-label text-label-sm';
+          });
+          btn.className = 'm-type-btn px-2.5 py-1 rounded bg-light-primary text-light-on-primary font-label text-label-sm';
+          applyFilters();
+        });
+      });
+
+      const i18n = {
+        en: { pageTitle: 'Accounts' },
+        si: { pageTitle: 'ගිණුම්' }
+      };
+      const btnEn = document.getElementById('m-lang-en');
+      const btnSi = document.getElementById('m-lang-si');
+      function setLang(lang) {
+        const dict = i18n[lang];
+        document.querySelectorAll('[data-i18n]').forEach((el) => {
+          const key = el.getAttribute('data-i18n');
+          if (dict[key]) el.textContent = dict[key];
+        });
+        document.body.classList.toggle('lang-si', lang === 'si');
+        if (lang === 'si') {
+          btnSi.className = 'px-2 py-0.5 rounded bg-light-primary text-light-on-primary font-label text-label-sm';
+          btnEn.className = 'px-2 py-0.5 rounded text-light-on-surface-variant font-label text-label-sm';
+        } else {
+          btnEn.className = 'px-2 py-0.5 rounded bg-light-primary text-light-on-primary font-label text-label-sm';
+          btnSi.className = 'px-2 py-0.5 rounded text-light-on-surface-variant font-label text-label-sm';
+        }
+      }
+      btnEn.addEventListener('click', () => setLang('en'));
+      btnSi.addEventListener('click', () => setLang('si'));
+    })();
+  </script>
+</body>
+</html>

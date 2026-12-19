@@ -343,7 +343,7 @@ export function TransactionListPage({ kind }: { kind: TransactionListKind }) {
               <Icon name="download" className="h-4.5 w-4.5" />
               {exporting ? t('common.loading') : t('ledger.exportXlsx')}
             </button>
-            <Link to={`${basePath}/new`} className="btn-primary">
+            <Link to={`${basePath}/new`} className="btn-accent">
               <Icon name="plus" className="h-4.5 w-4.5" />
               {t(isExpenses ? 'add.addExpense' : 'add.addOtherIncome')}
             </Link>
@@ -476,6 +476,7 @@ export function TransactionListPage({ kind }: { kind: TransactionListKind }) {
           {isExpenses ? (
             <section className="grid grid-cols-1 gap-4 min-[480px]:grid-cols-2 xl:grid-cols-4">
               <KpiCard
+                hero
                 label={t('expenses.total')}
                 value={formatLkr(expenseSummary.total)}
                 icon="receipt"
@@ -501,6 +502,7 @@ export function TransactionListPage({ kind }: { kind: TransactionListKind }) {
           ) : (
             <section className="grid grid-cols-1 gap-4 min-[480px]:grid-cols-2 xl:grid-cols-4">
               <KpiCard
+                hero
                 label={t('otherIncome.total')}
                 value={formatLkr(split.total)}
                 icon="coins"

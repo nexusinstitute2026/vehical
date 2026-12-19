@@ -271,7 +271,7 @@ export function CheckDataPage() {
   }
 
   const warningCard = (warning: DataWarning, isDismissed: boolean) => (
-    <li key={warning.id} className="card space-y-3 p-4">
+    <li key={warning.id} className="card-interactive animate-fade-up space-y-3 p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <p className="min-w-0 flex-1 break-words text-[15px] text-ink-900">
           {warningText(warning)}
@@ -426,6 +426,7 @@ export function CheckDataPage() {
 
           <section className="grid grid-cols-1 gap-4 min-[480px]:grid-cols-3">
             <KpiCard
+              hero
               label={t('check.summaryWarnings')}
               value={formatNumber(active.length, 0)}
               tone={active.length > 0 ? 'negative' : 'positive'}

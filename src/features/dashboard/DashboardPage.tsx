@@ -51,19 +51,19 @@ const EMPTY_LOANS: Loan[] = []
 const EMPTY_REMINDERS: Reminder[] = []
 
 const COLORS = {
-  earned: '#1b4a38',
-  spent: '#8f2d2d',
-  grid: '#e6dfd4',
-  axis: '#6f675e',
+  earned: '#003323',
+  spent: '#b91c1c',
+  grid: '#e2d8d2',
+  axis: '#676058',
 }
 
 const TOOLTIP_STYLE = {
   borderRadius: 10,
-  border: '1px solid #e6dfd4',
-  boxShadow: '0 8px 24px rgb(28 25 21 / 0.10)',
+  border: '1px solid #e2d8d2',
+  boxShadow: '0 8px 24px rgb(31 27 23 / 0.12)',
   fontSize: 12,
-  color: '#1c1915',
-  backgroundColor: '#fffcf7',
+  color: '#1f1b17',
+  backgroundColor: '#ffffff',
 }
 
 function StatRow({
@@ -133,13 +133,15 @@ function Panel({
   title,
   subtitle,
   children,
+  className = '',
 }: {
   title: string
   subtitle?: string
   children: ReactNode
+  className?: string
 }) {
   return (
-    <section className="card min-w-0 p-5 sm:p-6">
+    <section className={`card animate-fade-up min-w-0 p-5 sm:p-6 ${className}`}>
       <h2 className="font-display text-xl font-medium text-ink-900">{title}</h2>
       {subtitle && <p className="mt-0.5 text-[13px] text-ink-500">{subtitle}</p>}
       <div className="mt-4">{children}</div>
@@ -385,8 +387,8 @@ export function DashboardPage() {
             aria-label={t('home.cashBalance')}
             className="grid grid-cols-1 gap-4 min-[480px]:grid-cols-2 xl:grid-cols-3"
           >
-            <div className="card p-4 sm:p-5">
-              <p className="text-[13px] font-medium text-ink-500">
+            <div className="card-interactive animate-fade-up stagger-1 p-4 sm:p-5">
+              <p className="text-[12px] font-semibold uppercase tracking-wider text-ink-500">
                 {cashBalance.complete ? t('home.cashBalance') : t('home.cashMovement')}
               </p>
               <p
@@ -405,33 +407,37 @@ export function DashboardPage() {
               </p>
               <Link
                 to="/accounts"
-                className="mt-2 inline-flex min-h-10 items-center gap-1 text-sm font-medium text-primary underline-offset-4 hover:underline focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/25"
+                className="group mt-2 inline-flex min-h-10 items-center gap-1 text-sm font-medium text-primary underline-offset-4 hover:underline focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/25"
               >
                 {t('nav.accounts')}
-                <Icon name="chevronRight" className="h-4 w-4" aria-hidden />
+                <Icon
+                  name="chevronRight"
+                  className="h-4 w-4 transition-transform duration-150 group-hover:translate-x-0.5"
+                  aria-hidden
+                />
               </Link>
             </div>
 
-            <div className="card p-4 sm:p-5">
-              <p className="text-[13px] font-medium text-ink-500">
+            <div className="card-hero animate-fade-up stagger-2 p-4 sm:p-5">
+              <p className="text-[12px] font-semibold uppercase tracking-wider text-on-primary/85">
                 {t('home.businessProfit')}
               </p>
               <p
                 className={`tnum mt-1.5 break-words font-display text-[28px] font-medium ${
-                  split.businessProfit < 0 ? 'text-danger' : 'text-success'
+                  split.businessProfit < 0 ? 'text-secondary-soft' : 'text-on-primary'
                 }`}
               >
                 {formatLkr(split.businessProfit)}
               </p>
-              <p className="mt-1 text-xs text-ink-500">{t('home.businessProfitHint')}</p>
-              <p className="tnum mt-2 text-[13px] text-ink-700">
+              <p className="mt-1 text-xs text-on-primary/80">{t('home.businessProfitHint')}</p>
+              <p className="tnum mt-2 text-[13px] text-on-primary/90">
                 {t('home.profitDetail', {
                   earned: formatLkr(split.earned),
                   spent: formatLkr(split.spent),
                   borrowed: formatLkr(split.borrowed),
                 })}
               </p>
-              <p className="tnum mt-1 text-[13px] text-ink-500">
+              <p className="tnum mt-1 text-[13px] text-on-primary/75">
                 {t('home.spentHint', {
                   running: formatLkr(split.runningExpenses),
                   repayments: formatLkr(split.repayments),
@@ -441,8 +447,10 @@ export function DashboardPage() {
               </p>
             </div>
 
-            <div className="card p-4 sm:p-5 min-[480px]:col-span-2 xl:col-span-1">
-              <p className="text-[13px] font-medium text-ink-500">{t('home.moneyOwed')}</p>
+            <div className="card-interactive animate-fade-up stagger-3 p-4 sm:p-5 min-[480px]:col-span-2 xl:col-span-1">
+              <p className="text-[12px] font-semibold uppercase tracking-wider text-ink-500">
+                {t('home.moneyOwed')}
+              </p>
               <p
                 className={`tnum mt-1.5 break-words font-display text-[28px] font-medium ${
                   moneyOwed.total > 0 ? 'text-danger' : 'text-ink-900'
@@ -492,7 +500,7 @@ export function DashboardPage() {
             storedAttention.length +
             autos.length >
             0 && (
-            <section className="card p-4 sm:p-5" aria-label={t('home.needsAttention')}>
+            <section className="card animate-fade-up stagger-4 p-4 sm:p-5" aria-label={t('home.needsAttention')}>
               <h2 className="flex items-center gap-2 px-1 font-display text-xl font-medium text-ink-900">
                 <Icon name="alert" className="h-5 w-5 text-warning" aria-hidden />
                 {t('home.needsAttention')}
@@ -634,7 +642,7 @@ export function DashboardPage() {
           )}
 
           {/* 4. One chart: earned vs spent per day */}
-          <Panel title={t('home.chartTitle')} subtitle={t('home.chartSubtitle')}>
+          <Panel title={t('home.chartTitle')} subtitle={t('home.chartSubtitle')} className="stagger-5">
             {!chartHasMoney ? (
               <p className="flex h-52 items-center justify-center rounded-xl border border-dashed border-line-strong bg-subtle px-4 text-center text-sm text-ink-500">
                 {t('dashboard.chartEmpty')}
@@ -676,6 +684,8 @@ export function DashboardPage() {
                       fill={COLORS.earned}
                       radius={[5, 5, 0, 0]}
                       maxBarSize={18}
+                      animationDuration={650}
+                      animationEasing="ease-out"
                     />
                     <Bar
                       dataKey="spent"
@@ -683,6 +693,8 @@ export function DashboardPage() {
                       fill={COLORS.spent}
                       radius={[5, 5, 0, 0]}
                       maxBarSize={18}
+                      animationDuration={750}
+                      animationEasing="ease-out"
                     />
                   </BarChart>
                 </ResponsiveContainer>
@@ -691,7 +703,7 @@ export function DashboardPage() {
           </Panel>
 
           {/* 5. Last 5 records */}
-          <Panel title={t('home.lastRecords')}>
+          <Panel title={t('home.lastRecords')} className="stagger-6">
             {records.length === 0 ? (
               <p className="text-sm text-ink-500">{t('home.noRecords')}</p>
             ) : (
@@ -740,6 +752,7 @@ export function DashboardPage() {
           <Panel
             title={`${t('common.vehicle')} · ${t('common.driver')}`}
             subtitle={`${formatNumber(fleet.daysRecorded, 0)} ${t('common.days')}`}
+            className="stagger-7"
           >
             <dl className="divide-y divide-line">
               <StatRow icon="route" label={t('dashboard.totalDistance')} value={formatKm(fleet.distanceKm)} />

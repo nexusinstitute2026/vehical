@@ -495,7 +495,7 @@ function DailyEntryForm({
       {saveError && <InlineError message={saveError} />}
 
       <form onSubmit={onSubmit} noValidate className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
-        <section className="card p-4 sm:p-6">
+        <section className="card animate-fade-up stagger-1 p-4 sm:p-6">
           <h2 className="mb-5 flex items-center gap-3 font-display text-xl font-medium text-ink-900">
             <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-subtle text-[13px] font-semibold text-ink-700 ring-1 ring-line">1</span>
             {t('entry.stepDetails')}
@@ -843,7 +843,7 @@ function DailyEntryForm({
           </div>
         </section>
 
-        <aside className="card overflow-hidden lg:sticky lg:top-20">
+        <aside className="card animate-fade-up stagger-2 overflow-hidden lg:sticky lg:top-20">
           <div className="relative overflow-hidden bg-primary px-5 py-4">
             <h2 className="flex items-center gap-2 font-display text-lg font-medium text-on-primary"><Icon name="coins" className="h-5 w-5" />{t('entry.calc')}</h2>
           </div>

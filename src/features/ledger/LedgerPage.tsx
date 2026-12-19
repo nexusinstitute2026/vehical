@@ -268,7 +268,7 @@ export function LedgerPage() {
               <Icon name="download" className="h-4.5 w-4.5" />
               {exporting ? t('common.loading') : t('ledger.exportXlsx')}
             </button>
-            <Link to="/expenses/new" className="btn-primary">
+            <Link to="/expenses/new" className="btn-accent">
               <Icon name="plus" className="h-4.5 w-4.5" />
               {t('add.addExpense')}
             </Link>
@@ -283,7 +283,7 @@ export function LedgerPage() {
       )}
 
       {/* Filters */}
-      <div className="card space-y-4 p-4 sm:p-5">
+      <div className="card animate-fade-up stagger-1 space-y-4 p-4 sm:p-5">
         <MonthSelector idPrefix="ledger-range" />
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div>

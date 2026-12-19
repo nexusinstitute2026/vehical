@@ -51,29 +51,45 @@ export function KpiCard({
   hint,
   tone = 'default',
   icon,
+  hero = false,
 }: {
   label: string
   value: string
   hint?: string
   tone?: KpiTone
   icon?: IconName
+  hero?: boolean
 }) {
-  // Uniform white cards; only signed results (net balance, driver remain)
-  // carry semantic color.
-  const valueClass =
-    tone === 'positive' ? 'text-success' : tone === 'negative' ? 'text-danger' : 'text-ink-900'
+  const valueClass = hero
+    ? 'text-on-primary'
+    : tone === 'positive'
+      ? 'text-success'
+      : tone === 'negative'
+        ? 'text-danger'
+        : 'text-ink-900'
   return (
-    <div className="card p-4 sm:p-5">
+    <div className={`${hero ? 'card-hero' : 'card-interactive'} animate-fade-up p-4 sm:p-5`}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-[13px] font-medium text-ink-500">{label}</p>
+          <p
+            className={`text-[12px] font-semibold uppercase tracking-wider ${
+              hero ? 'text-on-primary/85' : 'text-ink-500'
+            }`}
+          >
+            {label}
+          </p>
           <p className={`tnum mt-1.5 break-words font-display text-[28px] font-medium ${valueClass}`}>
             {value}
           </p>
-          {hint && <p className="mt-1 text-xs text-ink-500">{hint}</p>}
+          {hint && (
+            <p className={`mt-1 text-xs ${hero ? 'text-on-primary/80' : 'text-ink-500'}`}>{hint}</p>
+          )}
         </div>
         {icon && (
-          <span className="shrink-0 text-ink-400" aria-hidden>
+          <span
+            className={`shrink-0 ${hero ? 'text-on-primary/90' : 'text-ink-400'}`}
+            aria-hidden
+          >
             <Icon name={icon} className="h-5 w-5" />
           </span>
         )}
@@ -199,12 +215,12 @@ export function ConfirmDialog({
 
   if (!open) return null
   return (
-    <div className="fixed inset-0 z-[70] flex items-end justify-center bg-overlay p-4 sm:items-center">
+    <div className="animate-fade-in fixed inset-0 z-[70] flex items-end justify-center bg-overlay p-4 backdrop-blur-[2px] sm:items-center">
       <div
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="w-full max-w-md rounded-2xl bg-surface p-5 shadow-xl sm:p-6"
+        className="animate-dialog-pop w-full max-w-md rounded-2xl bg-surface p-5 shadow-xl sm:p-6"
       >
         <h2 className="font-display text-xl font-medium text-ink-900">{title}</h2>
         {body && <p className="mt-2 text-sm text-ink-500">{body}</p>}

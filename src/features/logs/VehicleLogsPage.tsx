@@ -240,7 +240,7 @@ export function VehicleLogsPage() {
               <Icon name="download" className="h-4.5 w-4.5" />
               {t('common.export')}
             </button>
-            <Link to="/daily/add" className="btn-primary">
+            <Link to="/daily/add" className="btn-accent">
               <Icon name="plus" className="h-4.5 w-4.5" />
               {t('add.addDayRent')}
             </Link>
@@ -341,6 +341,7 @@ export function VehicleLogsPage() {
 
           <section className="grid grid-cols-1 gap-4 min-[480px]:grid-cols-2 xl:grid-cols-4">
             <KpiCard
+              hero
               label={t('daily.rentReceived')}
               value={formatLkr(summary.rentReceived)}
               tone="positive"

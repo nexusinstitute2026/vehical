@@ -451,7 +451,7 @@ function StoredCard({
           : null
 
   return (
-    <article className="card space-y-3 p-4 sm:p-5">
+    <article className="card-interactive animate-fade-up space-y-3 p-4 sm:p-5">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <h3 className="break-words font-display text-lg font-medium text-ink-900">
@@ -653,7 +653,7 @@ function AutoCard({ item, plate }: { item: AutoReminder; plate: string | null })
   }
 
   return (
-    <article className="card space-y-3 p-4 sm:p-5">
+    <article className="card-interactive animate-fade-up space-y-3 p-4 sm:p-5">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <h3 className="break-words font-display text-lg font-medium text-ink-900">{title}</h3>
@@ -865,7 +865,7 @@ export function RemindersPage() {
         subtitle={t('reminders.subtitle')}
         icon="bell"
         actions={
-          <button type="button" className="btn-primary" onClick={() => setFormReminder('new')}>
+          <button type="button" className="btn-accent" onClick={() => setFormReminder('new')}>
             <Icon name="plus" className="h-4.5 w-4.5" />
             {t('reminders.add')}
           </button>
@@ -923,6 +923,7 @@ export function RemindersPage() {
           )}
           <section className="grid grid-cols-1 gap-4 min-[480px]:grid-cols-3">
             <KpiCard
+              hero
               label={t('reminders.summaryOverdue')}
               value={formatNumber(overdueCount, 0)}
               tone={overdueCount > 0 ? 'negative' : 'default'}

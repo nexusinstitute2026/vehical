@@ -14,6 +14,7 @@ interface NavItem {
   label: MessageKey
   icon: IconName
   roles: Role[]
+  group: 'ops' | 'finance' | 'system'
   end?: boolean
 }
 
@@ -21,23 +22,29 @@ interface NavItem {
  * Check my data added in Phase 10. The driver nav below never includes
  * Loans, Reminders or Check my data. */
 const NAV: NavItem[] = [
-  { to: '/', label: 'nav.home', icon: 'home', roles: ['admin', 'manager'], end: true },
-  { to: '/daily', label: 'nav.dailyIncome', icon: 'truck', roles: ['admin', 'manager'] },
-  { to: '/expenses', label: 'nav.expenses', icon: 'receipt', roles: ['admin', 'manager'] },
-  { to: '/other-income', label: 'nav.otherIncome', icon: 'coins', roles: ['admin', 'manager'] },
-  { to: '/driver-fuel', label: 'nav.driverFuel', icon: 'fuel', roles: ['admin', 'manager'] },
-  { to: '/driver-account', label: 'nav.driverAccount', icon: 'driver', roles: ['admin', 'manager'] },
-  { to: '/accounts', label: 'nav.accounts', icon: 'ledger', roles: ['admin', 'manager'] },
-  { to: '/loans', label: 'nav.loans', icon: 'scale', roles: ['admin', 'manager'] },
-  { to: '/reminders', label: 'nav.reminders', icon: 'bell', roles: ['admin', 'manager'] },
-  { to: '/check-data', label: 'nav.checkData', icon: 'shield', roles: ['admin', 'manager'] },
-  { to: '/settings', label: 'nav.settings', icon: 'settings', roles: ['admin'] },
+  { to: '/', label: 'nav.home', icon: 'home', roles: ['admin', 'manager'], group: 'ops', end: true },
+  { to: '/daily', label: 'nav.dailyIncome', icon: 'truck', roles: ['admin', 'manager'], group: 'ops' },
+  { to: '/expenses', label: 'nav.expenses', icon: 'receipt', roles: ['admin', 'manager'], group: 'ops' },
+  { to: '/other-income', label: 'nav.otherIncome', icon: 'coins', roles: ['admin', 'manager'], group: 'ops' },
+  { to: '/driver-fuel', label: 'nav.driverFuel', icon: 'fuel', roles: ['admin', 'manager'], group: 'ops' },
+  { to: '/driver-account', label: 'nav.driverAccount', icon: 'driver', roles: ['admin', 'manager'], group: 'ops' },
+  { to: '/accounts', label: 'nav.accounts', icon: 'ledger', roles: ['admin', 'manager'], group: 'finance' },
+  { to: '/loans', label: 'nav.loans', icon: 'scale', roles: ['admin', 'manager'], group: 'finance' },
+  { to: '/reminders', label: 'nav.reminders', icon: 'bell', roles: ['admin', 'manager'], group: 'finance' },
+  { to: '/check-data', label: 'nav.checkData', icon: 'shield', roles: ['admin', 'manager'], group: 'system' },
+  { to: '/settings', label: 'nav.settings', icon: 'settings', roles: ['admin'], group: 'system' },
 ]
 
 /** The driver sees only these two, everywhere. */
 const DRIVER_NAV: NavItem[] = [
-  { to: '/daily/add', label: 'nav.addDay', icon: 'entry', roles: ['driver'] },
-  { to: '/driver-fuel', label: 'nav.myEarnings', icon: 'wallet', roles: ['driver'] },
+  { to: '/daily/add', label: 'nav.addDay', icon: 'entry', roles: ['driver'], group: 'ops' },
+  { to: '/driver-fuel', label: 'nav.myEarnings', icon: 'wallet', roles: ['driver'], group: 'ops' },
+]
+
+const NAV_GROUPS: { key: NavItem['group']; label: string }[] = [
+  { key: 'ops', label: 'Operations' },
+  { key: 'finance', label: 'Finance' },
+  { key: 'system', label: 'System' },
 ]
 
 /** Phone bottom bar: Home | Daily | [+] | Expenses | More. */
@@ -76,8 +83,8 @@ function statusMeta(status: ConnectionStatus): {
     }
   }
   return {
-    pillClass: 'bg-success-soft text-success',
-    dotClass: 'bg-success',
+    pillClass: 'bg-success-soft text-on-success-soft',
+    dotClass: 'bg-success animate-pulse-soft',
     fullKey: 'common.online',
     shortKey: 'common.onlineShort',
   }
@@ -131,13 +138,30 @@ export function Shell() {
       to={item.to}
       end={item.end}
       className={({ isActive }) =>
-        `flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-          isActive ? 'bg-primary text-on-primary' : 'text-ink-500 hover:bg-page hover:text-ink-900'
+        `nav-link-motion group relative flex min-h-10 items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+          isActive
+            ? 'bg-primary-soft font-semibold text-primary'
+            : 'text-ink-500 hover:bg-surface-low hover:text-ink-900'
         }`
       }
     >
-      <Icon name={item.icon} className="h-5 w-5 shrink-0" />
-      <span className="min-w-0 truncate">{t(item.label)}</span>
+      {({ isActive }) => (
+        <>
+          {isActive && (
+            <span
+              aria-hidden
+              className="absolute left-0 top-1.5 bottom-1.5 w-1 rounded-r-full bg-primary animate-scale-in"
+            />
+          )}
+          <Icon
+            name={item.icon}
+            className={`h-[18px] w-[18px] shrink-0 transition-transform duration-150 ${
+              isActive ? 'text-primary' : 'group-hover:scale-110'
+            }`}
+          />
+          <span className="min-w-0 truncate">{t(item.label)}</span>
+        </>
+      )}
     </NavLink>
   )
 
@@ -156,22 +180,35 @@ export function Shell() {
         </NavLink>
 
         {!isDriver && (
-          <div className="px-3 pb-2">
+          <div className="px-3 pb-3">
             <button
               type="button"
               aria-haspopup="dialog"
               aria-expanded={addOpen}
               onClick={() => setAddOpen(true)}
-              className="flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-primary px-3 text-sm font-semibold text-on-primary transition-colors duration-150 hover:bg-brand-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="btn-accent min-h-10 w-full"
             >
-              <Icon name="plus" className="h-5 w-5" />
+              <Icon name="plus" className="h-4 w-4" />
               {t('common.add')}
             </button>
           </div>
         )}
 
-        <nav aria-label={t('nav.sections')} className="flex flex-1 flex-col gap-1 overflow-y-auto px-3 py-2">
-          {items.map(sidebarLink)}
+        <nav aria-label={t('nav.sections')} className="flex flex-1 flex-col gap-4 overflow-y-auto px-3 py-1">
+          {isDriver
+            ? items.map(sidebarLink)
+            : NAV_GROUPS.map((group) => {
+                const groupItems = items.filter((item) => item.group === group.key)
+                if (groupItems.length === 0) return null
+                return (
+                  <div key={group.key} className="flex flex-col gap-0.5">
+                    <span className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-ink-400">
+                      {group.label}
+                    </span>
+                    {groupItems.map(sidebarLink)}
+                  </div>
+                )
+              })}
         </nav>
 
         <div className="p-3">
@@ -258,8 +295,10 @@ export function Shell() {
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-[1200px] flex-1 px-4 pb-28 pt-6 sm:px-6 lg:px-8 lg:pb-12">
-          <Outlet />
+        <main className="mx-auto w-full max-w-[1280px] flex-1 px-4 pb-28 pt-6 sm:px-6 lg:px-8 lg:pb-12">
+          <div key={location.pathname} className="animate-page-enter">
+            <Outlet />
+          </div>
         </main>
       </div>
 
@@ -293,7 +332,7 @@ export function Shell() {
                 onClick={() => setAddOpen(true)}
                 className="flex min-h-14 flex-1 flex-col items-center justify-center px-1 py-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
               >
-                <span className="flex h-11 w-11 items-center justify-center rounded-full bg-primary text-on-primary">
+                <span className="flex h-11 w-11 items-center justify-center rounded-full bg-secondary text-on-secondary shadow-md transition-transform duration-150 hover:scale-105 active:scale-95">
                   <Icon name="plus" className="h-6 w-6" />
                 </span>
               </button>
@@ -320,14 +359,14 @@ export function Shell() {
       {/* ---------- Add sheet (+ button) ---------- */}
       {addOpen && !isDriver && (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-overlay sm:items-center print:hidden"
+          className="animate-fade-in fixed inset-0 z-50 flex items-end justify-center bg-overlay backdrop-blur-[2px] sm:items-center print:hidden"
           onClick={() => setAddOpen(false)}
         >
           <div
             role="dialog"
             aria-modal="true"
             aria-label={t('add.title')}
-            className="w-full max-w-md rounded-t-2xl bg-surface p-5 shadow-xl sm:rounded-2xl"
+            className="animate-sheet-up sm:animate-dialog-pop w-full max-w-md rounded-t-2xl bg-surface p-5 shadow-xl sm:rounded-2xl"
             onClick={(event) => event.stopPropagation()}
             style={{ paddingBottom: 'calc(1.25rem + env(safe-area-inset-bottom))' }}
           >
@@ -366,14 +405,14 @@ export function Shell() {
       {/* ---------- "More" sheet ---------- */}
       {moreOpen && overflow.length > 0 && (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-overlay lg:hidden print:hidden"
+          className="animate-fade-in fixed inset-0 z-50 flex items-end justify-center bg-overlay backdrop-blur-[2px] lg:hidden print:hidden"
           onClick={() => setMoreOpen(false)}
         >
           <div
             role="dialog"
             aria-modal="true"
             aria-label={t('nav.more')}
-            className="w-full max-w-md rounded-t-2xl bg-surface p-5 shadow-xl"
+            className="animate-sheet-up w-full max-w-md rounded-t-2xl bg-surface p-5 shadow-xl"
             onClick={(event) => event.stopPropagation()}
             style={{ paddingBottom: 'calc(1.25rem + env(safe-area-inset-bottom))' }}
           >

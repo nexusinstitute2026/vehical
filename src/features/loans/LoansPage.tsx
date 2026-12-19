@@ -461,7 +461,7 @@ function LoanCard({
   )
 
   return (
-    <article className="card space-y-4 p-4 sm:p-5">
+    <article className="card-interactive animate-fade-up space-y-4 p-4 sm:p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 className="break-words font-display text-xl font-medium text-ink-900">
@@ -885,7 +885,7 @@ export function LoansPage() {
         actions={
           <button
             type="button"
-            className="btn-primary"
+            className="btn-accent"
             onClick={() => setFormLoan('new')}
           >
             <Icon name="plus" className="h-4.5 w-4.5" />
@@ -952,6 +952,7 @@ export function LoansPage() {
             />
             <KpiCard label={t('loans.totalPaid')} value={formatLkr(totals.paid)} icon="coins" />
             <KpiCard
+              hero
               label={t('loans.totalRemaining')}
               value={formatLkr(totals.remaining)}
               tone={totals.remaining > 0 ? 'negative' : 'positive'}

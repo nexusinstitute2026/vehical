@@ -136,7 +136,7 @@ function SettingsCard({
   children: ReactNode
 }) {
   return (
-    <section id={id} className="card scroll-mt-24 overflow-hidden">
+    <section id={id} className="card animate-fade-up scroll-mt-24 overflow-hidden">
       <div className="border-b border-line px-4 py-3 sm:px-5">
         <h2 className="font-display text-xl font-medium text-ink-900">{title}</h2>
         {description && <p className="mt-0.5 text-xs text-ink-500">{description}</p>}

@@ -178,6 +178,7 @@ export function DriverReportPage() {
               <KpiCard label={t('driver.gross')} value={formatLkr(totals.driverIncome)} icon="driver" />
               <KpiCard label={t('driver.rent')} value={formatLkr(totals.vehicleRent)} icon="truck" />
               <KpiCard
+                hero
                 label={t('driver.remain')}
                 value={formatLkr(totals.driverRemain)}
                 tone={remainNegative ? 'negative' : 'positive'}

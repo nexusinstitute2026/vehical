@@ -315,6 +315,7 @@ export function DriverAccountPage() {
               icon="receipt"
             />
             <KpiCard
+              hero
               label={t('driverAccount.net')}
               value={formatLkr(summary.netWithDeposit)}
               hint={netHint}
@@ -324,7 +325,7 @@ export function DriverAccountPage() {
           </section>
 
           <div className="flex flex-wrap gap-2">
-            <button type="button" className="btn-primary" onClick={() => openForm('deposit_received')}>
+            <button type="button" className="btn-accent" onClick={() => openForm('deposit_received')}>
               {t('driverAccount.addDeposit')}
             </button>
             <button type="button" className="btn-secondary" onClick={() => openForm('cash_settlement')}>
