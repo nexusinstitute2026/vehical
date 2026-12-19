@@ -1,7 +1,7 @@
 import { driverAccountSummary, effectiveDepositTarget, rentReceivable, type DriverEntryLike } from '@/domain/driverAccount'
 import { loanPayments, loanProgress, loanRepaymentType, type LoanPaymentLike } from '@/domain/loans'
 import { addDays, parseBusinessDate } from '@/lib/dates'
-import { isDriverActive } from '@/domain/entityStatus'
+import { isDriverActive, vehicleStatus } from '@/domain/entityStatus'
 import type { Loan, Reminder, VehicleLog } from '@/types/models'
 
 /**
@@ -374,7 +374,7 @@ export function autoReminders(input: {
   logs: AutoLogLike[]
   activeVehicleIds: string[]
   today: string
-  vehicles?: { id: string; currentDriverId?: string | null; securityDepositTargetLkr?: number | null; isActive?: boolean }[]
+  vehicles?: { id: string; currentDriverId?: string | null; securityDepositTargetLkr?: number | null; isActive?: boolean; status?: string | null; deletedAt?: unknown }[]
   drivers?: { id: string; name: string; securityDepositTargetLkr?: number | null; isActive?: boolean; status?: string | null; deletedAt?: unknown }[]
   driverEntries?: DriverEntryLike[]
 }): AutoReminder[] {
@@ -442,7 +442,7 @@ export function autoReminders(input: {
     }
   }
   for (const vehicle of input.vehicles ?? []) {
-    if (vehicle.isActive === false || vehicle.currentDriverId) continue
+    if (vehicleStatus(vehicle) !== 'active' || vehicle.currentDriverId) continue
     const target = vehicle.securityDepositTargetLkr ?? 0
     if (target <= 0) continue
     const held = driverAccountSummary({
@@ -647,4 +647,25 @@ export function buildReminderIcs(input: {
     'END:VCALENDAR',
   )
   return `${lines.map(foldIcsLine).join('\r\n')}\r\n`
+}
+
+/* ------------------------------------------- CRUD Phase 5: search/filter */
+
+export type ReminderSectionFilter = 'all' | 'attention' | 'later' | 'snoozed' | 'done'
+
+/** Which list section a severity belongs to (attention = overdue + upcoming). */
+export function reminderSection(severity: ReminderSeverity): Exclude<ReminderSectionFilter, 'all'> {
+  return severity === 'overdue' || severity === 'upcoming' ? 'attention' : severity
+}
+
+/** Search title/notes/vehicle/type. `plate` is the display plate, if known. */
+export function matchesReminderSearch(
+  reminder: Pick<Reminder, 'title' | 'notes' | 'vehicleId' | 'type'>,
+  search: string,
+  plate?: string | null,
+): boolean {
+  const term = search.trim().toLowerCase()
+  if (!term) return true
+  return [reminder.title, reminder.notes, reminder.vehicleId, reminder.type, plate]
+    .some((value) => value?.toLowerCase().includes(term))
 }

@@ -41,6 +41,19 @@ const DriverReportPage = lazy(() =>
 const DriversPage = lazy(() =>
   import('@/features/drivers/DriversPage').then((m) => ({ default: m.DriversPage })),
 )
+const VehiclesPage = lazy(() =>
+  import('@/features/vehicles/VehiclesPage').then((m) => ({ default: m.VehiclesPage })),
+)
+const MoneyAccountsPage = lazy(() =>
+  import('@/features/money-accounts/MoneyAccountsPage').then((m) => ({
+    default: m.MoneyAccountsPage,
+  })),
+)
+const CategoriesPage = lazy(() =>
+  import('@/features/categories/CategoriesPage').then((m) => ({
+    default: m.CategoriesPage,
+  })),
+)
 const DriverAccountPage = lazy(() =>
   import('@/features/driver-account/DriverAccountPage').then((m) => ({
     default: m.DriverAccountPage,
@@ -298,6 +311,30 @@ export default function App() {
               element={
                 <RequireRole roles={[...managerRoles]}>
                   <DriversPage />
+                </RequireRole>
+              }
+            />
+            <Route
+              path="vehicles"
+              element={
+                <RequireRole roles={[...managerRoles]}>
+                  <VehiclesPage />
+                </RequireRole>
+              }
+            />
+            <Route
+              path="money-accounts"
+              element={
+                <RequireRole roles={[...managerRoles]}>
+                  <MoneyAccountsPage />
+                </RequireRole>
+              }
+            />
+            <Route
+              path="categories"
+              element={
+                <RequireRole roles={[...managerRoles]}>
+                  <CategoriesPage />
                 </RequireRole>
               }
             />

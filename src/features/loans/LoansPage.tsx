@@ -14,13 +14,25 @@ import { Icon } from '@/components/icons'
 import { Notice, type NoticeTone } from '@/components/Notice'
 import { errorMessageKey } from '@/components/errorMessage'
 import { useAsyncData } from '@/hooks/useAsync'
-import { loanPayments, loanProgress, loanRepaymentType } from '@/domain/loans'
+import {
+  filterLoans,
+  loanPayments,
+  loanProgress,
+  loanRepaymentType,
+  type LoanStatusFilter,
+} from '@/domain/loans'
 import { isRepaymentTxn } from '@/domain/ledger'
 import { fieldErrors, loanInputSchema, parseNumberInput } from '@/domain/schemas'
 import { formatBusinessDate, todayBusinessDate } from '@/lib/dates'
 import { formatLkr, formatNumber, formatPercent } from '@/lib/format'
 import { useI18n } from '@/lib/i18n'
-import { createLoan, listLoans, softDeleteLoan, updateLoan } from '@/services/loans'
+import {
+  createLoan,
+  listLoans,
+  setLoanActive,
+  softDeleteLoan,
+  updateLoan,
+} from '@/services/loans'
 import { listAccounts } from '@/services/catalog'
 import { getRepaymentCategories } from '@/services/settings'
 import {
@@ -433,6 +445,25 @@ function LoanCard({
   const proceedsStillToRecord = progress.borrowed - progress.proceedsReceived - progress.fundedDirectly
   if (proceedsStillToRecord > 0) receivedParams.set('amount', String(proceedsStillToRecord))
 
+  const [togglingActive, setTogglingActive] = useState(false)
+  async function toggleActive() {
+    setTogglingActive(true)
+    setBanner(null)
+    try {
+      const next = loan.isActive === false
+      await setLoanActive(loan.id, next, profile.uid)
+      setBanner({
+        tone: 'success',
+        text: t(next ? 'loans.reactivated' : 'loans.deactivated'),
+      })
+      onChanged()
+    } catch (reason) {
+      setBanner({ tone: 'error', text: t(errorMessageKey(reason, 'loans.saveError')) })
+    } finally {
+      setTogglingActive(false)
+    }
+  }
+
   async function linkSelected() {
     if (selected.length === 0) return
     setLinking(true)
@@ -573,6 +604,14 @@ function LoanCard({
         </Link>
         <button type="button" className="btn-secondary" onClick={onEdit}>
           {t('common.edit')}
+        </button>
+        <button
+          type="button"
+          className="btn-secondary"
+          disabled={togglingActive}
+          onClick={() => void toggleActive()}
+        >
+          {loan.isActive === false ? t('loans.reactivate') : t('loans.deactivate')}
         </button>
         <button
           type="button"
@@ -784,6 +823,8 @@ export function LoansPage() {
     return null
   })
   const [formLoan, setFormLoan] = useState<Loan | 'new' | null>(null)
+  const [search, setSearch] = useState('')
+  const [statusFilter, setStatusFilter] = useState<LoanStatusFilter>('all')
   const [deleteTarget, setDeleteTarget] = useState<Loan | null>(null)
   const [deleting, setDeleting] = useState(false)
 
@@ -799,7 +840,7 @@ export function LoansPage() {
       listTransactionsInRange({ from: null, to: null }),
       getRepaymentCategories().catch(() => [...DEFAULT_REPAYMENT_CATEGORIES]),
       listUsedCategories().catch(() => ({ income: [] as string[], expense: [] as string[] })),
-      listAccounts(false).catch(() => []),
+      listAccounts(true).catch(() => []),
     ])
     return { loans, transactions, repaymentCategories, usedCategories, accounts }
   }, [])
@@ -874,6 +915,11 @@ export function LoansPage() {
     }
   }
 
+  const visibleLoans = useMemo(
+    () => filterLoans(loans, search, statusFilter),
+    [loans, search, statusFilter],
+  )
+
   const loading = query.loading && !query.data
 
   return (
@@ -944,6 +990,37 @@ export function LoansPage() {
           {query.error && (
             <ErrorState message={t(errorMessageKey(query.error))} onRetry={query.reload} />
           )}
+          <div className="card grid gap-3 p-4 sm:grid-cols-2 sm:p-5">
+            <div>
+              <label className="label text-xs" htmlFor="loans-search">
+                {t('common.search')}
+              </label>
+              <input
+                id="loans-search"
+                type="search"
+                className="input"
+                placeholder={t('loans.searchPlaceholder')}
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+            </div>
+            <div>
+              <label className="label text-xs" htmlFor="loans-status-filter">
+                {t('common.status')}
+              </label>
+              <select
+                id="loans-status-filter"
+                className="input"
+                value={statusFilter}
+                onChange={(event) => setStatusFilter(event.target.value as LoanStatusFilter)}
+              >
+                <option value="all">{t('common.all')}</option>
+                <option value="active">{t('settings.active')}</option>
+                <option value="inactive">{t('settings.inactive')}</option>
+              </select>
+            </div>
+          </div>
+
           <section className="grid grid-cols-1 gap-4 min-[480px]:grid-cols-3">
             <KpiCard
               label={t('loans.totalBorrowed')}
@@ -960,8 +1037,11 @@ export function LoansPage() {
             />
           </section>
 
+          {visibleLoans.length === 0 ? (
+            <EmptyState title={t('loans.noMatches')} />
+          ) : (
           <div className="grid gap-4 xl:grid-cols-2">
-            {loans.map((loan) => (
+            {visibleLoans.map((loan) => (
               <LoanCard
                 key={loan.id}
                 loan={loan}
@@ -977,6 +1057,7 @@ export function LoansPage() {
               />
             ))}
           </div>
+          )}
         </div>
       )}
 

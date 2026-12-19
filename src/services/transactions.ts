@@ -210,6 +210,8 @@ export async function createTransaction(
     accountId: input.accountId,
     type: input.type,
     category: normalizeCategory(input.category),
+    // Phase 4: picked-category stamp; the name above stays history-safe.
+    categoryId: input.categoryId ?? null,
     amountLkr: amount,
     netImpactLkr: input.type === 'income' ? amount : -amount,
     principalLkr: split.principalLkr,
@@ -268,6 +270,8 @@ export async function updateTransaction(
     accountId: input.accountId,
     type: input.type,
     category: normalizeCategory(input.category),
+    categoryId:
+      input.categoryId !== undefined ? input.categoryId : (existing.categoryId ?? null),
     amountLkr: amount,
     netImpactLkr: input.type === 'income' ? amount : -amount,
     principalLkr: split.principalLkr,

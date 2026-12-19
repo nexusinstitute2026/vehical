@@ -14,6 +14,16 @@ export type RecordSource = 'app' | 'import'
 /** Modular CRUD Phase 1: driver status; isActive stays synced (active only). */
 export type DriverStatus = 'active' | 'suspended' | 'hidden'
 
+/** Modular CRUD Phase 2: vehicle status; isActive stays synced (active only). */
+export type VehicleStatus = 'active' | 'inactive' | 'hidden'
+/** Modular CRUD Phase 3: money-account status; isActive stays synced. */
+export type AccountStatus = 'active' | 'inactive' | 'hidden'
+
+/** Modular CRUD Phase 4: category status; isActive stays synced (active only). */
+export type CategoryStatus = 'active' | 'inactive' | 'hidden'
+
+export type CategoryKind = TxnType
+
 export type DayKmSource = 'odometer' | 'manual'
 
 /** Provenance of an imported record, used by batch rollback. */
@@ -63,6 +73,8 @@ export interface Vehicle {
   driverPhone?: string | null
   /** Phase 3 security-deposit target; absent/null = no target set. */
   securityDepositTargetLkr?: number | null
+  /** Modular CRUD Phase 2; absent on old docs = derive from isActive. */
+  status?: VehicleStatus | null
   isActive: boolean
   /** Soft-delete marker; absent/null = live. List functions filter it out. */
   deletedAt?: Timestamp | null
@@ -90,6 +102,8 @@ export interface Account {
   id: string
   name: string
   type: AccountType
+  /** Modular CRUD Phase 3; absent on old docs = derive from isActive. */
+  status?: AccountStatus | null
   isActive: boolean
   /**
    * Phase 5 opening balance: real balance at the START of
@@ -101,6 +115,23 @@ export interface Account {
   openingBalanceDate?: string | null
   /** Soft-delete marker; absent/null = live. List functions filter it out. */
   deletedAt?: Timestamp | null
+}
+
+/**
+ * Category master data (collection `categories`, manager read / admin write
+ * only). Master entity: included in Backup, kept by the Remove-old-data
+ * reset. `normalizedName` is the lowercase duplicate-check key (unique per
+ * kind). Transactions keep the category name; see Transaction.categoryId.
+ */
+export interface Category extends BaseDoc {
+  id: string
+  name: string
+  normalizedName: string
+  kind: CategoryKind
+  /** Expense only: counts as a loan/finance repayment for true profit. */
+  isRepaymentCategory: boolean
+  status?: CategoryStatus | null
+  isActive: boolean
 }
 
 /** The four numbers of the driver-economics calculation, all derived from dayKm + rent. */
@@ -177,7 +208,13 @@ export interface Transaction extends BaseDoc {
   businessDate: string
   accountId: string
   type: TxnType
+  /** History-safe category NAME. Renaming a category never rewrites this. */
   category: string
+  /**
+   * Modular CRUD Phase 4: optional stamp of the picked `categories` doc on
+   * new/edited records. Absent/null on old rows and free-text categories.
+   */
+  categoryId?: string | null
   amountLkr: number
   netImpactLkr: number
   /**

@@ -42,12 +42,22 @@ export function errorMessageKey(reason: unknown, fallback: MessageKey = 'error.u
       return 'drivers.hasHistoryError'
     case 'driver_not_active':
       return 'drivers.notActiveError'
+    case 'vehicle_has_history':
+      return 'vehicles.hasHistoryError'
+    case 'account_has_history':
+      return 'moneyAccounts.hasHistoryError'
+    case 'category_duplicate':
+      return 'categories.duplicateError'
+    case 'category_in_use':
+      return 'categories.inUseError'
     case 'already_exists':
       return 'error.alreadyExists'
     case 'last_admin':
       return 'settings.lastAdminError'
     case 'self_change':
       return 'settings.selfChangeError'
+    case 'driver_vehicle_required':
+      return 'settings.driverVehicleRequiredError'
     default:
       return fallback
   }

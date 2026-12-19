@@ -16,7 +16,20 @@ import { formatLkr } from '@/lib/format'
 import { useI18n } from '@/lib/i18n'
 import { listAccounts, listVehicles } from '@/services/catalog'
 import { listDrivers } from '@/services/drivers'
-import { driverStatus, pickerDrivers } from '@/domain/entityStatus'
+import { listCategories } from '@/services/categories'
+import {
+  categoryStatus,
+  normalizedCategoryName,
+  pickerCategories,
+} from '@/domain/categories'
+import {
+  accountStatus,
+  driverStatus,
+  pickerAccounts,
+  pickerDrivers,
+  pickerVehicles,
+  vehicleStatus,
+} from '@/domain/entityStatus'
 import { listLoans } from '@/services/loans'
 import { getRepaymentCategories } from '@/services/settings'
 import {
@@ -29,6 +42,7 @@ import {
   DEFAULT_REPAYMENT_CATEGORIES,
   SEED_CATEGORIES,
   type Account,
+  type Category,
   type DriverProfile,
   type Loan,
   type Transaction,
@@ -54,6 +68,7 @@ const RETURN_PATHS = ['/accounts', '/expenses', '/other-income', '/loans', '/che
 
 const EMPTY_LOANS: Loan[] = []
 const EMPTY_DRIVERS: DriverProfile[] = []
+const EMPTY_CATEGORY_RECORDS: Category[] = []
 const EMPTY_VEHICLES: Vehicle[] = []
 
 function TransactionForm({
@@ -65,6 +80,7 @@ function TransactionForm({
   accountsError,
   onRetryAccounts,
   usedCategories,
+  categoryRecords,
   repaymentCategories,
   loans,
   drivers,
@@ -83,6 +99,7 @@ function TransactionForm({
   accountsError: string | null
   onRetryAccounts: () => void
   usedCategories: { income: string[]; expense: string[] }
+  categoryRecords: Category[]
   repaymentCategories: string[]
   loans: Loan[]
   drivers: DriverProfile[]
@@ -100,10 +117,18 @@ function TransactionForm({
   const isEdit = Boolean(txnId)
   const isAdmin = profile.role === 'admin'
 
+  // New-entry picker: active accounts only, plus the record's own account
+  // (labelled) when editing; a removed account falls back to its raw id.
   const accountOptions = useMemo(() => {
-    const list = [...accounts]
+    const list = pickerAccounts(accounts, txn?.accountId)
     if (txn && txn.accountId && !list.some((account) => account.id === txn.accountId)) {
-      list.push({ id: txn.accountId, name: txn.accountId, type: 'cash', isActive: false })
+      list.push({
+        id: txn.accountId,
+        name: txn.accountId,
+        type: 'cash',
+        status: 'inactive',
+        isActive: false,
+      })
     }
     return list
   }, [accounts, txn])
@@ -120,7 +145,7 @@ function TransactionForm({
     isEdit ||
     accountTouched ||
     accounts.length === 0 ||
-    accounts.some((account) => account.id === accountId)
+    accountOptions.some((account) => account.id === accountId)
       ? accountId
       : ''
   const [category, setCategory] = useState(() => txn?.category ?? presetCategory ?? '')
@@ -166,15 +191,47 @@ function TransactionForm({
   const [saveError, setSaveError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
-  const categories = useMemo(() => {
-    const set = new Set<string>([
-      ...SEED_CATEGORIES[type],
-      ...usedCategories[type],
-    ])
-    if (txn && txn.type === type && txn.category) set.add(txn.category)
-    if (presetCategory) set.add(presetCategory)
-    return [...set].sort((a, b) => a.localeCompare(b))
-  }, [type, txn, usedCategories, presetCategory])
+  /* Phase 4 picker: active categories from the collection, plus the
+     currently selected one labelled with its status when editing. Before
+     the one-time migration (collection empty) it falls back to the old
+     derived seed + used list, so nothing changes pre-migration. */
+  const categoryOptions = useMemo(() => {
+    const selectedName =
+      txn && txn.type === type ? txn.category : (presetCategory ?? null)
+    const statusLabel = (status: string) =>
+      status === 'inactive'
+        ? t('entity.status.inactive')
+        : status === 'hidden'
+          ? t('entity.status.hidden')
+          : t('entity.status.active')
+    if (categoryRecords.some((record) => record.kind === type)) {
+      const rows = pickerCategories(categoryRecords, type, {
+        id: txn?.categoryId ?? null,
+        name: selectedName,
+      }).map((record) => {
+        const status = categoryStatus(record)
+        return {
+          value: record.name,
+          label: status === 'active' ? record.name : `${record.name} (${statusLabel(status)})`,
+        }
+      })
+      if (
+        selectedName &&
+        !rows.some(
+          (row) => normalizedCategoryName(row.value) === normalizedCategoryName(selectedName),
+        )
+      ) {
+        rows.push({ value: selectedName, label: selectedName })
+        rows.sort((a, b) => a.value.localeCompare(b.value))
+      }
+      return rows
+    }
+    const set = new Set<string>([...SEED_CATEGORIES[type], ...usedCategories[type]])
+    if (selectedName) set.add(selectedName)
+    return [...set]
+      .sort((a, b) => a.localeCompare(b))
+      .map((value) => ({ value, label: value }))
+  }, [type, txn, usedCategories, presetCategory, categoryRecords, t])
 
   const linked = Boolean(txn?.linkedVehicleLogId)
   const disabled = linked || saving
@@ -244,10 +301,15 @@ function TransactionForm({
     setErrors((prev) => ({ ...prev, category: '' }))
     setAddCategory(false)
     if (category) {
-      const allowed = new Set<string>([
-        ...SEED_CATEGORIES[next],
-        ...usedCategories[next],
-      ])
+      const allowed =
+        categoryRecords.some((record) => record.kind === next)
+          ? new Set(
+              pickerCategories(categoryRecords, next, {
+                id: txn?.categoryId ?? null,
+                name: txn && txn.type === next ? txn.category : null,
+              }).map((record) => record.name),
+            )
+          : new Set<string>([...SEED_CATEGORIES[next], ...usedCategories[next]])
       if (txn && txn.type === next) allowed.add(txn.category)
       if (!allowed.has(category)) setCategory('')
     }
@@ -265,6 +327,18 @@ function TransactionForm({
       accountId: effectiveAccountId,
       type,
       category: finalCategory,
+      /* Phase 4 stamp: the picked category record, matched by kind + name.
+         Free-text categories and pre-migration picks stay null; an
+         unchanged edited category keeps its existing stamp. */
+      categoryId:
+        categoryRecords.find(
+          (record) =>
+            record.kind === type &&
+            !record.deletedAt &&
+            normalizedCategoryName(record.name) ===
+              normalizedCategoryName(finalCategory),
+        )?.id ??
+        (txn && finalCategory === txn.category ? (txn.categoryId ?? null) : null),
       amountLkr: amount ?? Number.NaN,
       /* Split only for repayments with a known interest; otherwise cleared. */
       principalLkr:
@@ -520,9 +594,9 @@ function TransactionForm({
                 }}
               >
                 <option value="">{t('txn.category')}…</option>
-                {categories.map((option) => (
-                  <option key={option} value={option}>
-                    {option}
+                {categoryOptions.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
                   </option>
                 ))}
                 {isAdmin && <option value={NEW_CATEGORY}>+ {t('txn.addCategory')}</option>}
@@ -569,7 +643,9 @@ function TransactionForm({
               {accountOptions.map((account) => (
                 <option key={account.id} value={account.id}>
                   {account.name}
-                  {account.isActive === false ? ` (${t('settings.inactive')})` : ''}
+                  {accountStatus(account) !== 'active'
+                    ? ` (${t(`entity.status.${accountStatus(account)}`)})`
+                    : ''}
                 </option>
               ))}
             </select>
@@ -644,9 +720,12 @@ function TransactionForm({
                   }}
                 >
                   <option value="">{t('txn.vehicleForExpense')}</option>
-                  {vehicles.map((vehicle) => (
+                  {pickerVehicles(vehicles, effectiveVehicleId).map((vehicle) => (
                     <option key={vehicle.id} value={vehicle.id}>
                       {vehicle.plateNumber}
+                      {vehicleStatus(vehicle) !== 'active'
+                        ? ` (${t(`entity.status.${vehicleStatus(vehicle)}`)})`
+                        : ''}
                     </option>
                   ))}
                 </select>
@@ -862,12 +941,19 @@ export function TransactionFormPage({ presetType }: { presetType?: TxnType }) {
         : '/accounts'
   const isEdit = Boolean(txnId)
 
-  const accountsQuery = useAsyncData(() => listAccounts(false), [])
+  const accountsQuery = useAsyncData(() => listAccounts(true), [])
   const usedCategoriesQuery = useAsyncData(async () => {
     try {
       return await listUsedCategories()
     } catch {
       return EMPTY_USED_CATEGORIES
+    }
+  }, [])
+  const categoryRecordsQuery = useAsyncData(async () => {
+    try {
+      return await listCategories(true)
+    } catch {
+      return EMPTY_CATEGORY_RECORDS
     }
   }, [])
   const repaymentCategoriesQuery = useAsyncData(async () => {
@@ -970,6 +1056,7 @@ export function TransactionFormPage({ presetType }: { presetType?: TxnType }) {
       accountsError={accountsError}
       onRetryAccounts={accountsQuery.reload}
       usedCategories={usedCategories}
+      categoryRecords={categoryRecordsQuery.data ?? EMPTY_CATEGORY_RECORDS}
       repaymentCategories={
         repaymentCategoriesQuery.data ?? [...DEFAULT_REPAYMENT_CATEGORIES]
       }

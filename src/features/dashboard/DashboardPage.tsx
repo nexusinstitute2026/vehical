@@ -34,6 +34,7 @@ import { whatsappReminderUrl } from '@/domain/driver'
 import { formatKm, formatLiters, formatLkr, formatLkrCompact, formatNumber } from '@/lib/format'
 import { addDays, formatBusinessDate, isWithinRange, todayBusinessDate } from '@/lib/dates'
 import { useI18n } from '@/lib/i18n'
+import { isVehicleActive } from '@/domain/entityStatus'
 import { listAccounts, listVehicles } from '@/services/catalog'
 import { getRepaymentCategories } from '@/services/settings'
 import { listLoans } from '@/services/loans'
@@ -252,7 +253,7 @@ export function DashboardPage() {
         logs,
         currentMonthLogs,
         transactions,
-        activeVehicleIds: vehicles.filter((v) => v.isActive !== false).map((v) => v.id),
+        activeVehicleIds: vehicles.filter((v) => isVehicleActive(v)).map((v) => v.id),
         currentMonthRange,
         today,
       }),
@@ -275,7 +276,7 @@ export function DashboardPage() {
         loans,
         transactions: allTransactions,
         logs: allLogs,
-        activeVehicleIds: vehicles.filter((v) => v.isActive !== false).map((v) => v.id),
+        activeVehicleIds: vehicles.filter((v) => isVehicleActive(v)).map((v) => v.id),
         today,
         vehicles,
         drivers: query.data?.drivers ?? EMPTY_DRIVERS,
@@ -531,7 +532,7 @@ export function DashboardPage() {
                             label={`${t('home.missingYesterday', {
                               date: formatBusinessDate(item.businessDate, locale),
                             })}${
-                              vehicles.filter((v) => v.isActive !== false).length > 1
+                              vehicles.filter((v) => isVehicleActive(v)).length > 1
                                 ? ` · ${plateById.get(item.vehicleId) ?? item.vehicleId}`
                                 : ''
                             }`}

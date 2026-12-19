@@ -27,6 +27,7 @@ import {
 import { formatBusinessDate } from '@/lib/dates'
 import { formatLkr, formatNumber, formatPercent } from '@/lib/format'
 import { useI18n } from '@/lib/i18n'
+import { accountStatus } from '@/domain/entityStatus'
 import { listAccounts } from '@/services/catalog'
 import { listLoans } from '@/services/loans'
 import { getRepaymentCategories } from '@/services/settings'
@@ -111,10 +112,8 @@ export function TransactionListPage({ kind }: { kind: TransactionListKind }) {
     return map
   }, [query.data?.loans])
 
-  const activeAccounts = useMemo(
-    () => accounts.filter((account) => account.isActive !== false),
-    [accounts],
-  )
+  // History filter: every status stays filterable, labelled when not active.
+  const filterAccounts = accounts
   const accountNames = useMemo(() => {
     const map = new Map<string, string>()
     for (const account of accounts) map.set(account.id, account.name)
@@ -375,9 +374,12 @@ export function TransactionListPage({ kind }: { kind: TransactionListKind }) {
               }}
             >
               <option value="all">{t('common.all')}</option>
-              {activeAccounts.map((account) => (
+              {filterAccounts.map((account) => (
                 <option key={account.id} value={account.id}>
                   {account.name}
+                  {accountStatus(account) !== 'active'
+                    ? ` (${t(`entity.status.${accountStatus(account)}`)})`
+                    : ''}
                 </option>
               ))}
             </select>

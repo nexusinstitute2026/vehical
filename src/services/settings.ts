@@ -15,6 +15,7 @@ import {
 import { getDb } from '@/lib/firebase'
 import { DEFAULT_RATES, round2 } from '@/domain/calc'
 import { sanitizeRepaymentCategories } from '@/domain/ledger'
+import { deriveRepaymentCategories, type CategoryLike } from '@/domain/categories'
 import {
   DEFAULT_REPAYMENT_CATEGORIES,
   type AppPreferences,
@@ -178,11 +179,11 @@ export async function savePreferences(
 }
 
 /**
- * Phase 7: which expense categories count as loan repayments for true
- * profit. Defaults to Finance Lolc + Loan (BOC) until the owner edits the
- * list in Settings → Categories. An explicitly saved empty list is honoured.
+ * Phase 7 legacy list: settings/repaymentCategories, defaulting to
+ * Finance Lolc + Loan (BOC). An explicitly saved empty list is honoured.
+ * Kept as the pre-migration fallback and as a migration source.
  */
-export async function getRepaymentCategories(): Promise<string[]> {
+export async function getLegacyRepaymentCategories(): Promise<string[]> {
   const snap = await getDoc(doc(getDb(), SETTINGS, REPAYMENT_CATEGORIES_DOC))
   if (!snap.exists()) return [...DEFAULT_REPAYMENT_CATEGORIES]
   const data = snap.data() as Partial<RepaymentCategoriesSetting>
@@ -190,12 +191,37 @@ export async function getRepaymentCategories(): Promise<string[]> {
   return sanitizeRepaymentCategories(data.categories)
 }
 
+/**
+ * Modular CRUD Phase 4: which expense categories count as loan repayments
+ * for true profit. The `categories` collection (isRepaymentCategory flag)
+ * is the source once the one-time migration has run; before that the old
+ * settings doc above is the fallback, so profit cannot change early. The
+ * string[] signature is unchanged for ledger/dataChecks/dashboard.
+ */
+export async function getRepaymentCategories(): Promise<string[]> {
+  const legacy = await getLegacyRepaymentCategories()
+  try {
+    const db = getDb()
+    const [catSnap, marker] = await Promise.all([
+      getDocs(collection(db, 'categories')),
+      getDoc(doc(db, SETTINGS, 'categoriesMigration')),
+    ])
+    const categories = catSnap.docs.map(
+      (snap) => ({ id: snap.id, ...(snap.data() as object) }) as CategoryLike,
+    )
+    return deriveRepaymentCategories(categories, legacy, marker.exists())
+  } catch {
+    // e.g. a role without categories read access: legacy list still works.
+    return legacy
+  }
+}
+
 export async function saveRepaymentCategories(
   categories: string[],
   actorUid: string,
 ): Promise<string[]> {
   const cleaned = sanitizeRepaymentCategories(categories)
-  const before = await getRepaymentCategories()
+  const before = await getLegacyRepaymentCategories()
   await setDoc(doc(getDb(), SETTINGS, REPAYMENT_CATEGORIES_DOC), {
     categories: cleaned,
     updatedAt: serverTimestamp(),

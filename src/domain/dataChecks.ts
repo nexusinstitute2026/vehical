@@ -3,7 +3,7 @@ import { endOfMonth } from '@/lib/dates'
 import { accountCashBalances } from '@/domain/balances'
 import { driverAccountSummary, effectiveDepositTarget, rentCashReceived, rentReceivable, scopeDriverRecords } from '@/domain/driverAccount'
 import { loanProgress } from '@/domain/loans'
-import { isDriverActive } from '@/domain/entityStatus'
+import { isDriverActive, vehicleStatus } from '@/domain/entityStatus'
 import type { Account, DriverAccountEntry, DriverProfile, Loan, Transaction, Vehicle, VehicleLog } from '@/types/models'
 
 /**
@@ -157,7 +157,7 @@ export function runDataChecks(input: {
   logs: LogLike[]
   transactions: TxnLike[]
   today: string
-  vehicles?: (Pick<Vehicle, 'id' | 'plateNumber' | 'securityDepositTargetLkr' | 'isActive'> & Partial<Pick<Vehicle, 'accountId' | 'currentDriverId'>>)[]
+  vehicles?: (Pick<Vehicle, 'id' | 'plateNumber' | 'securityDepositTargetLkr' | 'isActive'> & Partial<Pick<Vehicle, 'accountId' | 'currentDriverId' | 'status' | 'deletedAt'>>)[]
   drivers?: (Pick<DriverProfile, 'id' | 'name' | 'securityDepositTargetLkr' | 'isActive'> & Partial<Pick<DriverProfile, 'status' | 'deletedAt'>>)[]
   accounts?: Pick<Account, 'id' | 'name' | 'type' | 'openingBalanceLkr' | 'openingBalanceDate'>[]
   loans?: (Pick<Loan, 'id' | 'name' | 'amountBorrowedLkr' | 'startDate' | 'repaymentType' | 'interestType' | 'monthlyInstallmentLkr' | 'dueDayOfMonth' | 'termMonths' | 'paidBeforeAppLkr' | 'isActive'> & { deletedAt?: unknown })[]
@@ -479,7 +479,7 @@ export function runDataChecks(input: {
     }
   }
   for (const vehicle of vehicles) {
-    if (vehicle.isActive === false || vehicle.currentDriverId) continue
+    if (vehicleStatus(vehicle) !== 'active' || vehicle.currentDriverId) continue
     const target = vehicle.securityDepositTargetLkr ?? 0
     if (target > 0) {
       const held = driverAccountSummary({
@@ -687,7 +687,7 @@ export function runDataChecks(input: {
     }
     const byDriver = new Map<string, string[]>()
     for (const vehicle of vehicles) {
-      if (vehicle.isActive === false || !vehicle.currentDriverId) continue
+      if (vehicleStatus(vehicle) !== 'active' || !vehicle.currentDriverId) continue
       byDriver.set(vehicle.currentDriverId, [...(byDriver.get(vehicle.currentDriverId) ?? []), vehicle.plateNumber])
     }
     for (const [driverId, plates] of byDriver) {

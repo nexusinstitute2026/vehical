@@ -387,6 +387,8 @@ export interface DriverStatementRow {
   notes: string
   /** Set only for explicit entries, which the page can edit/delete. */
   entryId: string | null
+  /** Derived rows: the source record to edit (pending rent / driver-paid repair). */
+  source: { kind: 'transaction' | 'vehicleLog'; id: string } | null
 }
 
 /**
@@ -406,6 +408,7 @@ export function driverStatement(input: DriverAccountInput): DriverStatementRow[]
       amountLkr: paid,
       notes: txn.notes?.trim() || txn.category || '',
       entryId: null,
+      source: txn.id ? { kind: 'transaction', id: txn.id } : null,
     })
   }
   for (const log of input.logs ?? []) {
@@ -419,6 +422,7 @@ export function driverStatement(input: DriverAccountInput): DriverStatementRow[]
         amountLkr: -offset,
         notes: '',
         entryId: null,
+        source: log.id ? { kind: 'vehicleLog', id: log.id } : null,
       })
     }
     const receivable = rentReceivable(log)
@@ -430,6 +434,7 @@ export function driverStatement(input: DriverAccountInput): DriverStatementRow[]
         amountLkr: -receivable,
         notes: '',
         entryId: null,
+        source: log.id ? { kind: 'vehicleLog', id: log.id } : null,
       })
     }
   }
@@ -458,6 +463,7 @@ export function driverStatement(input: DriverAccountInput): DriverStatementRow[]
       amountLkr: signed,
       notes: entry.notes?.trim() ?? '',
       entryId: entry.id ?? null,
+      source: null,
     })
   }
   rows.sort(

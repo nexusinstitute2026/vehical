@@ -29,6 +29,7 @@ import { rentCashReceived, rentOffset, rentReceivable } from '@/domain/driverAcc
 import { formatBusinessDate, todayBusinessDate } from '@/lib/dates'
 import { formatKm, formatLiters, formatLkr, formatNumber } from '@/lib/format'
 import { useI18n } from '@/lib/i18n'
+import { isVehicleActive } from '@/domain/entityStatus'
 import { listVehicles } from '@/services/catalog'
 import { listVehicleLogs, softDeleteVehicleLog } from '@/services/vehicleLogs'
 import { LOG_STATUSES, type LogStatus, type Vehicle, type VehicleLog } from '@/types/models'
@@ -94,7 +95,7 @@ export function VehicleLogsPage() {
   const activeVehicleIds = useMemo(
     () =>
       vehicles
-        .filter((v) => v.isActive !== false && (vehicleId === 'all' || v.id === vehicleId))
+        .filter((v) => isVehicleActive(v) && (vehicleId === 'all' || v.id === vehicleId))
         .map((v) => v.id),
     [vehicles, vehicleId],
   )
@@ -466,6 +467,19 @@ export function VehicleLogsPage() {
                               >
                                 {t('daily.details')}
                               </button>
+                              <Link
+                                to={`/daily/${row.log.id}/edit`}
+                                className="btn-secondary min-h-10 px-3 text-xs"
+                              >
+                                {t('common.edit')}
+                              </Link>
+                              <button
+                                type="button"
+                                className="btn-ghost min-h-10 px-3 text-xs text-danger hover:bg-danger-soft hover:text-danger"
+                                onClick={() => setDeleteTarget(row.log)}
+                              >
+                                {t('common.delete')}
+                              </button>
                             </div>
                           </td>
                         </tr>
@@ -550,6 +564,21 @@ export function VehicleLogsPage() {
                           {t('daily.markReceived')}
                         </Link>
                       )}
+                      <div className="mt-2 flex gap-2">
+                        <Link
+                          to={`/daily/${row.log.id}/edit`}
+                          className="btn-secondary min-h-11 flex-1"
+                        >
+                          {t('common.edit')}
+                        </Link>
+                        <button
+                          type="button"
+                          className="btn-ghost min-h-11 flex-1 text-danger hover:bg-danger-soft hover:text-danger"
+                          onClick={() => setDeleteTarget(row.log)}
+                        >
+                          {t('common.delete')}
+                        </button>
+                      </div>
                     </article>
                   ),
                 )}

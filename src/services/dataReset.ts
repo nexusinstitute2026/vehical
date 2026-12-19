@@ -8,7 +8,8 @@
  * Import batches that were committed are marked `rolled_back` (same status
  * the per-batch rollback uses) so import history stays honest.
  *
- * Kept untouched: vehicles, accounts, categories, rates, users,
+ * Kept untouched (master data): vehicles, accounts, drivers, the
+ * `categories` collection, rates, users,
  * settings/preferences and audit logs. A `data.reset` audit entry records
  * the counts. Proof files in Storage are left alone (soft delete model).
  *

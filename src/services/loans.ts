@@ -120,3 +120,22 @@ export async function softDeleteLoan(id: string, actorUid: string): Promise<void
     before: existing,
   })
 }
+
+/** Deactivate/reactivate without opening the full form. Audited; totals unchanged. */
+export async function setLoanActive(
+  id: string,
+  isActive: boolean,
+  actorUid: string,
+): Promise<void> {
+  const existing = await getLoan(id)
+  if (!existing) throw new AppError('not_found')
+  await updateDoc(doc(getDb(), LOANS, id), { isActive, updatedAt: serverNow() })
+  await writeAudit({
+    actorUid,
+    action: isActive ? 'loan.reactivate' : 'loan.deactivate',
+    collection: LOANS,
+    docId: id,
+    before: { isActive: existing.isActive },
+    after: { isActive },
+  })
+}

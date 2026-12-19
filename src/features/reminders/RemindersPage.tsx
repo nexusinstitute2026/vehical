@@ -19,6 +19,9 @@ import {
   buildReminderIcs,
   evaluateReminders,
   latestOdometerByVehicle,
+  matchesReminderSearch,
+  reminderSection,
+  type ReminderSectionFilter,
   type AutoReminder,
   type EvaluatedReminder,
 } from '@/domain/reminders'
@@ -26,6 +29,7 @@ import { fieldErrors, parseNumberInput, reminderInputSchema } from '@/domain/sch
 import { formatBusinessDate, todayBusinessDate } from '@/lib/dates'
 import { formatLkr, formatNumber } from '@/lib/format'
 import { useI18n, type MessageKey } from '@/lib/i18n'
+import { isVehicleActive, pickerVehicles, vehicleStatus } from '@/domain/entityStatus'
 import { listVehicles } from '@/services/catalog'
 import { listDriverEntries } from '@/services/driverAccount'
 import { listDrivers } from '@/services/drivers'
@@ -131,7 +135,7 @@ function ReminderForm({
   const [type, setType] = useState<ReminderType>(() => reminder?.type ?? 'insurance')
   const [title, setTitle] = useState(() => reminder?.title ?? '')
   const [vehicleId, setVehicleId] = useState(
-    () => reminder?.vehicleId ?? vehicles.find((v) => v.isActive !== false)?.id ?? '',
+    () => reminder?.vehicleId ?? vehicles.find((v) => isVehicleActive(v))?.id ?? '',
   )
   const [dueDate, setDueDate] = useState(() => reminder?.dueDate ?? '')
   const [dueOdometer, setDueOdometer] = useState(() =>
@@ -256,9 +260,12 @@ function ReminderForm({
             }}
           >
             <option value="">{t('reminders.vehicleNone')}</option>
-            {vehicles.map((vehicle) => (
+            {pickerVehicles(vehicles, vehicleId).map((vehicle) => (
               <option key={vehicle.id} value={vehicle.id}>
                 {vehicle.plateNumber}
+                {vehicleStatus(vehicle) !== 'active'
+                  ? ` (${t(`entity.status.${vehicleStatus(vehicle)}`)})`
+                  : ''}
               </option>
             ))}
           </select>
@@ -743,6 +750,8 @@ export function RemindersPage() {
   const [deleteTarget, setDeleteTarget] = useState<Reminder | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
+  const [search, setSearch] = useState('')
+  const [sectionFilter, setSectionFilter] = useState<ReminderSectionFilter>('all')
 
   const query = useAsyncData(async () => {
     const [reminders, vehicles, loans, transactions, logs, driverEntries, drivers] = await Promise.all([
@@ -781,7 +790,7 @@ export function RemindersPage() {
         loans,
         transactions,
         logs,
-        activeVehicleIds: vehicles.filter((v) => v.isActive !== false).map((v) => v.id),
+        activeVehicleIds: vehicles.filter((v) => isVehicleActive(v)).map((v) => v.id),
         today,
         vehicles,
         drivers,
@@ -797,6 +806,42 @@ export function RemindersPage() {
   const later = evaluated.filter((item) => item.evaluation.severity === 'later')
   const snoozed = evaluated.filter((item) => item.evaluation.severity === 'snoozed')
   const done = evaluated.filter((item) => item.evaluation.severity === 'done')
+  // CRUD Phase 5 search/filter: sections below show matches only; the KPI
+  // counts above stay unfiltered.
+  const matches = (item: EvaluatedReminder<Reminder>) =>
+    (sectionFilter === 'all' ||
+      reminderSection(item.evaluation.severity) === sectionFilter) &&
+    matchesReminderSearch(
+      item.reminder,
+      search,
+      item.reminder.vehicleId ? plateById.get(item.reminder.vehicleId) : null,
+    )
+  const visibleAttention = attention.filter(matches)
+  const visibleLater = later.filter(matches)
+  const visibleSnoozed = snoozed.filter(matches)
+  const visibleDone = done.filter(matches)
+  const visibleAutos =
+    sectionFilter === 'all' || sectionFilter === 'attention'
+      ? autos.filter((item) => {
+          const term = search.trim().toLowerCase()
+          if (!term) return true
+          const haystack =
+            item.kind === 'loan' || item.kind === 'flexible-loan-quiet'
+              ? item.loanName
+              : `${item.vehicleId} ${plateById.get(item.vehicleId) ?? ''} ${
+                  'driverName' in item ? (item.driverName ?? '') : ''
+                }`
+          return haystack.toLowerCase().includes(term)
+        })
+      : []
+  const noMatches =
+    visibleAutos.length +
+      visibleAttention.length +
+      visibleLater.length +
+      visibleSnoozed.length +
+      visibleDone.length ===
+    0
+
   const overdueCount =
     attention.filter((item) => item.evaluation.severity === 'overdue').length +
     autos.filter((item) => item.severity === 'overdue').length
@@ -975,10 +1020,47 @@ export function RemindersPage() {
             />
           </section>
 
+          <div className="card grid gap-3 p-4 sm:grid-cols-2 sm:p-5">
+            <div>
+              <label className="label text-xs" htmlFor="reminders-search">
+                {t('common.search')}
+              </label>
+              <input
+                id="reminders-search"
+                type="search"
+                className="input"
+                placeholder={t('reminders.searchPlaceholder')}
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+            </div>
+            <div>
+              <label className="label text-xs" htmlFor="reminders-section-filter">
+                {t('common.status')}
+              </label>
+              <select
+                id="reminders-section-filter"
+                className="input"
+                value={sectionFilter}
+                onChange={(event) =>
+                  setSectionFilter(event.target.value as ReminderSectionFilter)
+                }
+              >
+                <option value="all">{t('common.all')}</option>
+                <option value="attention">{t('reminders.sectionAttention')}</option>
+                <option value="later">{t('reminders.sectionLater')}</option>
+                <option value="snoozed">{t('reminders.sectionSnoozed')}</option>
+                <option value="done">{t('reminders.sectionDone')}</option>
+              </select>
+            </div>
+          </div>
+
+          {noMatches && <EmptyState title={t('reminders.noMatches')} />}
+
           {section(
             t('reminders.sectionAttention'),
             <>
-              {autos.map((item) => (
+              {visibleAutos.map((item) => (
                 <AutoCard
                   key={item.id}
                   item={item}
@@ -989,13 +1071,13 @@ export function RemindersPage() {
                   }
                 />
               ))}
-              {attention.map(storedCard)}
+              {visibleAttention.map(storedCard)}
             </>,
-            autos.length + attention.length,
+            visibleAutos.length + visibleAttention.length,
           )}
-          {section(t('reminders.sectionLater'), later.map(storedCard), later.length)}
-          {section(t('reminders.sectionSnoozed'), snoozed.map(storedCard), snoozed.length)}
-          {section(t('reminders.sectionDone'), done.map(storedCard), done.length)}
+          {section(t('reminders.sectionLater'), visibleLater.map(storedCard), visibleLater.length)}
+          {section(t('reminders.sectionSnoozed'), visibleSnoozed.map(storedCard), visibleSnoozed.length)}
+          {section(t('reminders.sectionDone'), visibleDone.map(storedCard), visibleDone.length)}
         </div>
       )}
 

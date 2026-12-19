@@ -258,6 +258,22 @@ function driverProfileData(overrides = {}) {
   }
 }
 
+function categoryData(overrides = {}) {
+  return {
+    name: 'Parking',
+    normalizedName: 'parking',
+    kind: 'expense',
+    isRepaymentCategory: false,
+    status: 'active',
+    isActive: true,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    createdBy: 'unset',
+    deletedAt: null,
+    ...overrides,
+  }
+}
+
 function reminderData(overrides = {}) {
   return {
     type: 'insurance',
@@ -1241,6 +1257,366 @@ async function main() {
     }),
   )
 
+  // Modular CRUD Phase 3: money accounts — accountShape, status/isActive
+  // consistency, opening both-or-neither, soft delete only. Driver logins
+  // keep READ (entry forms) but can never write.
+  const moneyAccountId = `MONEY_${RUN}`
+  const moneyAccountData = (overrides = {}) => ({
+    name: 'Money test',
+    type: 'cash',
+    status: 'active',
+    isActive: true,
+    openingBalanceLkr: null,
+    openingBalanceDate: null,
+    createdBy: adminUid,
+    deletedAt: null,
+    ...overrides,
+  })
+  await allowed('admin create money account with status active', () =>
+    setDoc(doc(admin.db, 'accounts', moneyAccountId), moneyAccountData()),
+  )
+  await allowed('manager read money account', () =>
+    getDoc(doc(manager.db, 'accounts', moneyAccountId)),
+  )
+  await allowed('driver read money account (entry forms)', () =>
+    getDoc(doc(driver.db, 'accounts', moneyAccountId)),
+  )
+  await denied('manager update money account (admin write only)', () =>
+    updateDoc(doc(manager.db, 'accounts', moneyAccountId), { name: 'Nope' }),
+  )
+  await denied('driver update money account', () =>
+    updateDoc(doc(driver.db, 'accounts', moneyAccountId), { name: 'Hacked' }),
+  )
+  await denied('driver create money account with valid shape', () =>
+    setDoc(
+      doc(driver.db, 'accounts', `MONEY_HACK_${RUN}`),
+      moneyAccountData({ createdBy: driverUid }),
+    ),
+  )
+  await allowed('admin deactivate money account (status + isActive in sync)', () =>
+    updateDoc(doc(admin.db, 'accounts', moneyAccountId), {
+      status: 'inactive',
+      isActive: false,
+    }),
+  )
+  await allowed('admin hide money account', () =>
+    updateDoc(doc(admin.db, 'accounts', moneyAccountId), {
+      status: 'hidden',
+      isActive: false,
+    }),
+  )
+  await allowed('admin reactivate money account', () =>
+    updateDoc(doc(admin.db, 'accounts', moneyAccountId), {
+      status: 'active',
+      isActive: true,
+    }),
+  )
+  await denied('admin account status/isActive mismatch (inactive but isActive)', () =>
+    updateDoc(doc(admin.db, 'accounts', moneyAccountId), {
+      status: 'inactive',
+      isActive: true,
+    }),
+  )
+  await denied('admin account status/isActive mismatch (active but not isActive)', () =>
+    updateDoc(doc(admin.db, 'accounts', moneyAccountId), {
+      status: 'active',
+      isActive: false,
+    }),
+  )
+  await denied('admin create money account with unknown status', () =>
+    setDoc(
+      doc(admin.db, 'accounts', `MONEY_BAD_STATUS_${RUN}`),
+      moneyAccountData({ status: 'suspended', isActive: false }),
+    ),
+  )
+  await denied('admin create money account with unknown type', () =>
+    setDoc(
+      doc(admin.db, 'accounts', `MONEY_BAD_TYPE_${RUN}`),
+      moneyAccountData({ type: 'crypto' }),
+    ),
+  )
+  await denied('admin create money account without name', () =>
+    setDoc(
+      doc(admin.db, 'accounts', `MONEY_NO_NAME_${RUN}`),
+      moneyAccountData({ name: '' }),
+    ),
+  )
+  await denied('admin create money account with over-long name', () =>
+    setDoc(
+      doc(admin.db, 'accounts', `MONEY_LONG_NAME_${RUN}`),
+      moneyAccountData({ name: 'x'.repeat(61) }),
+    ),
+  )
+  await denied('admin opening amount without date', () =>
+    updateDoc(doc(admin.db, 'accounts', moneyAccountId), {
+      openingBalanceLkr: 5000,
+      openingBalanceDate: null,
+    }),
+  )
+  await denied('admin opening date without amount', () =>
+    updateDoc(doc(admin.db, 'accounts', moneyAccountId), {
+      openingBalanceLkr: null,
+      openingBalanceDate: '2026-12-01',
+    }),
+  )
+  await denied('admin opening with impossible date', () =>
+    updateDoc(doc(admin.db, 'accounts', moneyAccountId), {
+      openingBalanceLkr: 5000,
+      openingBalanceDate: '2026-13-45',
+    }),
+  )
+  await allowed('admin set opening balance pair', () =>
+    updateDoc(doc(admin.db, 'accounts', moneyAccountId), {
+      openingBalanceLkr: 5000,
+      openingBalanceDate: '2026-12-01',
+    }),
+  )
+  await allowed('admin clear opening balance pair', () =>
+    updateDoc(doc(admin.db, 'accounts', moneyAccountId), {
+      openingBalanceLkr: null,
+      openingBalanceDate: null,
+    }),
+  )
+  await denied('admin cannot hard-delete a money account (soft delete only)', () =>
+    deleteDoc(doc(admin.db, 'accounts', moneyAccountId)),
+  )
+  await denied('manager cannot hard-delete a money account', () =>
+    deleteDoc(doc(manager.db, 'accounts', moneyAccountId)),
+  )
+  await denied('driver cannot hard-delete a money account', () =>
+    deleteDoc(doc(driver.db, 'accounts', moneyAccountId)),
+  )
+  await allowed('admin soft-delete (remove) a money account', () =>
+    updateDoc(doc(admin.db, 'accounts', moneyAccountId), {
+      deletedAt: serverTimestamp(),
+    }),
+  )
+  // Legacy account without status/opening fields still validates on update.
+  const legacyAccountId = `LEGACY_${RUN}`
+  await ownerSet(`accounts/${legacyAccountId}`, {
+    name: 'Legacy',
+    type: 'vehicle',
+    isActive: true,
+  })
+  await allowed('admin rename legacy account without status', () =>
+    updateDoc(doc(admin.db, 'accounts', legacyAccountId), { name: 'Legacy renamed' }),
+  )
+  await allowed('admin backfill status on legacy account', () =>
+    updateDoc(doc(admin.db, 'accounts', legacyAccountId), {
+      status: 'inactive',
+      isActive: false,
+    }),
+  )
+
+  // Modular CRUD Phase 2: vehicle status + isActive consistency, driver
+  // login keeps read but cannot write, soft delete only.
+  const vehicleData = (overrides = {}) => ({
+    plateNumber: `TST${RUN}`.toUpperCase().slice(0, 20),
+    accountId: 'KE0595',
+    currentDriverId: null,
+    driverName: '',
+    driverPhone: null,
+    status: 'active',
+    isActive: true,
+    createdBy: adminUid,
+    deletedAt: null,
+    ...overrides,
+  })
+  const statusVehicleId = `TST${RUN}`.toUpperCase()
+  await allowed('admin create vehicle with status active', () =>
+    setDoc(doc(admin.db, 'vehicles', statusVehicleId), vehicleData()),
+  )
+  await allowed('manager read vehicle', () =>
+    getDoc(doc(manager.db, 'vehicles', statusVehicleId)),
+  )
+  await allowed('driver login read vehicles (entry forms)', () =>
+    getDoc(doc(driver.db, 'vehicles', statusVehicleId)),
+  )
+  await denied('driver login cannot update a vehicle', () =>
+    updateDoc(doc(driver.db, 'vehicles', statusVehicleId), {
+      status: 'inactive',
+      isActive: false,
+    }),
+  )
+  await denied('driver login cannot create a vehicle', () =>
+    setDoc(
+      doc(driver.db, 'vehicles', `HACKV_${RUN}`),
+      vehicleData({ createdBy: driverUid }),
+    ),
+  )
+  await denied('manager cannot update a vehicle (admin write only)', () =>
+    updateDoc(doc(manager.db, 'vehicles', statusVehicleId), {
+      status: 'inactive',
+      isActive: false,
+    }),
+  )
+  await allowed('admin deactivate vehicle (status + isActive in sync)', () =>
+    updateDoc(doc(admin.db, 'vehicles', statusVehicleId), {
+      status: 'inactive',
+      isActive: false,
+    }),
+  )
+  await allowed('admin hide vehicle', () =>
+    updateDoc(doc(admin.db, 'vehicles', statusVehicleId), {
+      status: 'hidden',
+      isActive: false,
+    }),
+  )
+  await allowed('admin reactivate vehicle', () =>
+    updateDoc(doc(admin.db, 'vehicles', statusVehicleId), {
+      status: 'active',
+      isActive: true,
+    }),
+  )
+  await denied('admin vehicle status/isActive mismatch (inactive but isActive)', () =>
+    updateDoc(doc(admin.db, 'vehicles', statusVehicleId), {
+      status: 'inactive',
+      isActive: true,
+    }),
+  )
+  await denied('admin vehicle status/isActive mismatch (active but not isActive)', () =>
+    updateDoc(doc(admin.db, 'vehicles', statusVehicleId), {
+      status: 'active',
+      isActive: false,
+    }),
+  )
+  await denied('admin create vehicle with unknown status', () =>
+    setDoc(
+      doc(admin.db, 'vehicles', `BADV_${RUN}`),
+      vehicleData({ status: 'suspended', isActive: false }),
+    ),
+  )
+  await denied('admin create vehicle already soft-deleted', () =>
+    setDoc(
+      doc(admin.db, 'vehicles', `DELV_${RUN}`),
+      vehicleData({ deletedAt: serverTimestamp() }),
+    ),
+  )
+  await denied('admin cannot hard-delete a vehicle (soft delete only)', () =>
+    deleteDoc(doc(admin.db, 'vehicles', statusVehicleId)),
+  )
+  await denied('manager cannot hard-delete a vehicle', () =>
+    deleteDoc(doc(manager.db, 'vehicles', statusVehicleId)),
+  )
+  await denied('driver cannot hard-delete a vehicle', () =>
+    deleteDoc(doc(driver.db, 'vehicles', statusVehicleId)),
+  )
+  await allowed('admin soft-delete (remove) a vehicle', () =>
+    updateDoc(doc(admin.db, 'vehicles', statusVehicleId), {
+      deletedAt: serverTimestamp(),
+    }),
+  )
+
+
+  // Modular CRUD Phase 4: categories — manager read, admin write, driver
+  // denied, status/isActive consistency, soft delete only.
+  const categoryId = `category_${RUN}`
+  await denied('manager create category (admin write only)', () =>
+    setDoc(doc(manager.db, 'categories', categoryId), categoryData({ createdBy: managerUid })),
+  )
+  await allowed('admin create category', () =>
+    setDoc(doc(admin.db, 'categories', categoryId), categoryData({ createdBy: adminUid })),
+  )
+  await allowed('manager get category', () =>
+    getDoc(doc(manager.db, 'categories', categoryId)),
+  )
+  await allowed('manager list categories', () =>
+    getDocs(query(collection(manager.db, 'categories'))),
+  )
+  await denied('manager update category (admin write only)', () =>
+    updateDoc(doc(manager.db, 'categories', categoryId), { status: 'inactive', isActive: false }),
+  )
+  await allowed('admin deactivate category (status + isActive in sync)', () =>
+    updateDoc(doc(admin.db, 'categories', categoryId), { status: 'inactive', isActive: false }),
+  )
+  await allowed('admin hide category', () =>
+    updateDoc(doc(admin.db, 'categories', categoryId), { status: 'hidden', isActive: false }),
+  )
+  await allowed('admin reactivate category', () =>
+    updateDoc(doc(admin.db, 'categories', categoryId), { status: 'active', isActive: true }),
+  )
+  await denied('admin category status/isActive mismatch (inactive but isActive)', () =>
+    updateDoc(doc(admin.db, 'categories', categoryId), { status: 'inactive', isActive: true }),
+  )
+  await denied('admin create category with unknown status', () =>
+    setDoc(
+      doc(admin.db, 'categories', `bad_status_category_${RUN}`),
+      categoryData({ createdBy: adminUid, status: 'suspended', isActive: false }),
+    ),
+  )
+  await denied('admin create category with wrong normalizedName', () =>
+    setDoc(
+      doc(admin.db, 'categories', `bad_norm_category_${RUN}`),
+      categoryData({ createdBy: adminUid, normalizedName: 'PARKING' }),
+    ),
+  )
+  await denied('admin create income category with repayment flag', () =>
+    setDoc(
+      doc(admin.db, 'categories', `bad_repayment_category_${RUN}`),
+      categoryData({
+        createdBy: adminUid,
+        name: 'Other Income',
+        normalizedName: 'other income',
+        kind: 'income',
+        isRepaymentCategory: true,
+      }),
+    ),
+  )
+  await allowed('admin mark expense category as repayment', () =>
+    updateDoc(doc(admin.db, 'categories', categoryId), { isRepaymentCategory: true }),
+  )
+  await denied('driver get a category', () =>
+    getDoc(doc(driver.db, 'categories', categoryId)),
+  )
+  await denied('driver list categories', () =>
+    getDocs(query(collection(driver.db, 'categories'))),
+  )
+  await denied('driver create a category', () =>
+    setDoc(doc(driver.db, 'categories', `category_hack_${RUN}`), categoryData({ createdBy: driverUid })),
+  )
+  await denied('driver update a category', () =>
+    updateDoc(doc(driver.db, 'categories', categoryId), { name: 'Hacked', normalizedName: 'hacked' }),
+  )
+  await denied('anon get a category', () =>
+    getDoc(doc(anon.db, 'categories', categoryId)),
+  )
+  await denied('manager cannot hard-delete a category', () =>
+    deleteDoc(doc(manager.db, 'categories', categoryId)),
+  )
+  await denied('admin cannot hard-delete a category (soft delete only)', () =>
+    deleteDoc(doc(admin.db, 'categories', categoryId)),
+  )
+  await allowed('admin soft-delete (remove) a category', () =>
+    updateDoc(doc(admin.db, 'categories', categoryId), {
+      deletedAt: serverTimestamp(),
+    }),
+  )
+  // Transactions: categoryId is optional; any non-empty category name works.
+  await allowed('manager create transaction with categoryId stamp', () =>
+    setDoc(
+      doc(manager.db, 'transactions', `txn_category_id_${RUN}`),
+      txnData({ createdBy: managerUid, category: 'Parking', categoryId }),
+    ),
+  )
+  await allowed('manager create transaction with free-text category, no categoryId', () =>
+    setDoc(
+      doc(manager.db, 'transactions', `txn_free_category_${RUN}`),
+      txnData({ createdBy: managerUid, category: 'Brand New Label' }),
+    ),
+  )
+  await denied('manager create transaction with empty category', () =>
+    setDoc(
+      doc(manager.db, 'transactions', `txn_empty_category_${RUN}`),
+      txnData({ createdBy: managerUid, category: '' }),
+    ),
+  )
+  await denied('manager create transaction with oversized categoryId', () =>
+    setDoc(
+      doc(manager.db, 'transactions', `txn_bad_category_id_${RUN}`),
+      txnData({ createdBy: managerUid, categoryId: 'x'.repeat(129) }),
+    ),
+  )
+
   // driverId stamps: manager records may carry them; shape is strict.
   await allowed('manager create deposit entry with driverId', () =>
     setDoc(
@@ -1777,7 +2153,12 @@ async function main() {
     setDoc(doc(admin.db, 'accounts', `INV_${RUN}`), {
       name: 'INV',
       type: 'investment',
+      status: 'active',
       isActive: true,
+      openingBalanceLkr: null,
+      openingBalanceDate: null,
+      createdBy: adminUid,
+      deletedAt: null,
     }),
   )
   await allowed('admin lists users', () => getDocs(query(collection(admin.db, 'users'))))
@@ -1846,8 +2227,48 @@ async function main() {
       updatedBy: managerUid,
     }),
   )
-  await allowed('admin hard-deletes a vehicle log', () =>
+  // Modular CRUD Phase 6 prep: no client hard delete on the collections
+  // no later phase owns — not even for an admin. Every app delete is a
+  // soft delete; reset/rollback are updates. (Vehicles = Phase 2 and
+  // accounts = Phase 3 still allow admin hard delete at this head and
+  // must flip to denied in their own phases.)
+  await denied('admin cannot hard-delete a vehicle log (soft delete only)', () =>
     deleteDoc(doc(admin.db, 'vehicleLogs', `seed_other_${RUN}`)),
+  )
+  await denied('admin cannot hard-delete a transaction', () =>
+    deleteDoc(doc(admin.db, 'transactions', 'seed_txn')),
+  )
+  await denied('admin cannot hard-delete a loan', () =>
+    deleteDoc(doc(admin.db, 'loans', loanId)),
+  )
+  await denied('admin cannot hard-delete a reminder', () =>
+    deleteDoc(doc(admin.db, 'reminders', reminderId)),
+  )
+  await denied('admin cannot hard-delete a data check', () =>
+    deleteDoc(doc(admin.db, 'dataChecks', warningCheckId)),
+  )
+  await denied('admin cannot hard-delete a driver account entry', () =>
+    deleteDoc(doc(admin.db, 'driverAccountEntries', entryId)),
+  )
+  await denied('admin cannot hard-delete a user profile (deactivate instead)', () =>
+    deleteDoc(doc(admin.db, 'users', otherDriverUid)),
+  )
+  await denied('admin cannot hard-delete a settings doc', () =>
+    deleteDoc(doc(admin.db, 'settings', 'fleetRates')),
+  )
+  await denied('admin cannot hard-delete a rate history entry', () =>
+    deleteDoc(doc(admin.db, 'settings', 'fleetRates', 'rateHistory', `h_${RUN}`)),
+  )
+  await denied('admin cannot hard-delete an import batch', () =>
+    deleteDoc(doc(admin.db, 'importBatches', `batch_${RUN}`)),
+  )
+  await denied('admin cannot hard-delete an audit entry (append-only)', () =>
+    deleteDoc(doc(admin.db, 'auditLogs', `audit_reset_admin_${RUN}`)),
+  )
+  await denied('admin cannot update an audit entry (append-only)', () =>
+    updateDoc(doc(admin.db, 'auditLogs', `audit_reset_admin_${RUN}`), {
+      action: 'data.reset.edited',
+    }),
   )
   // Phase 11 driver phone: admin sets/clears it; a legacy vehicle without
   // the field still updates; a non-phone value is rejected by shape.

@@ -7,6 +7,7 @@ import { listReminders } from '@/services/reminders'
 import { listDataChecks } from '@/services/dataChecks'
 import { listDriverEntries } from '@/services/driverAccount'
 import { listDrivers } from '@/services/drivers'
+import { listCategories } from '@/services/categories'
 import {
   getPreferences,
   getRates,
@@ -27,7 +28,43 @@ async function loadImportBatches(): Promise<ImportBatch[]> {
   }
 }
 
+/**
+ * Backup format version. Bump when a collection is added/removed or a
+ * field changes meaning, so a future restore tool can tell old backups
+ * apart. Version 1 = the shape below (Modular CRUD Phase 6 prep).
+ * Phase 4 must add `categories` here AND bump this to 2.
+ */
+export const BACKUP_SCHEMA_VERSION = 2
+
+/**
+ * Every key a backup must contain. Pinned by backup.test.ts so a master
+ * collection (drivers today, categories in Phase 4) can never silently
+ * drop out of the backup. Keep in sync with FleetBackup['collections'].
+ */
+export const BACKUP_COLLECTION_KEYS = [
+  'accounts',
+  'vehicles',
+  'users',
+  'transactions',
+  'vehicleLogs',
+  'loans',
+  'reminders',
+  'dataChecks',
+  'driverAccountEntries',
+  'drivers',
+  'categories',
+  'rates',
+  'rateHistory',
+  'repaymentCategories',
+  'preferences',
+  'importBatches',
+  'auditLogs',
+] as const
+
+export type BackupCollectionKey = (typeof BACKUP_COLLECTION_KEYS)[number]
+
 export interface FleetBackup {
+  schemaVersion: number
   exportedAt: string
   exportedBy: string
   collections: {
@@ -41,6 +78,7 @@ export interface FleetBackup {
     dataChecks: unknown
     driverAccountEntries: unknown
     drivers: unknown
+    categories: unknown
     rates: unknown
     rateHistory: unknown
     repaymentCategories: string[]
@@ -62,6 +100,7 @@ export async function buildBackup(uid: string): Promise<FleetBackup> {
     dataChecks,
     driverAccountEntries,
     drivers,
+    categories,
     rates,
     rateHistory,
     repaymentCategories,
@@ -69,8 +108,8 @@ export async function buildBackup(uid: string): Promise<FleetBackup> {
     auditLogs,
     importBatches,
   ] = await Promise.all([
-    listAccounts(true),
-    listVehicles(true),
+    listAccounts(true, { includeRemoved: true }),
+    listVehicles(true, { includeRemoved: true }),
     listUsers(),
     listTransactionsInRange({ from: null, to: null }),
     listVehicleLogs({ from: null, to: null }),
@@ -80,6 +119,8 @@ export async function buildBackup(uid: string): Promise<FleetBackup> {
     listDriverEntries(),
     // Include removed drivers so a backup never loses a balance owner.
     listDrivers(true, { includeRemoved: true }),
+    // Master data: include removed categories too (Phase 4).
+    listCategories(true, { includeRemoved: true }),
     getRates(),
     listRateHistory(100),
     getRepaymentCategories(),
@@ -89,6 +130,7 @@ export async function buildBackup(uid: string): Promise<FleetBackup> {
   ])
 
   return {
+    schemaVersion: BACKUP_SCHEMA_VERSION,
     exportedAt: new Date().toISOString(),
     exportedBy: uid,
     collections: {
@@ -102,6 +144,7 @@ export async function buildBackup(uid: string): Promise<FleetBackup> {
       dataChecks,
       driverAccountEntries,
       drivers,
+      categories,
       rates,
       rateHistory,
       repaymentCategories,

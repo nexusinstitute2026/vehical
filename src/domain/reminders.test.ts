@@ -9,6 +9,8 @@ import {
   evaluateReminders,
   foldIcsLine,
   latestOdometerByVehicle,
+  matchesReminderSearch,
+  reminderSection,
   missingAggregateIsOnlyYesterday,
   snoozeUntilDate,
   type ReminderLike,
@@ -435,5 +437,24 @@ describe('diffDays', () => {
   it('counts whole days across months', () => {
     expect(diffDays('2027-01-05', '2026-12-17')).toBe(19)
     expect(diffDays('2026-12-17', '2026-12-17')).toBe(0)
+  })
+})
+
+describe('reminder search/section filter (CRUD Phase 5)', () => {
+  const base = { title: 'Revenue licence', notes: 'pay at DS office', vehicleId: 'KE0595', type: 'revenue_license' as const }
+  it('matches title, notes, vehicle, type and plate', () => {
+    expect(matchesReminderSearch(base, 'licence')).toBe(true)
+    expect(matchesReminderSearch(base, 'DS OFFICE')).toBe(true)
+    expect(matchesReminderSearch(base, 'ke0595')).toBe(true)
+    expect(matchesReminderSearch({ ...base, vehicleId: 'v1' }, 'KE0595', 'KE0595')).toBe(true)
+    expect(matchesReminderSearch(base, 'insurance')).toBe(false)
+    expect(matchesReminderSearch(base, '  ')).toBe(true)
+  })
+  it('maps severities to sections', () => {
+    expect(reminderSection('overdue')).toBe('attention')
+    expect(reminderSection('upcoming')).toBe('attention')
+    expect(reminderSection('later')).toBe('later')
+    expect(reminderSection('snoozed')).toBe('snoozed')
+    expect(reminderSection('done')).toBe('done')
   })
 })

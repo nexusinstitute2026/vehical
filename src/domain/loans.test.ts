@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { loanPayments, loanProgress, nextDueDate } from '@/domain/loans'
+import { filterLoans, loanPayments, loanProgress, nextDueDate } from '@/domain/loans'
 import type { Loan, Transaction } from '@/types/models'
 
 function loan(partial: Partial<Loan> = {}): Loan {
@@ -269,5 +269,22 @@ describe('flexible loans (Phase 4)', () => {
     const progress = loanProgress(loan(), [], TODAY)
     expect(progress.nextDueDate).toBe('2026-12-15')
     expect(progress.monthsLeft).toBe(20)
+  })
+})
+
+describe('filterLoans (CRUD Phase 5 search/filter)', () => {
+  const loans = [
+    loan({ id: 'a', name: 'Vehicle finance', lender: 'LOLC', isActive: true }),
+    loan({ id: 'b', name: 'Garage loan', lender: 'Bank', category: 'Garage', notes: 'roof repair', isActive: false }),
+  ]
+  it('searches name, lender and notes case-insensitively', () => {
+    expect(filterLoans(loans, 'lolc', 'all').map((l) => l.id)).toEqual(['a'])
+    expect(filterLoans(loans, 'ROOF', 'all').map((l) => l.id)).toEqual(['b'])
+    expect(filterLoans(loans, '', 'all')).toHaveLength(2)
+    expect(filterLoans(loans, 'zzz', 'all')).toEqual([])
+  })
+  it('filters by active status', () => {
+    expect(filterLoans(loans, '', 'active').map((l) => l.id)).toEqual(['a'])
+    expect(filterLoans(loans, '', 'inactive').map((l) => l.id)).toEqual(['b'])
   })
 })

@@ -600,3 +600,17 @@ describe('Driver Profiles scoping', () => {
     expect(rows[rows.length - 1]?.balanceLkr).toBe(legacy.netWithDeposit)
   })
 })
+
+describe('driverStatement source links (CRUD Phase 5)', () => {
+  it('derived rows point at their source record; manual entries do not', async () => {
+    const { driverStatement } = await import('@/domain/driverAccount')
+    const rows = driverStatement({
+      logs: [{ id: 'log9', businessDate: '2026-12-18', status: 'pending', vehicleRentLkr: 6000, rentCashReceivedLkr: 0, rentOffsetLkr: 0 }],
+      transactions: [{ id: 'txn9', businessDate: '2026-12-18', type: 'expense', category: 'Repair', amountLkr: 5000, driverPaidLkr: 5000, includeInAccountsLedger: true }],
+      entries: [{ id: 'e9', kind: 'deposit_received', amountLkr: 10000, businessDate: '2026-12-18' }],
+    } as never)
+    expect(rows.find((r) => r.labelKey === 'rentUnpaid')?.source).toEqual({ kind: 'vehicleLog', id: 'log9' })
+    expect(rows.find((r) => r.labelKey === 'driverPaidRepair')?.source).toEqual({ kind: 'transaction', id: 'txn9' })
+    expect(rows.find((r) => r.entryId === 'e9')?.source).toBeNull()
+  })
+})

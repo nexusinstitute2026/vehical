@@ -211,3 +211,23 @@ export function loanProgress(
     overdue: due !== null && due < today,
   }
 }
+
+/* ------------------------------------------- CRUD Phase 5: search/filter */
+
+export type LoanStatusFilter = 'all' | 'active' | 'inactive'
+
+/** Search name/lender/category/notes + active filter. Totals never use this. */
+export function filterLoans<T extends Pick<Loan, 'name' | 'lender' | 'category' | 'notes' | 'isActive'>>(
+  loans: T[],
+  search: string,
+  status: LoanStatusFilter,
+): T[] {
+  const term = search.trim().toLowerCase()
+  return loans.filter((loan) => {
+    if (status === 'active' && loan.isActive === false) return false
+    if (status === 'inactive' && loan.isActive !== false) return false
+    if (!term) return true
+    return [loan.name, loan.lender, loan.category, loan.notes]
+      .some((value) => value?.toLowerCase().includes(term))
+  })
+}

@@ -12,36 +12,20 @@ import { Notice, type NoticeTone } from '@/components/Notice'
 import { errorMessageKey } from '@/components/errorMessage'
 import { useAsyncData } from '@/hooks/useAsync'
 import { fieldErrors, parseNumberInput } from '@/domain/schemas'
-import { isValidDriverPhone } from '@/domain/driver'
-import { accountInputSchema, ratesInputSchema, vehicleInputSchema } from '@/domain/schemas'
+import { ratesInputSchema } from '@/domain/schemas'
 import { formatBusinessDate } from '@/lib/dates'
 import { formatLkr, formatNumber } from '@/lib/format'
 import { useI18n, type Lang, type MessageKey } from '@/lib/i18n'
 import { listRecentAudit } from '@/services/audit'
-import {
-  listAccounts,
-  createAccount,
-  createVehicle,
-  listVehicles,
-  setAccountActive,
-  updateAccountOpeningBalance,
-  setVehicleActive,
-  updateVehicleDepositTarget,
-  updateVehicleDriver,
-  updateVehicleDriverPhone,
-} from '@/services/catalog'
-import { listDrivers } from '@/services/drivers'
-import { driverStatus, pickerDrivers } from '@/domain/entityStatus'
+import { listVehicles } from '@/services/catalog'
+import { pickerVehicles, vehicleStatus } from '@/domain/entityStatus'
 import {
   getPreferences,
   getRates,
-  getRepaymentCategories,
   listRateHistory,
   savePreferences,
   saveRates,
-  saveRepaymentCategories,
 } from '@/services/settings'
-import { listUsedCategories } from '@/services/transactions'
 import {
   countLiveBusinessData,
   isResetConfirmation,
@@ -52,14 +36,10 @@ import {
 } from '@/services/dataReset'
 import { listUsers, updateUserFlags } from '@/services/users'
 import {
-  SEED_CATEGORIES,
-  type Account,
-  type AccountType,
   type AppUser,
   type AuditLog,
   type FleetRates,
   type RateHistoryEntry,
-  type DriverProfile,
   type Role,
   type Vehicle,
 } from '@/types/models'
@@ -73,14 +53,10 @@ import {
 type Banner = { tone: NoticeTone; text: string }
 
 const ROLES: Role[] = ['admin', 'manager', 'driver']
-const ACCOUNT_TYPES: AccountType[] = ['vehicle', 'loan', 'investment', 'cash']
-const EMPTY_ACCOUNTS: Account[] = []
 const EMPTY_VEHICLES: Vehicle[] = []
-const EMPTY_DRIVERS: DriverProfile[] = []
 const EMPTY_USERS: AppUser[] = []
 const EMPTY_HISTORY: RateHistoryEntry[] = []
 const EMPTY_AUDIT: AuditLog[] = []
-const EMPTY_USED_CATEGORIES = { income: [] as string[], expense: [] as string[] }
 
 function roleLabelKey(role: Role): MessageKey {
   return role === 'admin'
@@ -88,16 +64,6 @@ function roleLabelKey(role: Role): MessageKey {
     : role === 'manager'
       ? 'settings.role.manager'
       : 'settings.role.driver'
-}
-
-function accountTypeLabelKey(type: AccountType): MessageKey {
-  return type === 'vehicle'
-    ? 'settings.accountType.vehicle'
-    : type === 'loan'
-      ? 'settings.accountType.loan'
-      : type === 'investment'
-        ? 'settings.accountType.investment'
-        : 'settings.accountType.cash'
 }
 
 function errorText(t: (key: MessageKey) => string, reason: unknown, fallback: MessageKey): string {
@@ -404,901 +370,6 @@ function RatesSection() {
   )
 }
 
-/* --------------------------------------------------------------- Accounts */
-
-function AccountsSection() {
-  const { t } = useI18n()
-  const profile = useProfile()
-  const query = useAsyncData(() => listAccounts(true), [])
-  const accounts = query.data ?? EMPTY_ACCOUNTS
-
-  const [id, setId] = useState('')
-  const [name, setName] = useState('')
-  const [type, setType] = useState<AccountType>('cash')
-  const [openingBalance, setOpeningBalance] = useState('')
-  const [openingDate, setOpeningDate] = useState('')
-  const [openingEdits, setOpeningEdits] = useState<
-    Record<string, { amount: string; date: string }>
-  >({})
-  const [errors, setErrors] = useState<Record<string, string>>({})
-  const [banner, setBanner] = useState<Banner | null>(null)
-  const [saving, setSaving] = useState(false)
-  const [busyId, setBusyId] = useState<string | null>(null)
-
-  async function onSubmit(event: FormEvent) {
-    event.preventDefault()
-    setBanner(null)
-    const parsed = accountInputSchema.safeParse({
-      id: id.trim(),
-      name: name.trim(),
-      type,
-      openingBalanceLkr:
-        openingBalance.trim() === '' ? null : parseNumberInput(openingBalance),
-      openingBalanceDate: openingDate.trim() === '' ? null : openingDate.trim(),
-    })
-    if (!parsed.success) {
-      const raw = fieldErrors(parsed.error)
-      const next: Record<string, string> = {}
-      for (const key of Object.keys(raw)) {
-        next[key] =
-          key === 'id'
-            ? t('settings.accountIdInvalid')
-            : key === 'name'
-              ? t('settings.accountNameRequired')
-              : key.startsWith('openingBalance')
-                ? t('settings.openingBalanceInvalid')
-                : t('error.invalid')
-      }
-      setErrors(next)
-      return
-    }
-    setErrors({})
-    setSaving(true)
-    try {
-      await createAccount({ ...parsed.data, actorUid: profile.uid })
-      setId('')
-      setName('')
-      setType('cash')
-      setOpeningBalance('')
-      setOpeningDate('')
-      setBanner({ tone: 'success', text: t('settings.accountAdded') })
-      query.reload()
-    } catch (reason) {
-      setBanner({ tone: 'error', text: errorText(t, reason, 'settings.accountError') })
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  async function toggle(account: Account) {
-    setBanner(null)
-    setBusyId(account.id)
-    try {
-      await setAccountActive(account.id, account.isActive === false, profile.uid)
-      query.reload()
-    } catch (reason) {
-      setBanner({ tone: 'error', text: errorText(t, reason, 'settings.accountError') })
-    } finally {
-      setBusyId(null)
-    }
-  }
-
-  async function saveOpening(account: Account) {
-    const edit = openingEdits[account.id] ?? {
-      amount:
-        account.openingBalanceLkr == null ? '' : String(account.openingBalanceLkr),
-      date: account.openingBalanceDate ?? '',
-    }
-    const amount = edit.amount.trim() === '' ? null : parseNumberInput(edit.amount)
-    const date = edit.date.trim() === '' ? null : edit.date.trim()
-    if ((amount === null) !== (date === null) || (edit.amount.trim() !== '' && amount === null)) {
-      setBanner({ tone: 'error', text: t('settings.openingBalanceInvalid') })
-      return
-    }
-    setBanner(null)
-    setBusyId(account.id)
-    try {
-      await updateAccountOpeningBalance(account.id, amount, date, profile.uid)
-      setBanner({ tone: 'success', text: t('settings.openingBalanceSaved') })
-      query.reload()
-    } catch (reason) {
-      setBanner({ tone: 'error', text: errorText(t, reason, 'settings.accountError') })
-    } finally {
-      setBusyId(null)
-    }
-  }
-
-  const initialLoading = query.loading && !query.data
-
-  return (
-    <SettingsCard id="settings-accounts" title={t('settings.accounts')}>
-      <div className="space-y-4">
-        {banner && (
-          <Notice tone={banner.tone} onDismiss={() => setBanner(null)}>
-            {banner.text}
-          </Notice>
-        )}
-        {initialLoading ? (
-          <LoadingState />
-        ) : query.error && !query.data ? (
-          <ErrorState message={t(errorMessageKey(query.error))} onRetry={query.reload} />
-        ) : accounts.length === 0 ? (
-          <EmptyState title={t('settings.noAccounts')} />
-        ) : (
-          <ul className="divide-y divide-line rounded-xl border border-line">
-            {accounts.map((account) => {
-              const edit = openingEdits[account.id] ?? {
-                amount:
-                  account.openingBalanceLkr == null
-                    ? ''
-                    : String(account.openingBalanceLkr),
-                date: account.openingBalanceDate ?? '',
-              }
-              return (
-                <li key={account.id} className="space-y-3 p-3">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-ink-900">{account.name}</p>
-                      <p className="text-xs text-ink-500">
-                        <span className="font-mono">{account.id}</span> ·{' '}
-                        {t(accountTypeLabelKey(account.type))}
-                        {account.openingBalanceLkr != null &&
-                          account.openingBalanceDate && (
-                            <>
-                              {' · '}
-                              {t('settings.openingBalance')}:{' '}
-                              <span className="tnum">
-                                {formatLkr(account.openingBalanceLkr)}
-                              </span>{' '}
-                              ({account.openingBalanceDate})
-                            </>
-                          )}
-                      </p>
-                    </div>
-                    <ActiveToggle
-                      active={account.isActive !== false}
-                      busy={busyId === account.id}
-                      onClick={() => void toggle(account)}
-                    />
-                  </div>
-                  <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-                    <div>
-                      <label
-                        className="label text-xs"
-                        htmlFor={`opening-amount-${account.id}`}
-                      >
-                        {t('settings.openingBalance')}
-                      </label>
-                      <input
-                        id={`opening-amount-${account.id}`}
-                        type="number"
-                        inputMode="decimal"
-                        className="input tnum"
-                        value={edit.amount}
-                        onChange={(event) =>
-                          setOpeningEdits((prev) => ({
-                            ...prev,
-                            [account.id]: { ...edit, amount: event.target.value },
-                          }))
-                        }
-                      />
-                    </div>
-                    <div>
-                      <label
-                        className="label text-xs"
-                        htmlFor={`opening-date-${account.id}`}
-                      >
-                        {t('settings.openingBalanceDate')}
-                      </label>
-                      <input
-                        id={`opening-date-${account.id}`}
-                        type="date"
-                        className="input"
-                        value={edit.date}
-                        onChange={(event) =>
-                          setOpeningEdits((prev) => ({
-                            ...prev,
-                            [account.id]: { ...edit, date: event.target.value },
-                          }))
-                        }
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      className="btn-secondary min-h-11"
-                      disabled={busyId === account.id}
-                      onClick={() => void saveOpening(account)}
-                    >
-                      {t('settings.saveOpeningBalance')}
-                    </button>
-                  </div>
-                </li>
-              )
-            })}
-          </ul>
-        )}
-
-        <p className="text-xs text-ink-500">{t('settings.openingBalanceHelp')}</p>
-
-        <form onSubmit={onSubmit} noValidate className="rounded-xl bg-brand-50 p-3 sm:p-4">
-          <h3 className="mb-3 text-sm font-semibold text-ink-900">{t('settings.addAccount')}</h3>
-          <div className="grid gap-3 sm:grid-cols-3">
-            <div>
-              <label className="label text-xs" htmlFor="account-id">
-                {t('settings.accountId')}
-              </label>
-              <input
-                id="account-id"
-                type="text"
-                className="input font-mono"
-                placeholder={t('settings.accountIdPlaceholder')}
-                value={id}
-                onChange={(event) => {
-                  setId(event.target.value)
-                  setErrors((prev) => ({ ...prev, id: '' }))
-                }}
-              />
-              <FieldError message={errors.id} />
-            </div>
-            <div>
-              <label className="label text-xs" htmlFor="account-name">
-                {t('settings.accountName')}
-              </label>
-              <input
-                id="account-name"
-                type="text"
-                className="input"
-                value={name}
-                onChange={(event) => {
-                  setName(event.target.value)
-                  setErrors((prev) => ({ ...prev, name: '' }))
-                }}
-              />
-              <FieldError message={errors.name} />
-            </div>
-            <div>
-              <label className="label text-xs" htmlFor="account-type">
-                {t('settings.accountType')}
-              </label>
-              <select
-                id="account-type"
-                className="input"
-                value={type}
-                onChange={(event) => setType(event.target.value as AccountType)}
-              >
-                {ACCOUNT_TYPES.map((value) => (
-                  <option key={value} value={value}>
-                    {t(accountTypeLabelKey(value))}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-          <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            <div>
-              <label className="label text-xs" htmlFor="account-opening-balance">
-                {t('settings.openingBalance')}
-              </label>
-              <input
-                id="account-opening-balance"
-                type="number"
-                inputMode="decimal"
-                className="input tnum"
-                value={openingBalance}
-                onChange={(event) => setOpeningBalance(event.target.value)}
-              />
-              <FieldError message={errors.openingBalanceLkr} />
-            </div>
-            <div>
-              <label className="label text-xs" htmlFor="account-opening-date">
-                {t('settings.openingBalanceDate')}
-              </label>
-              <input
-                id="account-opening-date"
-                type="date"
-                className="input"
-                value={openingDate}
-                onChange={(event) => setOpeningDate(event.target.value)}
-              />
-              <FieldError message={errors.openingBalanceDate} />
-            </div>
-          </div>
-          <button type="submit" className="btn-primary mt-3 w-full sm:w-auto" disabled={saving}>
-            {saving ? t('common.saving') : t('settings.addAccount')}
-          </button>
-        </form>
-      </div>
-    </SettingsCard>
-  )
-}
-
-/* --------------------------------------------------------------- Vehicles */
-
-function VehiclesSection() {
-  const { t } = useI18n()
-  const profile = useProfile()
-  const query = useAsyncData(async () => {
-    const [vehicles, accounts, drivers] = await Promise.all([
-      listVehicles(true),
-      listAccounts(true),
-      listDrivers(true),
-    ])
-    return { vehicles, accounts, drivers }
-  }, [])
-  const vehicles: Vehicle[] = query.data?.vehicles ?? EMPTY_VEHICLES
-  const accounts: Account[] = query.data?.accounts ?? EMPTY_ACCOUNTS
-  const drivers: DriverProfile[] = query.data?.drivers ?? EMPTY_DRIVERS
-
-  const [plateNumber, setPlateNumber] = useState('')
-  const [accountId, setAccountId] = useState('')
-  const [currentDriverId, setCurrentDriverId] = useState('')
-  const [driverName, setDriverName] = useState('')
-  const [driverPhone, setDriverPhone] = useState('')
-  const [depositTarget, setDepositTarget] = useState('')
-  // Per-vehicle phone edits (Phase 11); unset means "show the saved value".
-  const [phoneEdits, setPhoneEdits] = useState<Record<string, string>>({})
-  const [phoneErrorId, setPhoneErrorId] = useState<string | null>(null)
-  const [targetEdits, setTargetEdits] = useState<Record<string, string>>({})
-  const [targetErrorId, setTargetErrorId] = useState<string | null>(null)
-  const [errors, setErrors] = useState<Record<string, string>>({})
-  const [banner, setBanner] = useState<Banner | null>(null)
-  const [saving, setSaving] = useState(false)
-  const [busyId, setBusyId] = useState<string | null>(null)
-
-  const selectedAccountId = accountId || accounts[0]?.id || ''
-
-  async function onSubmit(event: FormEvent) {
-    event.preventDefault()
-    setBanner(null)
-    const chosenDriver = drivers.find((driver) => driver.id === currentDriverId)
-    const parsed = vehicleInputSchema.safeParse({
-      plateNumber: plateNumber.trim(),
-      accountId: selectedAccountId,
-      currentDriverId: chosenDriver?.id ?? null,
-      driverName: chosenDriver ? chosenDriver.name : driverName.trim(),
-      driverPhone: chosenDriver ? chosenDriver.phone : driverPhone.trim(),
-      securityDepositTargetLkr:
-        depositTarget.trim() === '' ? null : parseNumberInput(depositTarget),
-    })
-    if (!parsed.success) {
-      const raw = fieldErrors(parsed.error)
-      const next: Record<string, string> = {}
-      for (const key of Object.keys(raw)) {
-        next[key] =
-          key === 'plateNumber'
-            ? t('settings.plateRequired')
-            : key === 'driverPhone'
-              ? t('settings.driverPhoneInvalid')
-              : key === 'securityDepositTargetLkr'
-                ? t('settings.depositTargetInvalid')
-                : t('common.required')
-      }
-      setErrors(next)
-      return
-    }
-    if (!isValidDriverPhone(driverPhone)) {
-      setErrors({ driverPhone: t('settings.driverPhoneInvalid') })
-      return
-    }
-    setErrors({})
-    setSaving(true)
-    try {
-      await createVehicle({ ...parsed.data, actorUid: profile.uid })
-      setPlateNumber('')
-      setCurrentDriverId('')
-      setDriverName('')
-      setDriverPhone('')
-      setDepositTarget('')
-      setBanner({ tone: 'success', text: t('settings.vehicleAdded') })
-      query.reload()
-    } catch (reason) {
-      setBanner({ tone: 'error', text: errorText(t, reason, 'settings.vehicleError') })
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  async function toggle(vehicle: Vehicle) {
-    setBanner(null)
-    setBusyId(vehicle.id)
-    try {
-      await setVehicleActive(vehicle.id, vehicle.isActive === false, profile.uid)
-      query.reload()
-    } catch (reason) {
-      setBanner({ tone: 'error', text: errorText(t, reason, 'settings.vehicleError') })
-    } finally {
-      setBusyId(null)
-    }
-  }
-
-  async function savePhone(vehicle: Vehicle) {
-    const value = phoneEdits[vehicle.id] ?? vehicle.driverPhone ?? ''
-    setBanner(null)
-    if (!isValidDriverPhone(value)) {
-      setPhoneErrorId(vehicle.id)
-      return
-    }
-    setPhoneErrorId(null)
-    setBusyId(vehicle.id)
-    try {
-      await updateVehicleDriverPhone(vehicle.id, value, profile.uid)
-      setPhoneEdits((prev) => {
-        const next = { ...prev }
-        delete next[vehicle.id]
-        return next
-      })
-      setBanner({ tone: 'success', text: t('settings.driverPhoneSaved') })
-      query.reload()
-    } catch (reason) {
-      setBanner({ tone: 'error', text: errorText(t, reason, 'settings.vehicleError') })
-    } finally {
-      setBusyId(null)
-    }
-  }
-
-  async function saveTarget(vehicle: Vehicle) {
-    const raw =
-      targetEdits[vehicle.id] ??
-      (vehicle.securityDepositTargetLkr == null
-        ? ''
-        : String(vehicle.securityDepositTargetLkr))
-    const value = raw.trim() === '' ? null : parseNumberInput(raw)
-    setBanner(null)
-    if (raw.trim() !== '' && (value === null || value < 0)) {
-      setTargetErrorId(vehicle.id)
-      return
-    }
-    setTargetErrorId(null)
-    setBusyId(vehicle.id)
-    try {
-      await updateVehicleDepositTarget(vehicle.id, value, profile.uid)
-      setTargetEdits((prev) => {
-        const next = { ...prev }
-        delete next[vehicle.id]
-        return next
-      })
-      setBanner({ tone: 'success', text: t('settings.depositTargetSaved') })
-      query.reload()
-    } catch (reason) {
-      setBanner({ tone: 'error', text: errorText(t, reason, 'settings.vehicleError') })
-    } finally {
-      setBusyId(null)
-    }
-  }
-
-  async function saveCurrentDriver(vehicle: Vehicle, driverId: string) {
-    setBanner(null)
-    setBusyId(vehicle.id)
-    try {
-      const driver = drivers.find((row) => row.id === driverId) ?? null
-      await updateVehicleDriver(
-        vehicle.id,
-        driver ? { id: driver.id, name: driver.name, phone: driver.phone } : null,
-        profile.uid,
-      )
-      setBanner({ tone: 'success', text: t('settings.currentDriverSaved') })
-      query.reload()
-    } catch (reason) {
-      setBanner({ tone: 'error', text: errorText(t, reason, 'settings.vehicleError') })
-    } finally {
-      setBusyId(null)
-    }
-  }
-
-  const accountNames = new Map(accounts.map((account) => [account.id, account.name]))
-  const driverNames = new Map(drivers.map((driver) => [driver.id, driver.name]))
-  const initialLoading = query.loading && !query.data
-
-  return (
-    <SettingsCard id="settings-vehicles" title={t('settings.vehicles')}>
-      <div className="space-y-4">
-        {banner && (
-          <Notice tone={banner.tone} onDismiss={() => setBanner(null)}>
-            {banner.text}
-          </Notice>
-        )}
-        {initialLoading ? (
-          <LoadingState />
-        ) : query.error && !query.data ? (
-          <ErrorState message={t(errorMessageKey(query.error))} onRetry={query.reload} />
-        ) : vehicles.length === 0 ? (
-          <EmptyState title={t('settings.noVehicles')} />
-        ) : (
-          <ul className="divide-y divide-line rounded-xl border border-line">
-            {vehicles.map((vehicle) => (
-              <li key={vehicle.id} className="p-3">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-ink-900">{vehicle.plateNumber}</p>
-                    <p className="text-xs text-ink-500">
-                      {(vehicle.currentDriverId && driverNames.get(vehicle.currentDriverId)) || vehicle.driverName || '—'} · {t('settings.vehicleAccount')}:{' '}
-                      {accountNames.get(vehicle.accountId) ?? vehicle.accountId}
-                    </p>
-                  </div>
-                  <ActiveToggle
-                    active={vehicle.isActive !== false}
-                    busy={busyId === vehicle.id}
-                    onClick={() => void toggle(vehicle)}
-                  />
-                </div>
-                <div className="mt-3">
-                  <label className="label text-xs" htmlFor={`vehicle-driver-${vehicle.id}`}>
-                    {t('settings.currentDriver')}
-                  </label>
-                  <select
-                    id={`vehicle-driver-${vehicle.id}`}
-                    className="input"
-                    value={vehicle.currentDriverId ?? ''}
-                    disabled={busyId === vehicle.id}
-                    onChange={(event) => void saveCurrentDriver(vehicle, event.target.value)}
-                  >
-                    <option value="">{t('settings.noCurrentDriver')}</option>
-                    {pickerDrivers(drivers, vehicle.currentDriverId).map((driver) => (
-                      <option key={driver.id} value={driver.id}>
-                        {driver.name}
-                        {driverStatus(driver) !== 'active'
-                          ? ` (${t(`entity.status.${driverStatus(driver)}`)})`
-                          : ''}
-                      </option>
-                    ))}
-                  </select>
-                  <p className="mt-1 text-xs text-ink-500">
-                    {t('settings.currentDriverHelp')} {t('settings.driverChangeKeeps')}
-                  </p>
-                </div>
-                <div className="mt-3 flex flex-wrap items-end gap-2">
-                  <div className="min-w-0 flex-1 basis-52">
-                    <label className="label text-xs" htmlFor={`vehicle-phone-${vehicle.id}`}>
-                      {t('settings.driverPhone')}
-                    </label>
-                    <input
-                      id={`vehicle-phone-${vehicle.id}`}
-                      type="tel"
-                      inputMode="tel"
-                      autoComplete="tel"
-                      className="input tnum"
-                      placeholder="077 123 4567"
-                      value={phoneEdits[vehicle.id] ?? vehicle.driverPhone ?? ''}
-                      onChange={(event) => {
-                        setPhoneEdits((prev) => ({ ...prev, [vehicle.id]: event.target.value }))
-                        if (phoneErrorId === vehicle.id) setPhoneErrorId(null)
-                      }}
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    className="btn-secondary min-h-11"
-                    disabled={busyId === vehicle.id}
-                    onClick={() => void savePhone(vehicle)}
-                  >
-                    {t('settings.savePhone')}
-                  </button>
-                </div>
-                {phoneErrorId === vehicle.id && (
-                  <FieldError message={t('settings.driverPhoneInvalid')} />
-                )}
-                <p className="mt-1 text-xs text-ink-500">{t('settings.driverPhoneHelp')}</p>
-                <div className="mt-3 flex flex-wrap items-end gap-2">
-                  <div className="min-w-0 flex-1 basis-52">
-                    <label className="label text-xs" htmlFor={`vehicle-target-${vehicle.id}`}>
-                      {t('settings.depositTarget')}
-                    </label>
-                    <input
-                      id={`vehicle-target-${vehicle.id}`}
-                      type="text"
-                      inputMode="decimal"
-                      autoComplete="off"
-                      className="input tnum"
-                      placeholder="40000"
-                      value={
-                        targetEdits[vehicle.id] ??
-                        (vehicle.securityDepositTargetLkr == null
-                          ? ''
-                          : String(vehicle.securityDepositTargetLkr))
-                      }
-                      onChange={(event) => {
-                        setTargetEdits((prev) => ({
-                          ...prev,
-                          [vehicle.id]: event.target.value,
-                        }))
-                        if (targetErrorId === vehicle.id) setTargetErrorId(null)
-                      }}
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    className="btn-secondary min-h-11"
-                    disabled={busyId === vehicle.id}
-                    onClick={() => void saveTarget(vehicle)}
-                  >
-                    {t('settings.saveDepositTarget')}
-                  </button>
-                </div>
-                {targetErrorId === vehicle.id && (
-                  <FieldError message={t('settings.depositTargetInvalid')} />
-                )}
-                <p className="mt-1 text-xs text-ink-500">{t('settings.depositTargetHelp')}</p>
-              </li>
-            ))}
-          </ul>
-        )}
-
-        <p className="text-xs text-ink-500">{t('settings.openingBalanceHelp')}</p>
-
-        <form onSubmit={onSubmit} noValidate className="rounded-xl bg-brand-50 p-3 sm:p-4">
-          <h3 className="mb-3 text-sm font-semibold text-ink-900">{t('settings.addVehicle')}</h3>
-          <div className="grid gap-3 sm:grid-cols-3">
-            <div>
-              <label className="label text-xs" htmlFor="vehicle-plate">
-                {t('settings.plate')}
-              </label>
-              <input
-                id="vehicle-plate"
-                type="text"
-                className="input uppercase"
-                placeholder={t('settings.platePlaceholder')}
-                value={plateNumber}
-                onChange={(event) => {
-                  setPlateNumber(event.target.value)
-                  setErrors((prev) => ({ ...prev, plateNumber: '' }))
-                }}
-              />
-              <FieldError message={errors.plateNumber} />
-            </div>
-            <div>
-              <label className="label text-xs" htmlFor="vehicle-account">
-                {t('settings.vehicleAccount')}
-              </label>
-              <select
-                id="vehicle-account"
-                className="input"
-                value={selectedAccountId}
-                onChange={(event) => setAccountId(event.target.value)}
-              >
-                <option value="">{t('common.account')}…</option>
-                {accounts.map((account) => (
-                  <option key={account.id} value={account.id}>
-                    {account.name}
-                  </option>
-                ))}
-              </select>
-              <FieldError message={errors.accountId} />
-            </div>
-            <div>
-              <label className="label text-xs" htmlFor="vehicle-current-driver">
-                {t('settings.currentDriver')}
-              </label>
-              <select
-                id="vehicle-current-driver"
-                className="input"
-                value={currentDriverId}
-                onChange={(event) => setCurrentDriverId(event.target.value)}
-              >
-                <option value="">{t('settings.noCurrentDriver')}</option>
-                {pickerDrivers(drivers).map((driver) => (
-                  <option key={driver.id} value={driver.id}>
-                    {driver.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="label text-xs" htmlFor="vehicle-driver">
-                {t('settings.legacyDriverName')}
-              </label>
-              <input
-                id="vehicle-driver"
-                type="text"
-                className="input"
-                value={driverName}
-                onChange={(event) => setDriverName(event.target.value)}
-              />
-              <FieldError message={errors.driverName} />
-            </div>
-            <div>
-              <label className="label text-xs" htmlFor="vehicle-driver-phone">
-                {t('settings.driverPhone')}
-              </label>
-              <input
-                id="vehicle-driver-phone"
-                type="tel"
-                inputMode="tel"
-                autoComplete="tel"
-                className="input tnum"
-                placeholder="077 123 4567"
-                value={driverPhone}
-                onChange={(event) => {
-                  setDriverPhone(event.target.value)
-                  setErrors((prev) => ({ ...prev, driverPhone: '' }))
-                }}
-              />
-              <FieldError message={errors.driverPhone} />
-            </div>
-            <div>
-              <label className="label text-xs" htmlFor="vehicle-deposit-target">
-                {t('settings.depositTarget')}
-              </label>
-              <input
-                id="vehicle-deposit-target"
-                type="text"
-                inputMode="decimal"
-                autoComplete="off"
-                className="input tnum"
-                placeholder="40000"
-                value={depositTarget}
-                onChange={(event) => {
-                  setDepositTarget(event.target.value)
-                  setErrors((prev) => ({ ...prev, securityDepositTargetLkr: '' }))
-                }}
-              />
-              <FieldError message={errors.securityDepositTargetLkr} />
-            </div>
-          </div>
-          <button type="submit" className="btn-primary mt-3 w-full sm:w-auto" disabled={saving}>
-            {saving ? t('common.saving') : t('settings.addVehicle')}
-          </button>
-        </form>
-      </div>
-    </SettingsCard>
-  )
-}
-
-/* ------------------------------------------------------------- Categories */
-
-function RepaymentCategoriesForm({
-  expenseCategories,
-  savedCategories,
-  onSaved,
-  onError,
-}: {
-  expenseCategories: string[]
-  savedCategories: string[]
-  onSaved: (message: string) => void
-  onError: (message: string) => void
-}) {
-  const { t } = useI18n()
-  const profile = useProfile()
-  const [selected, setSelected] = useState<string[]>(() => [...savedCategories])
-  const [saving, setSaving] = useState(false)
-
-  function toggle(category: string, checked: boolean) {
-    setSelected((prev) =>
-      checked ? [...prev, category] : prev.filter((item) => item !== category),
-    )
-  }
-
-  async function onSubmit(event: FormEvent) {
-    event.preventDefault()
-    setSaving(true)
-    try {
-      await saveRepaymentCategories(selected, profile.uid)
-      onSaved(t('settings.repaymentSaved'))
-    } catch (reason) {
-      onError(errorText(t, reason, 'settings.repaymentSaveError'))
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  return (
-    <form onSubmit={onSubmit} className="space-y-3">
-      <div>
-        <h3 className="font-display text-lg font-medium text-ink-900">
-          {t('settings.repaymentCategories')}
-        </h3>
-        <p className="mt-0.5 text-sm text-ink-500">{t('settings.repaymentCategoriesHelp')}</p>
-      </div>
-      <ul className="divide-y divide-line rounded-xl border border-line">
-        {expenseCategories.map((category) => {
-          const checked = selected.includes(category)
-          return (
-            <li key={category}>
-              <label className="flex min-h-12 cursor-pointer items-center gap-3 px-4 py-2 text-sm font-medium text-ink-900">
-                <input
-                  type="checkbox"
-                  className="h-4 w-4 shrink-0 rounded border-line accent-primary-container"
-                  checked={checked}
-                  aria-label={t('settings.repaymentFor', { category })}
-                  onChange={(event) => toggle(category, event.target.checked)}
-                />
-                <span className="min-w-0 flex-1">{category}</span>
-                {checked && (
-                  <span className="pill bg-brand-50 text-brand-700">
-                    {t('txn.repaymentBadge')}
-                  </span>
-                )}
-              </label>
-            </li>
-          )
-        })}
-      </ul>
-      <button type="submit" className="btn-primary w-full sm:w-auto" disabled={saving}>
-        {saving ? t('common.saving') : t('common.save')}
-      </button>
-    </form>
-  )
-}
-
-function CategoriesSection() {
-  const { t } = useI18n()
-  const query = useAsyncData(async () => {
-    const [used, repaymentCategories] = await Promise.all([
-      listUsedCategories().catch(() => EMPTY_USED_CATEGORIES),
-      getRepaymentCategories(),
-    ])
-    return { used, repaymentCategories }
-  }, [])
-  const [banner, setBanner] = useState<Banner | null>(null)
-  const used = query.data?.used ?? EMPTY_USED_CATEGORIES
-  const repaymentCategories = query.data?.repaymentCategories ?? []
-  const incomeCategories = [...new Set([...SEED_CATEGORIES.income, ...used.income])].sort((a, b) =>
-    a.localeCompare(b),
-  )
-  const expenseCategories = [
-    ...new Set([...SEED_CATEGORIES.expense, ...used.expense, ...repaymentCategories]),
-  ].sort((a, b) => a.localeCompare(b))
-
-  return (
-    <SettingsCard
-      id="settings-categories"
-      title={t('settings.categories')}
-      description={t('settings.categoriesHelp')}
-    >
-      <div className="space-y-5">
-        {banner && (
-          <Notice tone={banner.tone} onDismiss={() => setBanner(null)}>
-            {banner.text}
-          </Notice>
-        )}
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div>
-            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-500">
-              {t('common.income')}
-            </h3>
-            <ul className="flex flex-wrap gap-2">
-              {incomeCategories.map((category) => (
-                <li key={category} className="pill    text-ink-700 ring-1 ring-line">
-                  {category}
-                </li>
-              ))}
-            </ul>
-          </div>
-          <div>
-            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-500">
-              {t('common.expenses')}
-            </h3>
-            <ul className="flex flex-wrap gap-2">
-              {expenseCategories.map((category) => (
-                <li key={category} className="pill bg-brand-50 text-ink-700">
-                  {category}
-                </li>
-              ))}
-            </ul>
-          </div>
-        </div>
-        <p className="text-xs text-ink-500">{t('settings.categoriesCustom')}</p>
-
-        {query.loading && !query.data ? (
-          <LoadingState />
-        ) : query.error && !query.data ? (
-          <ErrorState message={t(errorMessageKey(query.error))} onRetry={query.reload} />
-        ) : (
-          <RepaymentCategoriesForm
-            key={repaymentCategories.join('|')}
-            expenseCategories={expenseCategories}
-            savedCategories={repaymentCategories}
-            onSaved={(text) => {
-              setBanner({ tone: 'success', text })
-              query.reload()
-            }}
-            onError={(text) => setBanner({ tone: 'error', text })}
-          />
-        )}
-      </div>
-    </SettingsCard>
-  )
-}
-
 /* ------------------------------------------------------------------ Users */
 
 function UsersSection() {
@@ -1314,10 +385,11 @@ function UsersSection() {
   const [banner, setBanner] = useState<Banner | null>(null)
   const [busyUid, setBusyUid] = useState<string | null>(null)
   const [copiedUid, setCopiedUid] = useState<string | null>(null)
+  const [nameEdits, setNameEdits] = useState<Record<string, string>>({})
 
   async function patchUser(
     uid: string,
-    patch: Partial<Pick<AppUser, 'role' | 'isActive' | 'vehicleId'>>,
+    patch: Partial<Pick<AppUser, 'role' | 'isActive' | 'vehicleId' | 'displayName'>>,
   ) {
     setBanner(null)
     setBusyUid(uid)
@@ -1354,6 +426,9 @@ function UsersSection() {
         <p className="rounded-xl bg-brand-50 px-3 py-2 text-xs text-ink-700">
           {t('settings.firstAdminNote')}
         </p>
+        <p className="rounded-xl bg-subtle px-3 py-2 text-xs text-ink-700">
+          {t('settings.authLimitationNote')}
+        </p>
         {banner && (
           <Notice tone={banner.tone} onDismiss={() => setBanner(null)}>
             {banner.text}
@@ -1369,12 +444,18 @@ function UsersSection() {
           <ul className="space-y-3">
             {users.map((user) => {
               const busy = busyUid === user.uid
+              const isSelf = user.uid === profile.uid
               return (
                 <li key={user.uid} className="rounded-xl border border-line p-3 sm:p-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-semibold text-ink-900">
                         {user.displayName || user.email}
+                        {isSelf && (
+                          <span className="ml-2 rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-semibold text-ink-700">
+                            {t('settings.you')}
+                          </span>
+                        )}
                       </p>
                       <p className="truncate text-xs text-ink-500">{user.email}</p>
                       <p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-ink-400">
@@ -1392,11 +473,49 @@ function UsersSection() {
                     </div>
                     <ActiveToggle
                       active={user.isActive !== false}
-                      busy={busy}
+                      busy={busy || isSelf}
                       onClick={() => void patchUser(user.uid, { isActive: user.isActive === false })}
                     />
                   </div>
                   <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="label text-xs" htmlFor={`name-${user.uid}`}>
+                        {t('settings.userDisplayName')}
+                      </label>
+                      <div className="flex gap-2">
+                        <input
+                          id={`name-${user.uid}`}
+                          type="text"
+                          className="input"
+                          maxLength={80}
+                          disabled={busy}
+                          value={nameEdits[user.uid] ?? user.displayName ?? ''}
+                          onChange={(event) =>
+                            setNameEdits((prev) => ({
+                              ...prev,
+                              [user.uid]: event.target.value,
+                            }))
+                          }
+                        />
+                        <button
+                          type="button"
+                          className="btn-secondary shrink-0"
+                          disabled={
+                            busy ||
+                            (nameEdits[user.uid] ?? user.displayName ?? '').trim() ===
+                              (user.displayName ?? '') ||
+                            (nameEdits[user.uid] ?? '').trim() === ''
+                          }
+                          onClick={() =>
+                            void patchUser(user.uid, {
+                              displayName: (nameEdits[user.uid] ?? '').trim(),
+                            })
+                          }
+                        >
+                          {t('common.save')}
+                        </button>
+                      </div>
+                    </div>
                     <div>
                       <label className="label text-xs" htmlFor={`role-${user.uid}`}>
                         {t('settings.userRole')}
@@ -1404,7 +523,7 @@ function UsersSection() {
                       <select
                         id={`role-${user.uid}`}
                         className="input"
-                        disabled={busy}
+                        disabled={busy || isSelf}
                         value={user.role}
                         onChange={(event) =>
                           void patchUser(user.uid, { role: event.target.value as Role })
@@ -1434,9 +553,12 @@ function UsersSection() {
                           }
                         >
                           <option value="">{t('settings.noVehicle')}</option>
-                          {vehicles.map((vehicle) => (
+                          {pickerVehicles(vehicles, user.vehicleId).map((vehicle) => (
                             <option key={vehicle.id} value={vehicle.id}>
                               {vehicle.plateNumber}
+                              {vehicleStatus(vehicle) !== 'active'
+                                ? ` (${t(`entity.status.${vehicleStatus(vehicle)}`)})`
+                                : ''}
                             </option>
                           ))}
                         </select>
@@ -1875,13 +997,19 @@ export function SettingsPage() {
   const { t } = useI18n()
   const [searchParams, setSearchParams] = useSearchParams()
   const tabParam = searchParams.get('tab')
-  // Modular CRUD Phase 1: Drivers moved to the main menu.
+  // Modular CRUD Phases 1-4: Drivers, Vehicles, Money accounts and
+  // Categories moved to the main menu; their old Settings tabs redirect
+  // to the new pages. Rates is the first tab that stays in Settings.
   if (tabParam === 'drivers') return <Navigate to="/drivers" replace />
-  const tab: SettingsTab = isSettingsTab(tabParam) ? tabParam : 'vehicles'
+  if (tabParam === 'vehicles') return <Navigate to="/vehicles" replace />
+  if (tabParam === 'accounts') return <Navigate to="/money-accounts" replace />
+  if (tabParam === 'categories') return <Navigate to="/categories" replace />
+  const tab: SettingsTab = isSettingsTab(tabParam) ? tabParam : 'rates'
 
   const selectTab = (next: SettingsTab) => {
-    // Drivers tab redirects to /drivers via the tabParam check above.
-    setSearchParams(next === 'vehicles' ? {} : { tab: next }, { replace: true })
+    // Drivers/Vehicles/Money accounts/Categories tabs redirect via the
+    // checks above.
+    setSearchParams(next === 'rates' ? {} : { tab: next }, { replace: true })
   }
 
   return (
@@ -1920,9 +1048,6 @@ export function SettingsPage() {
         aria-labelledby={`settings-tab-${tab}`}
         className="min-w-0 space-y-5"
       >
-        {tab === 'vehicles' && <VehiclesSection />}
-        {tab === 'accounts' && <AccountsSection />}
-        {tab === 'categories' && <CategoriesSection />}
         {tab === 'rates' && <RatesSection />}
         {tab === 'users' && <UsersSection />}
         {tab === 'import' && (

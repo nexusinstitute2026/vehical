@@ -12,9 +12,11 @@
  */
 
 export type DriverStatus = 'active' | 'suspended' | 'hidden'
+export type VehicleStatus = 'active' | 'inactive' | 'hidden'
 export type EntityStatus = DriverStatus | 'inactive'
 
 export const DRIVER_STATUSES: DriverStatus[] = ['active', 'suspended', 'hidden']
+export const VEHICLE_STATUSES: VehicleStatus[] = ['active', 'inactive', 'hidden']
 
 export interface StatusLike {
   status?: string | null
@@ -135,4 +137,262 @@ export function driverRemoveBlocker(
   if (driverHasHistory(refs)) return 'history'
   if (refs.vehicleIds.length > 0 && !options.unassign) return 'assigned'
   return null
+}
+
+/**
+ * Vehicle status (Modular CRUD Phase 2). Vehicles have no 'suspended': an
+ * explicit valid vehicle status wins, anything else derives from the legacy
+ * boolean (isActive === false reads 'inactive'), so old docs need no
+ * migration.
+ */
+export function vehicleStatus(doc: StatusLike): VehicleStatus {
+  if (doc.status && (VEHICLE_STATUSES as readonly string[]).includes(doc.status)) {
+    return doc.status as VehicleStatus
+  }
+  return doc.isActive === false ? 'inactive' : 'active'
+}
+
+export function isVehicleActive(doc: StatusLike): boolean {
+  return !doc.deletedAt && vehicleStatus(doc) === 'active'
+}
+
+/**
+ * New-entry vehicle picker rows: active vehicles only, plus the currently
+ * selected vehicle (labelled by the UI with its status) when editing an old
+ * record. Removed vehicles never appear, even when selected. History,
+ * reports and totals keep using the full list (every status).
+ */
+export function pickerVehicles<T extends StatusLike & { id: string }>(
+  vehicles: T[],
+  selectedId?: string | null,
+): T[] {
+  return vehicles.filter(
+    (vehicle) =>
+      !vehicle.deletedAt &&
+      (vehicleStatus(vehicle) === 'active' || vehicle.id === selectedId),
+  )
+}
+
+export type VehicleStatusFilter = 'all' | VehicleStatus
+
+/**
+ * Vehicles page list filtering. 'all' hides hidden vehicles unless
+ * `showHidden` is on; the explicit Hidden filter always shows them.
+ * Search matches plate, display (driver) name or phone, case-insensitively.
+ */
+export function filterVehicles<
+  T extends StatusLike & {
+    plateNumber: string
+    driverName?: string | null
+    driverPhone?: string | null
+  },
+>(
+  vehicles: T[],
+  options: { search?: string; filter?: VehicleStatusFilter; showHidden?: boolean },
+): T[] {
+  const filter = options.filter ?? 'all'
+  const search = (options.search ?? '').trim().toLowerCase()
+  return vehicles.filter((vehicle) => {
+    if (vehicle.deletedAt) return false
+    const status = vehicleStatus(vehicle)
+    if (filter === 'all') {
+      if (status === 'hidden' && !options.showHidden) return false
+    } else if (status !== filter) {
+      return false
+    }
+    if (!search) return true
+    return (
+      vehicle.plateNumber.toLowerCase().includes(search) ||
+      (vehicle.driverName ?? '').toLowerCase().includes(search) ||
+      (vehicle.driverPhone ?? '').toLowerCase().includes(search)
+    )
+  })
+}
+
+/**
+ * Live references that block removing a vehicle (checked in the service).
+ * Loans carry no vehicleId field, so they never reference a vehicle.
+ */
+export interface VehicleReferences {
+  hasVehicleLogs: boolean
+  hasTransactions: boolean
+  hasDriverAccountEntries: boolean
+  hasReminders: boolean
+  hasLinkedUsers: boolean
+}
+
+export function vehicleHasReferences(refs: VehicleReferences): boolean {
+  return (
+    refs.hasVehicleLogs ||
+    refs.hasTransactions ||
+    refs.hasDriverAccountEntries ||
+    refs.hasReminders ||
+    refs.hasLinkedUsers
+  )
+}
+
+/** Names of the blocking reference kinds, for the UI message. */
+export function vehicleReferenceNames(refs: VehicleReferences): string[] {
+  return [
+    ...(refs.hasVehicleLogs ? ['vehicleLogs'] : []),
+    ...(refs.hasTransactions ? ['transactions'] : []),
+    ...(refs.hasDriverAccountEntries ? ['driverAccountEntries'] : []),
+    ...(refs.hasReminders ? ['reminders'] : []),
+    ...(refs.hasLinkedUsers ? ['users'] : []),
+  ]
+}
+
+/**
+ * Remove decision (pure mirror of the service guard, for tests and UI):
+ * any live reference blocks; the owner deactivates/hides instead so history
+ * and balances stay visible.
+ */
+export function vehicleRemoveBlocker(refs: VehicleReferences): 'history' | null {
+  return vehicleHasReferences(refs) ? 'history' : null
+}
+
+/* ------------------------------------------------- money accounts (Phase 3) */
+
+export type AccountStatus = 'active' | 'inactive' | 'hidden'
+
+export const ACCOUNT_STATUSES: AccountStatus[] = ['active', 'inactive', 'hidden']
+
+/**
+ * Money-account status. Accounts have no 'suspended': a legacy account
+ * deactivated before `status` existed reads as 'inactive'.
+ */
+export function accountStatus(doc: StatusLike): AccountStatus {
+  if (doc.status && (ACCOUNT_STATUSES as readonly string[]).includes(doc.status)) {
+    return doc.status as AccountStatus
+  }
+  return doc.isActive === false ? 'inactive' : 'active'
+}
+
+export function isAccountActive(doc: StatusLike): boolean {
+  return !doc.deletedAt && accountStatus(doc) === 'active'
+}
+
+/**
+ * New-entry picker rows: active accounts only, plus the currently selected
+ * account (labelled by the UI with its status) when editing an old record.
+ * Removed accounts never appear, even when selected — the caller shows the
+ * raw id fallback for those.
+ */
+export function pickerAccounts<T extends StatusLike & { id: string }>(
+  accounts: T[],
+  selectedId?: string | null,
+): T[] {
+  return accounts.filter(
+    (account) =>
+      !account.deletedAt &&
+      (accountStatus(account) === 'active' || account.id === selectedId),
+  )
+}
+
+export type AccountStatusFilter = 'all' | AccountStatus
+
+/**
+ * Money accounts page list filtering, mirroring filterDrivers: 'all' hides
+ * hidden accounts unless `showHidden` is on; the explicit Hidden filter
+ * always shows them. Search matches name or id, case-insensitively.
+ */
+export function filterAccounts<
+  T extends StatusLike & { id: string; name: string },
+>(
+  accounts: T[],
+  options: { search?: string; filter?: AccountStatusFilter; showHidden?: boolean },
+): T[] {
+  const filter = options.filter ?? 'all'
+  const search = (options.search ?? '').trim().toLowerCase()
+  return accounts.filter((account) => {
+    if (account.deletedAt) return false
+    const status = accountStatus(account)
+    if (filter === 'all') {
+      if (status === 'hidden' && !options.showHidden) return false
+    } else if (status !== filter) {
+      return false
+    }
+    if (!search) return true
+    return (
+      account.name.toLowerCase().includes(search) ||
+      account.id.toLowerCase().includes(search)
+    )
+  })
+}
+
+/** Live references that block removing a money account (checked in service). */
+export interface AccountReferences {
+  hasVehicle: boolean
+  hasVehicleLogs: boolean
+  hasTransactions: boolean
+  hasDriverAccountEntries: boolean
+  hasOpeningBalance: boolean
+}
+
+export function accountRemoveBlocker(refs: AccountReferences): 'history' | null {
+  return refs.hasVehicle ||
+    refs.hasVehicleLogs ||
+    refs.hasTransactions ||
+    refs.hasDriverAccountEntries ||
+    refs.hasOpeningBalance
+    ? 'history'
+    : null
+}
+
+/** Reference names for the blocked-remove message, in display order. */
+export function accountReferenceNames(refs: AccountReferences): string[] {
+  return [
+    ...(refs.hasVehicle ? ['vehicles'] : []),
+    ...(refs.hasVehicleLogs ? ['vehicleLogs'] : []),
+    ...(refs.hasTransactions ? ['transactions'] : []),
+    ...(refs.hasDriverAccountEntries ? ['driverAccountEntries'] : []),
+    ...(refs.hasOpeningBalance ? ['openingBalance'] : []),
+  ]
+}
+
+/**
+ * Account types whose income counts as Borrowed (never profit) in
+ * trueProfit — changing to/from one changes profit logic (plan correction 6).
+ */
+export function isBorrowedAccountType(type: string): boolean {
+  return type === 'loan' || type === 'investment'
+}
+
+export interface AccountTypeChange {
+  changed: boolean
+  borrowedBefore: boolean
+  borrowedAfter: boolean
+  /** True when the Borrowed/profit treatment flips. */
+  profitLogicChanges: boolean
+}
+
+export function accountTypeChange(from: string, to: string): AccountTypeChange {
+  const borrowedBefore = isBorrowedAccountType(from)
+  const borrowedAfter = isBorrowedAccountType(to)
+  return {
+    changed: from !== to,
+    borrowedBefore,
+    borrowedAfter,
+    profitLogicChanges: borrowedBefore !== borrowedAfter,
+  }
+}
+
+export interface OpeningBalanceChange {
+  changed: boolean
+  /** Resulting change to total cash (unset counts as 0). */
+  cashDeltaLkr: number
+}
+
+export function openingBalanceChange(
+  before: { amountLkr?: number | null; date?: string | null },
+  after: { amountLkr?: number | null; date?: string | null },
+): OpeningBalanceChange {
+  const beforeAmount = before.amountLkr ?? null
+  const afterAmount = after.amountLkr ?? null
+  const beforeDate = before.date ?? null
+  const afterDate = after.date ?? null
+  return {
+    changed: beforeAmount !== afterAmount || beforeDate !== afterDate,
+    cashDeltaLkr: Math.round(((afterAmount ?? 0) - (beforeAmount ?? 0)) * 100) / 100,
+  }
 }

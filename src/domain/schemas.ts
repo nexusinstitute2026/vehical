@@ -55,6 +55,8 @@ export const transactionInputSchema = z
     accountId: z.string().min(1),
     type: z.enum(['income', 'expense']),
     category: z.string().trim().min(1).max(80),
+    /** Phase 4: optional picked-category stamp; name stays history-safe. */
+    categoryId: z.string().trim().min(1).max(128).nullable().optional(),
     amountLkr: z.number().positive().max(100_000_000),
     /**
      * Phase 7 repayment split. Both null when the interest is unknown or the
@@ -270,6 +272,9 @@ export const accountInputSchema = z
       .nullable()
       .optional(),
     openingBalanceDate: businessDate.nullable().optional(),
+    // Modular CRUD Phase 3: status and isActive must agree when both given.
+    status: z.enum(['active', 'inactive', 'hidden']).optional(),
+    isActive: z.boolean().optional(),
   })
   .superRefine((value, ctx) => {
     const hasAmount = value.openingBalanceLkr != null
@@ -279,6 +284,17 @@ export const accountInputSchema = z
         code: 'custom',
         path: ['openingBalanceDate'],
         message: 'Enter both the opening balance and its date, or leave both empty.',
+      })
+    }
+    if (
+      value.status !== undefined &&
+      value.isActive !== undefined &&
+      value.isActive !== (value.status === 'active')
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['status'],
+        message: 'Status and active flag must agree',
       })
     }
   })
@@ -367,23 +383,57 @@ export const driverInputSchema = z
 
 export type DriverProfileInput = z.infer<typeof driverInputSchema>
 
-export const vehicleInputSchema = z.object({
-  plateNumber: z.string().trim().min(2).max(20),
-  accountId: z.string().min(1),
-  currentDriverId: z.string().trim().min(1).max(128).nullable().optional(),
-  driverName: z.string().trim().max(80),
-  // Phase 11 WhatsApp number; light validation only (see normalizeDriverPhone).
-  driverPhone: z
+export const vehicleInputSchema = z
+    .object({
+    plateNumber: z.string().trim().min(2).max(20),
+    accountId: z.string().min(1),
+    currentDriverId: z.string().trim().min(1).max(128).nullable().optional(),
+    driverName: z.string().trim().max(80),
+    // Phase 11 WhatsApp number; light validation only (see normalizeDriverPhone).
+    driverPhone: z
     .string()
     .trim()
     .max(20)
     .regex(/^[+0-9\s()-]*$/, 'Digits, spaces and an optional leading + only')
     .optional()
     .default(''),
-  securityDepositTargetLkr: z.number().min(0).max(100_000_000).nullable().optional(),
-})
+    securityDepositTargetLkr: z.number().min(0).max(100_000_000).nullable().optional(),
+    // Modular CRUD Phase 2: status and isActive must agree when both given.
+    status: z.enum(['active', 'inactive', 'hidden']).optional(),
+    isActive: z.boolean().optional(),
+  })
+  .refine(
+    (value) =>
+      value.status === undefined ||
+      value.isActive === undefined ||
+      value.isActive === (value.status === 'active'),
+    { message: 'Status and active flag must agree', path: ['status'] },
+  )
 
 export type VehicleInput = z.infer<typeof vehicleInputSchema>
+
+export const categoryInputSchema = z
+  .object({
+    name: z.string().trim().min(1).max(80),
+    kind: z.enum(['income', 'expense']),
+    isRepaymentCategory: z.boolean().optional().default(false),
+    // Modular CRUD Phase 4: status and isActive must agree when both given.
+    status: z.enum(['active', 'inactive', 'hidden']).optional(),
+    isActive: z.boolean().optional(),
+  })
+  .refine(
+    (value) =>
+      value.status === undefined ||
+      value.isActive === undefined ||
+      value.isActive === (value.status === 'active'),
+    { message: 'Status and active flag must agree', path: ['status'] },
+  )
+  .refine((value) => value.kind === 'expense' || !value.isRepaymentCategory, {
+    message: 'Only an expense category can be a loan repayment',
+    path: ['isRepaymentCategory'],
+  })
+
+export type CategoryInput = z.infer<typeof categoryInputSchema>
 
 /** Form inputs are strings; this turns them into a number or null without producing NaN. */
 export function parseNumberInput(value: string): number | null {

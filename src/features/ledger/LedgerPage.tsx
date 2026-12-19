@@ -23,6 +23,7 @@ import { accountCashBalances } from '@/domain/balances'
 import { formatBusinessDate, isWithinRange, todayBusinessDate } from '@/lib/dates'
 import { formatLkr, formatPercent, formatSignedLkr } from '@/lib/format'
 import { useI18n } from '@/lib/i18n'
+import { accountStatus } from '@/domain/entityStatus'
 import { listAccounts } from '@/services/catalog'
 import { listTransactionsInRange, softDeleteTransaction } from '@/services/transactions'
 import { listDriverEntries } from '@/services/driverAccount'
@@ -104,10 +105,8 @@ export function LedgerPage() {
 
   const accounts = query.data?.accounts ?? EMPTY_ACCOUNTS
   const allTxns = query.data?.txns ?? EMPTY_TXNS
-  const activeAccounts = useMemo(
-    () => accounts.filter((account) => account.isActive !== false),
-    [accounts],
-  )
+  // History filter: every status stays filterable, labelled when not active.
+  const filterAccounts = accounts
   const accountNames = useMemo(() => {
     const map = new Map<string, string>()
     for (const account of accounts) map.set(account.id, account.name)
@@ -302,9 +301,12 @@ export function LedgerPage() {
               onChange={(event) => setAccountId(event.target.value)}
             >
               <option value="all">{t('ledger.allAccounts')}</option>
-              {activeAccounts.map((account) => (
+              {filterAccounts.map((account) => (
                 <option key={account.id} value={account.id}>
                   {account.name}
+                  {accountStatus(account) !== 'active'
+                    ? ` (${t(`entity.status.${accountStatus(account)}`)})`
+                    : ''}
                 </option>
               ))}
             </select>

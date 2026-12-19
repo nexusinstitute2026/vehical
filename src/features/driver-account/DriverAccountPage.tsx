@@ -1,4 +1,5 @@
 import { useMemo, useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 import { useProfile } from '@/app/authContext'
 import {
   ConfirmDialog,
@@ -31,7 +32,13 @@ import { formatLkr, formatSignedLkr } from '@/lib/format'
 import { useI18n, type MessageKey } from '@/lib/i18n'
 import { listAccounts, listVehicles } from '@/services/catalog'
 import { listDrivers } from '@/services/drivers'
-import { driverStatus, isDriverActive } from '@/domain/entityStatus'
+import {
+  accountStatus,
+  driverStatus,
+  isDriverActive,
+  isVehicleActive,
+  pickerAccounts,
+} from '@/domain/entityStatus'
 import {
   assignLegacyToDriver,
   createDriverEntry,
@@ -122,7 +129,7 @@ export function DriverAccountPage() {
     drivers.find((row) => row.id === driverId) ??
     drivers.find((row) =>
       vehicles.some(
-        (vehicle) => vehicle.currentDriverId === row.id && vehicle.isActive !== false,
+        (vehicle) => vehicle.currentDriverId === row.id && isVehicleActive(vehicle),
       ),
     ) ??
     drivers.find((row) => isDriverActive(row)) ??
@@ -131,7 +138,7 @@ export function DriverAccountPage() {
   const vehicle =
     vehicles.find((row) => row.id === vehicleId) ??
     vehicles.find((row) => driver && row.currentDriverId === driver.id) ??
-    vehicles.find((row) => row.isActive !== false) ??
+    vehicles.find((row) => isVehicleActive(row)) ??
     vehicles[0] ??
     null
   const legacyScope = vehicle
@@ -569,9 +576,12 @@ export function DriverAccountPage() {
                       onChange={(event) => setAccountId(event.target.value)}
                     >
                       <option value="">{t('driverAccount.accountRequired')}</option>
-                      {accounts.map((account) => (
+                      {pickerAccounts(accounts, accountId || null).map((account) => (
                         <option key={account.id} value={account.id}>
                           {account.name}
+                          {accountStatus(account) !== 'active'
+                            ? ` (${t(`entity.status.${accountStatus(account)}`)})`
+                            : ''}
                         </option>
                       ))}
                     </select>
@@ -701,6 +711,18 @@ export function DriverAccountPage() {
                           {t('driverAccount.balance')}: {formatLkr(row.balanceLkr)}
                         </p>
                       </div>
+                      {!entry && row.source && (
+                        <Link
+                          to={
+                            row.source.kind === 'vehicleLog'
+                              ? `/daily/${row.source.id}/edit`
+                              : `/transactions/${row.source.id}/edit?returnTo=/driver-account`
+                          }
+                          className="btn-secondary min-h-10 px-3"
+                        >
+                          {t('driverAccount.editSource')}
+                        </Link>
+                      )}
                       {entry && (
                         <div className="flex gap-1">
                           <button

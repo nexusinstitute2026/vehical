@@ -18,9 +18,14 @@ export type AppErrorCode =
   | 'driver_assigned'
   | 'driver_has_history'
   | 'driver_not_active'
+  | 'vehicle_has_history'
+  | 'account_has_history'
+  | 'category_duplicate'
+  | 'category_in_use'
   | 'already_exists'
   | 'last_admin'
   | 'self_change'
+  | 'driver_vehicle_required'
   | 'unknown'
 
 export class AppError extends Error {

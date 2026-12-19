@@ -3,6 +3,15 @@ rules_version = '2';
 // LK (PVT) LTD — Fleet & Financial Manager
 // Role-based, deny-by-default. Roles come ONLY from users/{uid}.role.
 // Never open test mode: anything not explicitly allowed below is denied.
+//
+// Modular CRUD Phase 6 prep: no client hard delete anywhere except the
+// collections owned by later phases (vehicles Phase 2, accounts Phase 3;
+// categories Phase 4 does not exist yet). Every app delete is a soft
+// delete (update setting deletedAt), reset sets deletedAt+deletedBy, and
+// import rollback/resurrect are updates — nothing in the app needs
+// deleteDoc. A genuine mistake can still be removed by the project owner
+// in the Firebase console, which bypasses these rules. See
+// docs/MODULAR-ENTITIES.md for the full audit.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -213,6 +222,9 @@ service cloud.firestore {
         && (data.linkedVehicleLogId == null || data.linkedVehicleLogId is string)
         && optId(data.get('driverId', null))
         && optId(data.get('vehicleId', null))
+        // Phase 4: optional picked-category stamp. The category NAME above
+        // stays history-safe and any non-empty string is still accepted.
+        && optId(data.get('categoryId', null))
         // driverId stamps a driver-paid expense, or the rent income linked
         // to that driver's daily log. Nothing else may carry one.
         && (data.get('driverId', null) == null
@@ -495,7 +507,10 @@ service cloud.firestore {
     match /users/{uid} {
       allow get: if isSignedIn() && (request.auth.uid == uid || isAdmin());
       allow list: if isAdmin();
-      allow create, update, delete: if isAdmin();
+      allow create, update: if isAdmin();
+      // No delete: a login is deactivated (isActive false), never removed
+      // from the client. The Auth account lives in Firebase Auth anyway.
+      allow delete: if false;
     }
 
     // --------------------------------------------------------- catalog documents
@@ -503,8 +518,13 @@ service cloud.firestore {
     // vehicles created before Phase 11 keep validating; when present it is a
     // short phone-shaped string. Writing a vehicle stays admin-only, so a
     // driver (or manager) can never change the phone number.
+    // Modular CRUD Phase 2: status active|inactive|hidden with isActive
+    // kept in sync (isActive == (status == 'active')). Status is optional
+    // so legacy docs without it still validate on update; when present it
+    // must be a known value consistent with isActive.
     function vehicleShape(data) {
       let phone = data.get('driverPhone', null);
+      let status = data.get('status', null);
       return data.plateNumber is string
         && data.plateNumber.size() > 0
         && data.plateNumber.size() <= 20
@@ -520,13 +540,25 @@ service cloud.firestore {
             || (data.get('securityDepositTargetLkr', null) is number
                 && data.get('securityDepositTargetLkr', null) >= 0
                 && data.get('securityDepositTargetLkr', null) <= 100000000))
-        && data.get('isActive', true) is bool;
+        && data.get('isActive', true) is bool
+        && (status == null
+            || (status in ['active', 'inactive', 'hidden']
+                && data.get('isActive', true) == (status == 'active')));
     }
 
     match /vehicles/{vehicleId} {
+      // Driver logins keep READ (entry forms need their vehicle); only an
+      // admin writes. Remove is soft-delete only: no client hard delete,
+      // not even admin.
       allow read: if isActive();
-      allow create, update: if isAdmin() && vehicleShape(request.resource.data);
-      allow delete: if isAdmin();
+      allow create: if isAdmin()
+        && vehicleShape(request.resource.data)
+        && request.resource.data.deletedAt == null
+        && noResetMarkerOnCreate(request.resource.data);
+      allow update: if resetMarkerAdminOnly()
+        && isAdmin()
+        && vehicleShape(request.resource.data);
+      allow delete: if false;
     }
 
     // Driver Profiles: one profile per person. Manager reads, admin writes;
@@ -573,20 +605,96 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Modular CRUD Phase 3: money accounts get a shape rule (none existed).
+    // Status active|inactive|hidden with isActive kept in sync; status is
+    // optional so legacy docs without it still validate on update. Opening
+    // amount/date are both-or-neither. Driver logins keep READ (entry forms
+    // use accounts) but can never write. Remove is soft-delete only: no
+    // client hard delete for accounts, not even admin.
+    function accountShape(data) {
+      let status = data.get('status', null);
+      let opening = data.get('openingBalanceLkr', null);
+      let openingDate = data.get('openingBalanceDate', null);
+      return data.name is string
+        && data.name.size() > 0
+        && data.name.size() <= 60
+        && data.type in ['vehicle', 'loan', 'investment', 'cash']
+        && (opening == null
+            || (opening is number && opening >= -100000000 && opening <= 100000000))
+        && (openingDate == null || isBusinessDate(openingDate))
+        && ((opening == null) == (openingDate == null))
+        && data.get('isActive', true) is bool
+        && (status == null
+            || (status in ['active', 'inactive', 'hidden']
+                && data.get('isActive', true) == (status == 'active')))
+        && optId(data.get('createdBy', null));
+    }
+
+    // Modular CRUD Phase 4: category master data. Manager reads, admin
+    // writes; driver logins get no access. normalizedName is the lowercase
+    // duplicate-check key (unique per kind, enforced in the service).
+    // Status active|inactive|hidden with isActive kept in sync. Remove is
+    // soft-delete only: no client hard delete, not even admin.
+    function categoryShape(data) {
+      let status = data.get('status', null);
+      return data.name is string
+        && data.name.size() > 0
+        && data.name.size() <= 80
+        && data.normalizedName is string
+        && data.normalizedName == data.name.lower()
+        && data.kind in ['income', 'expense']
+        && data.get('isRepaymentCategory', false) is bool
+        && (data.kind == 'expense'
+            || data.get('isRepaymentCategory', false) == false)
+        && data.get('isActive', true) is bool
+        && (status == null
+            || (status in ['active', 'inactive', 'hidden']
+                && data.get('isActive', true) == (status == 'active')))
+        && data.createdBy is string
+        && data.createdBy.size() > 0;
+    }
+
+    match /categories/{categoryId} {
+      allow get, list: if isManager();
+      allow create: if isAdmin()
+        && categoryShape(request.resource.data)
+        && request.resource.data.deletedAt == null
+        && noResetMarkerOnCreate(request.resource.data);
+      allow update: if resetMarkerAdminOnly()
+        && isAdmin()
+        && categoryShape(request.resource.data);
+      // Soft delete only (update setting deletedAt). Hard delete refused
+      // for every client role, admin included.
+      allow delete: if false;
+    }
+
     match /accounts/{accountId} {
       allow read: if isActive();
-      allow write: if isAdmin();
+      allow create: if isAdmin()
+        && accountShape(request.resource.data)
+        && request.resource.data.deletedAt == null
+        && noResetMarkerOnCreate(request.resource.data);
+      allow update: if resetMarkerAdminOnly()
+        && isAdmin()
+        && accountShape(request.resource.data);
+      // Soft delete only (update setting deletedAt). Hard delete refused
+      // for every client role, admin included.
+      allow delete: if false;
     }
 
     // Settings (fleetRates, preferences) are readable by active signed-in users;
     // only an admin changes them. Rate history lives in the subcollection.
     match /settings/{docId} {
       allow read: if isActive();
-      allow write: if isAdmin();
+      allow create, update: if isAdmin();
+      // No delete: deleting fleetRates/preferences would silently fall
+      // back to built-in defaults. Overwrite the doc instead.
+      allow delete: if false;
 
       match /rateHistory/{entryId} {
         allow read: if isActive();
-        allow write: if isAdmin();
+        allow create, update: if isAdmin();
+        allow delete: if false;
       }
     }
 
@@ -636,8 +744,8 @@ service cloud.firestore {
                 || (existsAfter(/databases/$(database)/documents/transactions/$(resource.data.linkedTransactionId))
                     && getAfter(/databases/$(database)/documents/transactions/$(resource.data.linkedTransactionId)).data.deletedAt != null))));
 
-      // Hard delete is admin only; managers soft-delete through update.
-      allow delete: if isAdmin();
+      // Soft delete only (update setting deletedAt), for every role.
+      allow delete: if false;
     }
 
     // -------------------------------------------------------------- transactions
@@ -655,7 +763,8 @@ service cloud.firestore {
         || driverRentTxnUpdate(txnId)
         || driverRentTxnRetire(txnId));
 
-      allow delete: if isAdmin();
+      // Soft delete only: financial history is never hard-deleted.
+      allow delete: if false;
     }
 
     // -------------------------------------------------------------------- loans
@@ -671,7 +780,7 @@ service cloud.firestore {
       // Soft delete goes through update (deletedAt set, shape still valid).
       allow update: if resetMarkerAdminOnly() && isManager() && loanShape(request.resource.data);
 
-      allow delete: if isAdmin();
+      allow delete: if false;
     }
 
     // ---------------------------------------------------------------- reminders
@@ -687,7 +796,7 @@ service cloud.firestore {
       // Done, snooze and soft delete all go through update.
       allow update: if resetMarkerAdminOnly() && isManager() && reminderShape(request.resource.data);
 
-      allow delete: if isAdmin();
+      allow delete: if false;
     }
 
     // --------------------------------------------------------------- dataChecks
@@ -704,7 +813,7 @@ service cloud.firestore {
       // re-marking the same deterministic id also lands here.
       allow update: if resetMarkerAdminOnly() && isManager() && dataCheckShape(request.resource.data);
 
-      allow delete: if isAdmin();
+      allow delete: if false;
     }
 
     // --------------------------------------------------- driverAccountEntries
@@ -722,13 +831,15 @@ service cloud.firestore {
         && isManager()
         && driverEntryShape(request.resource.data);
 
-      allow delete: if isAdmin();
+      allow delete: if false;
     }
 
     // -------------------------------------------------------------- import/audit
     match /importBatches/{batchId} {
       allow read: if isAdmin();
-      allow write: if isAdmin();
+      // Rollback/reset only update status; a batch record is never deleted.
+      allow create, update: if isAdmin();
+      allow delete: if false;
     }
 
     match /auditLogs/{entryId} {
@@ -743,7 +854,9 @@ service cloud.firestore {
             && request.resource.data.actorUid == request.auth.uid
             && request.resource.data.collection == 'vehicleLogs'
             && request.resource.data.action in ['vehicleLog.create', 'vehicleLog.update', 'vehicleLog.recalculate']);
-      allow update, delete: if isAdmin();
+      // Append-only: an audit entry can never be edited or deleted from
+      // the client, not even by an admin.
+      allow update, delete: if false;
     }
 
     // Deny anything that is not covered above.
