@@ -5,6 +5,7 @@ import { listAccounts, listVehicles } from '@/services/catalog'
 import { listLoans } from '@/services/loans'
 import { listReminders } from '@/services/reminders'
 import { listDataChecks } from '@/services/dataChecks'
+import { listDriverEntries } from '@/services/driverAccount'
 import {
   getPreferences,
   getRates,
@@ -36,6 +37,7 @@ export interface FleetBackup {
     loans: unknown
     reminders: unknown
     dataChecks: unknown
+    driverAccountEntries: unknown
     rates: unknown
     rateHistory: unknown
     repaymentCategories: string[]
@@ -55,6 +57,7 @@ export async function buildBackup(uid: string): Promise<FleetBackup> {
     loans,
     reminders,
     dataChecks,
+    driverAccountEntries,
     rates,
     rateHistory,
     repaymentCategories,
@@ -70,6 +73,7 @@ export async function buildBackup(uid: string): Promise<FleetBackup> {
     listLoans(),
     listReminders(),
     listDataChecks(),
+    listDriverEntries(),
     getRates(),
     listRateHistory(100),
     getRepaymentCategories(),
@@ -90,6 +94,7 @@ export async function buildBackup(uid: string): Promise<FleetBackup> {
       loans,
       reminders,
       dataChecks,
+      driverAccountEntries,
       rates,
       rateHistory,
       repaymentCategories,

@@ -8,6 +8,10 @@ import {
 import { round2 } from '@/domain/calc'
 import { normalizeCategory } from '@/domain/normalize'
 import { isWithinRange, type DateRange } from '@/lib/dates'
+import {
+  driverEntryCashEffect,
+  type DriverEntryLike,
+} from '@/domain/driverAccount'
 
 type TxnLike = Pick<
   Transaction,
@@ -243,6 +247,7 @@ export function trueProfit(
   accounts: Pick<Account, 'id' | 'type'>[],
   transactions: RepaymentTxnLike[],
   repaymentCategories: readonly string[] = DEFAULT_REPAYMENT_CATEGORIES,
+  driverEntries: DriverEntryLike[] = [],
 ): TrueProfitTotals {
   const typeByAccount = new Map(accounts.map((account) => [account.id, account.type]))
   const repaymentSet = repaymentCategorySet(repaymentCategories)
@@ -280,6 +285,14 @@ export function trueProfit(
     const knownInterest = repaymentInterestLkr(txn)
     if (knownInterest === null) incompleteRepayments += 1
     else interest += knownInterest
+  }
+
+  // Phase 3: deposit/settlement cash moves through driver entries directly
+  // (no linked transaction), so it joins cash here and never touches profit.
+  for (const entry of driverEntries) {
+    const cash = driverEntryCashEffect(entry)
+    if (cash >= 0) cashInTotal += cash
+    else cashOutTotal += -cash
   }
 
   const spent = runningExpenses + repayments
@@ -320,6 +333,7 @@ export interface AccountSummaryRow {
 export function accountSummary(
   accounts: Pick<Account, 'id' | 'name' | 'type'>[],
   transactions: (TxnLike & { accountId: string })[],
+  driverEntries: DriverEntryLike[] = [],
 ): AccountSummaryRow[] {
   const byAccount = new Map<string, { income: number; expenses: number; count: number }>()
   for (const account of accounts) {
@@ -343,6 +357,22 @@ export function accountSummary(
     }
     bucket.count += 1
     byAccount.set(txn.accountId, bucket)
+  }
+
+  for (const entry of driverEntries) {
+    if (entry.deletedAt || !entry.accountId) continue
+    const cash = driverEntryCashEffect(entry)
+    if (cash === 0) continue
+    const bucket = byAccount.get(entry.accountId) ?? { income: 0, expenses: 0, count: 0 }
+    if (cash > 0) {
+      bucket.income += cash
+      totalIncome += cash
+    } else {
+      bucket.expenses += -cash
+      totalExpenses += -cash
+    }
+    bucket.count += 1
+    byAccount.set(entry.accountId, bucket)
   }
 
   const rows: AccountSummaryRow[] = []

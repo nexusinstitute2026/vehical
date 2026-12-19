@@ -226,6 +226,23 @@ function loanData(overrides = {}) {
   }
 }
 
+function driverEntryData(overrides = {}) {
+  return {
+    vehicleId: 'KE0595',
+    kind: 'deposit_received',
+    amountLkr: 10000,
+    businessDate: '2026-12-19',
+    accountId: 'KE0595',
+    appliedTo: null,
+    notes: '',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    createdBy: 'unset',
+    deletedAt: null,
+    ...overrides,
+  }
+}
+
 function reminderData(overrides = {}) {
   return {
     type: 'insurance',
@@ -1002,6 +1019,72 @@ async function main() {
   )
   await denied('anon get a loan', () => getDoc(doc(anon.db, 'loans', loanId)))
 
+  // Phase 3: driver account entries are admin/manager only.
+  const entryId = `driver_entry_${RUN}`
+  await allowed('manager create deposit entry', () =>
+    setDoc(doc(manager.db, 'driverAccountEntries', entryId), driverEntryData({ createdBy: managerUid })),
+  )
+  await allowed('manager get driver entry', () =>
+    getDoc(doc(manager.db, 'driverAccountEntries', entryId)),
+  )
+  await allowed('manager list driver entries', () =>
+    getDocs(query(collection(manager.db, 'driverAccountEntries'))),
+  )
+  await allowed('manager create deposit applied to arrears', () =>
+    setDoc(
+      doc(manager.db, 'driverAccountEntries', `applied_${RUN}`),
+      driverEntryData({
+        createdBy: managerUid,
+        kind: 'deposit_applied',
+        amountLkr: 3000,
+        accountId: null,
+        appliedTo: { kind: 'arrears', refId: `seed_own_${RUN}` },
+      }),
+    ),
+  )
+  await allowed('manager soft-delete driver entry', () =>
+    updateDoc(doc(manager.db, 'driverAccountEntries', entryId), { deletedAt: new Date() }),
+  )
+  await denied('manager cash entry without accountId', () =>
+    setDoc(
+      doc(manager.db, 'driverAccountEntries', `bad_cash_${RUN}`),
+      driverEntryData({ createdBy: managerUid, kind: 'cash_settlement', accountId: null }),
+    ),
+  )
+  await denied('manager deposit_applied without appliedTo', () =>
+    setDoc(
+      doc(manager.db, 'driverAccountEntries', `bad_applied_${RUN}`),
+      driverEntryData({ createdBy: managerUid, kind: 'deposit_applied', accountId: null }),
+    ),
+  )
+  await denied('manager entry with unknown kind', () =>
+    setDoc(
+      doc(manager.db, 'driverAccountEntries', `bad_kind_${RUN}`),
+      driverEntryData({ createdBy: managerUid, kind: 'opening_balance' }),
+    ),
+  )
+  await denied('manager entry with zero amount', () =>
+    setDoc(
+      doc(manager.db, 'driverAccountEntries', `bad_amount_${RUN}`),
+      driverEntryData({ createdBy: managerUid, amountLkr: 0 }),
+    ),
+  )
+  await denied('driver get a driver entry', () =>
+    getDoc(doc(driver.db, 'driverAccountEntries', entryId)),
+  )
+  await denied('driver list driver entries', () =>
+    getDocs(query(collection(driver.db, 'driverAccountEntries'))),
+  )
+  await denied('driver create a driver entry', () =>
+    setDoc(
+      doc(driver.db, 'driverAccountEntries', `driver_entry_hack_${RUN}`),
+      driverEntryData({ createdBy: driverUid }),
+    ),
+  )
+  await denied('driver update a driver entry', () =>
+    updateDoc(doc(driver.db, 'driverAccountEntries', entryId), { amountLkr: 1 }),
+  )
+
   // Phase 9: reminders are admin/manager only; drivers never see them.
   const reminderId = `reminder_${RUN}`
   await allowed('manager create reminder', () =>
@@ -1525,6 +1608,12 @@ async function main() {
   )
   await denied('admin cannot set an over-long driverPhone', () =>
     updateDoc(doc(admin.db, 'vehicles', 'KE0595'), { driverPhone: '0'.repeat(21) }),
+  )
+  await allowed('admin sets security deposit target', () =>
+    updateDoc(doc(admin.db, 'vehicles', 'KE0595'), { securityDepositTargetLkr: 40000 }),
+  )
+  await denied('admin cannot set a negative deposit target', () =>
+    updateDoc(doc(admin.db, 'vehicles', 'KE0595'), { securityDepositTargetLkr: -1 }),
   )
 
   console.log('\nDeactivated user: denied everywhere except own profile get')

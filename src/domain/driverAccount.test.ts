@@ -255,3 +255,220 @@ describe('Phase 2 rent settlement', () => {
     expect(driverOwed({ transactions: [repair()], logs: [log] })).toBe(10_000)
   })
 })
+
+describe('Phase 3 driver account entries', () => {
+  it('deposit 10,000 of 40,000 target: held, not income, cash +10,000', async () => {
+    const { driverEntryCashEffect } = await import('@/domain/driverAccount')
+    const entry = {
+      id: 'e1',
+      vehicleId: 'KE0595',
+      kind: 'deposit_received' as const,
+      amountLkr: 10_000,
+      businessDate: '2026-12-19',
+      accountId: 'KE0595',
+    }
+    const summary = driverAccountSummary({ entries: [entry] })
+    expect(summary.depositHeld).toBe(10_000)
+    expect(40_000 - summary.depositHeld).toBe(30_000)
+    expect(summary.owedToDriver).toBe(0)
+    expect(driverEntryCashEffect(entry)).toBe(10_000)
+    const profit = trueProfit(accounts, [], undefined, [entry])
+    expect(profit.earned).toBe(0)
+    expect(profit.cashIn).toBe(10_000)
+    expect(profit.cashLeft).toBe(10_000)
+    expect(summarizeLedger([])).toEqual({ income: 0, expenses: 0, net: 0, count: 0 })
+  })
+
+  it('opening cash 10,000 stays while 4,000 owed; cash settlement 4,000 -> cash 6,000, no expense', () => {
+    const repair = txn({
+      amountLkr: 10_000,
+      type: 'expense',
+      cashImpactLkr: 0,
+      driverPaidLkr: 10_000,
+    })
+    const rentTxn = txn({
+      amountLkr: 6_000,
+      type: 'income',
+      cashImpactLkr: 0,
+      linkedVehicleLogId: 'log1',
+    })
+    const log = {
+      id: 'log1',
+      businessDate: '2026-12-19',
+      status: 'received' as const,
+      vehicleRentLkr: 6_000,
+      rentCashReceivedLkr: 0,
+      rentOffsetLkr: 6_000,
+    }
+    // Opening cash 10,000 modelled as cash already in the account.
+    const openingCash = txn({ amountLkr: 10_000, type: 'income', cashImpactLkr: 10_000 })
+    let profit = trueProfit(accounts, [openingCash, repair, rentTxn])
+    expect(profit.cashLeft).toBe(10_000)
+    expect(
+      driverAccountSummary({ transactions: [repair], logs: [log] }).payableOwed,
+    ).toBe(4_000)
+
+    const settlement = {
+      id: 'e2',
+      vehicleId: 'KE0595',
+      kind: 'cash_settlement' as const,
+      amountLkr: 4_000,
+      businessDate: '2026-12-20',
+      accountId: 'KE0595',
+    }
+    profit = trueProfit(accounts, [openingCash, repair, rentTxn], undefined, [settlement])
+    expect(profit.cashLeft).toBe(6_000)
+    expect(profit.runningExpenses).toBe(10_000)
+    expect(
+      driverAccountSummary({
+        transactions: [repair],
+        logs: [log],
+        entries: [settlement],
+      }).payableOwed,
+    ).toBe(0)
+  })
+
+  it('ceilings: settlement, deposit return/apply, applied ref', async () => {
+    const { validateDriverEntry } = await import('@/domain/driverAccount')
+    const repair = txn({
+      amountLkr: 10_000,
+      type: 'expense',
+      cashImpactLkr: 0,
+      driverPaidLkr: 10_000,
+    })
+    const deposit = {
+      kind: 'deposit_received' as const,
+      amountLkr: 10_000,
+      accountId: 'KE0595',
+    }
+    const pendingLog = {
+      id: 'log1',
+      status: 'pending' as const,
+      vehicleRentLkr: 6_000,
+      rentCashReceivedLkr: 0,
+      rentOffsetLkr: 0,
+    }
+    const context = { transactions: [repair], logs: [pendingLog], entries: [deposit] }
+    expect(
+      validateDriverEntry(
+        { kind: 'cash_settlement', amountLkr: 10_001, accountId: 'KE0595' },
+        context,
+      )?.code,
+    ).toBe('settlement_exceeds_owed')
+    expect(
+      validateDriverEntry(
+        { kind: 'deposit_returned', amountLkr: 10_001, accountId: 'KE0595' },
+        context,
+      )?.code,
+    ).toBe('deposit_exceeds_held')
+    expect(
+      validateDriverEntry(
+        {
+          kind: 'deposit_applied',
+          amountLkr: 6_001,
+          appliedTo: { kind: 'arrears', refId: 'log1' },
+        },
+        context,
+      )?.code,
+    ).toBe('applied_exceeds_ref')
+    expect(
+      validateDriverEntry(
+        {
+          kind: 'deposit_applied',
+          amountLkr: 6_000,
+          appliedTo: { kind: 'arrears', refId: 'log1' },
+        },
+        context,
+      ),
+    ).toBeNull()
+    expect(
+      validateDriverEntry(
+        {
+          kind: 'deposit_applied',
+          amountLkr: 1_000,
+          appliedTo: { kind: 'arrears', refId: 'missing' },
+        },
+        context,
+      )?.code,
+    ).toBe('applied_ref_missing')
+  })
+
+  it('deposit applied to arrears reduces driver owes once; statement balances to net', async () => {
+    const { driverStatement } = await import('@/domain/driverAccount')
+    const pendingLog = {
+      id: 'log1',
+      businessDate: '2026-12-18',
+      status: 'pending' as const,
+      vehicleRentLkr: 6_000,
+      rentCashReceivedLkr: 0,
+      rentOffsetLkr: 0,
+    }
+    const entries = [
+      {
+        id: 'e1',
+        kind: 'deposit_received' as const,
+        amountLkr: 10_000,
+        businessDate: '2026-12-17',
+        accountId: 'KE0595',
+      },
+      {
+        id: 'e2',
+        kind: 'deposit_applied' as const,
+        amountLkr: 6_000,
+        businessDate: '2026-12-19',
+        appliedTo: { kind: 'arrears' as const, refId: 'log1' },
+      },
+    ]
+    const summary = driverAccountSummary({ logs: [pendingLog], entries })
+    expect(summary.depositHeld).toBe(4_000)
+    expect(summary.driverOwesBusiness).toBe(0)
+    expect(summary.netWithDeposit).toBe(4_000)
+    const statement = driverStatement({ logs: [pendingLog], entries })
+    expect(statement.at(-1)?.balanceLkr).toBe(summary.netWithDeposit)
+  })
+
+  it('edit and soft-delete of entries recalculate; schema enforces account/appliedTo', async () => {
+    const { driverEntryInputSchema } = await import('@/domain/schemas')
+    const entry = {
+      id: 'e1',
+      kind: 'opening_owed_to_driver' as const,
+      amountLkr: 5_000,
+      businessDate: '2026-12-19',
+    }
+    expect(driverAccountSummary({ entries: [entry] }).payableOwed).toBe(5_000)
+    expect(
+      driverAccountSummary({ entries: [{ ...entry, amountLkr: 7_000 }] }).payableOwed,
+    ).toBe(7_000)
+    expect(
+      driverAccountSummary({ entries: [{ ...entry, deletedAt: new Date() }] })
+        .payableOwed,
+    ).toBe(0)
+
+    const base = {
+      vehicleId: 'KE0595',
+      amountLkr: 1_000,
+      businessDate: '2026-12-19',
+      notes: '',
+    }
+    expect(
+      driverEntryInputSchema.safeParse({ ...base, kind: 'cash_settlement' }).success,
+    ).toBe(false)
+    expect(
+      driverEntryInputSchema.safeParse({
+        ...base,
+        kind: 'cash_settlement',
+        accountId: 'KE0595',
+      }).success,
+    ).toBe(true)
+    expect(
+      driverEntryInputSchema.safeParse({ ...base, kind: 'deposit_applied' }).success,
+    ).toBe(false)
+    expect(
+      driverEntryInputSchema.safeParse({
+        ...base,
+        kind: 'opening_balance',
+        accountId: 'KE0595',
+      }).success,
+    ).toBe(false)
+  })
+})

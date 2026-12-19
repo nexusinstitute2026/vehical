@@ -19,11 +19,12 @@ import { errorMessageKey } from '@/components/errorMessage'
 import { useAsyncData } from '@/hooks/useAsync'
 import { filterAccountTransactions } from '@/domain/accounts'
 import { accountSummary } from '@/domain/ledger'
-import { formatBusinessDate } from '@/lib/dates'
+import { formatBusinessDate, isWithinRange } from '@/lib/dates'
 import { formatLkr, formatPercent, formatSignedLkr } from '@/lib/format'
 import { useI18n } from '@/lib/i18n'
 import { listAccounts } from '@/services/catalog'
 import { listTransactionsInRange, softDeleteTransaction } from '@/services/transactions'
+import { listDriverEntries } from '@/services/driverAccount'
 import {
   SEED_CATEGORIES,
   type Account,
@@ -90,11 +91,12 @@ export function LedgerPage() {
   }, [searchParams, setSearchParams])
 
   const query = useAsyncData(async () => {
-    const [accounts, txns] = await Promise.all([
+    const [accounts, txns, driverEntries] = await Promise.all([
       listAccounts(true),
       listTransactionsInRange({ from, to }),
+      listDriverEntries(),
     ])
-    return { accounts, txns }
+    return { accounts, txns, driverEntries }
   }, [from, to, refreshKey])
 
   const accounts = query.data?.accounts ?? EMPTY_ACCOUNTS
@@ -120,8 +122,11 @@ export function LedgerPage() {
       accountSummary(
         accounts,
         allTxns.filter((txn) => txn.includeInAccountsLedger),
+        (query.data?.driverEntries ?? []).filter((entry) =>
+          isWithinRange(entry.businessDate, { from, to }),
+        ),
       ),
-    [accounts, allTxns],
+    [accounts, allTxns, query.data?.driverEntries, from, to],
   )
 
   const categoryOptions = useMemo(() => {

@@ -9,13 +9,14 @@ import {
 } from './dataReset'
 
 describe('data reset helpers', () => {
-  it('covers exactly the five business collections', () => {
+  it('covers exactly the six business collections', () => {
     expect([...RESET_COLLECTIONS]).toEqual([
       'vehicleLogs',
       'transactions',
       'loans',
       'reminders',
       'dataChecks',
+      'driverAccountEntries',
     ])
   })
 
@@ -28,8 +29,9 @@ describe('data reset helpers', () => {
         loans: 2,
         reminders: 3,
         dataChecks: 1,
+        driverAccountEntries: 4,
       }),
-    ).toBe(56)
+    ).toBe(60)
   })
 
   it('chunks at most 400 writes per Firestore batch', () => {

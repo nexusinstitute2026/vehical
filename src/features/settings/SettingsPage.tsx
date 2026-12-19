@@ -25,6 +25,7 @@ import {
   listVehicles,
   setAccountActive,
   setVehicleActive,
+  updateVehicleDepositTarget,
   updateVehicleDriverPhone,
 } from '@/services/catalog'
 import {
@@ -575,9 +576,12 @@ function VehiclesSection() {
   const [accountId, setAccountId] = useState('')
   const [driverName, setDriverName] = useState('')
   const [driverPhone, setDriverPhone] = useState('')
+  const [depositTarget, setDepositTarget] = useState('')
   // Per-vehicle phone edits (Phase 11); unset means "show the saved value".
   const [phoneEdits, setPhoneEdits] = useState<Record<string, string>>({})
   const [phoneErrorId, setPhoneErrorId] = useState<string | null>(null)
+  const [targetEdits, setTargetEdits] = useState<Record<string, string>>({})
+  const [targetErrorId, setTargetErrorId] = useState<string | null>(null)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [banner, setBanner] = useState<Banner | null>(null)
   const [saving, setSaving] = useState(false)
@@ -593,6 +597,8 @@ function VehiclesSection() {
       accountId: selectedAccountId,
       driverName: driverName.trim(),
       driverPhone: driverPhone.trim(),
+      securityDepositTargetLkr:
+        depositTarget.trim() === '' ? null : parseNumberInput(depositTarget),
     })
     if (!parsed.success) {
       const raw = fieldErrors(parsed.error)
@@ -603,7 +609,9 @@ function VehiclesSection() {
             ? t('settings.plateRequired')
             : key === 'driverPhone'
               ? t('settings.driverPhoneInvalid')
-              : t('common.required')
+              : key === 'securityDepositTargetLkr'
+                ? t('settings.depositTargetInvalid')
+                : t('common.required')
       }
       setErrors(next)
       return
@@ -619,6 +627,7 @@ function VehiclesSection() {
       setPlateNumber('')
       setDriverName('')
       setDriverPhone('')
+      setDepositTarget('')
       setBanner({ tone: 'success', text: t('settings.vehicleAdded') })
       query.reload()
     } catch (reason) {
@@ -658,6 +667,36 @@ function VehiclesSection() {
         return next
       })
       setBanner({ tone: 'success', text: t('settings.driverPhoneSaved') })
+      query.reload()
+    } catch (reason) {
+      setBanner({ tone: 'error', text: errorText(t, reason, 'settings.vehicleError') })
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  async function saveTarget(vehicle: Vehicle) {
+    const raw =
+      targetEdits[vehicle.id] ??
+      (vehicle.securityDepositTargetLkr == null
+        ? ''
+        : String(vehicle.securityDepositTargetLkr))
+    const value = raw.trim() === '' ? null : parseNumberInput(raw)
+    setBanner(null)
+    if (raw.trim() !== '' && (value === null || value < 0)) {
+      setTargetErrorId(vehicle.id)
+      return
+    }
+    setTargetErrorId(null)
+    setBusyId(vehicle.id)
+    try {
+      await updateVehicleDepositTarget(vehicle.id, value)
+      setTargetEdits((prev) => {
+        const next = { ...prev }
+        delete next[vehicle.id]
+        return next
+      })
+      setBanner({ tone: 'success', text: t('settings.depositTargetSaved') })
       query.reload()
     } catch (reason) {
       setBanner({ tone: 'error', text: errorText(t, reason, 'settings.vehicleError') })
@@ -733,6 +772,46 @@ function VehiclesSection() {
                   <FieldError message={t('settings.driverPhoneInvalid')} />
                 )}
                 <p className="mt-1 text-xs text-ink-500">{t('settings.driverPhoneHelp')}</p>
+                <div className="mt-3 flex flex-wrap items-end gap-2">
+                  <div className="min-w-0 flex-1 basis-52">
+                    <label className="label text-xs" htmlFor={`vehicle-target-${vehicle.id}`}>
+                      {t('settings.depositTarget')}
+                    </label>
+                    <input
+                      id={`vehicle-target-${vehicle.id}`}
+                      type="text"
+                      inputMode="decimal"
+                      autoComplete="off"
+                      className="input tnum"
+                      placeholder="40000"
+                      value={
+                        targetEdits[vehicle.id] ??
+                        (vehicle.securityDepositTargetLkr == null
+                          ? ''
+                          : String(vehicle.securityDepositTargetLkr))
+                      }
+                      onChange={(event) => {
+                        setTargetEdits((prev) => ({
+                          ...prev,
+                          [vehicle.id]: event.target.value,
+                        }))
+                        if (targetErrorId === vehicle.id) setTargetErrorId(null)
+                      }}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    className="btn-secondary min-h-11"
+                    disabled={busyId === vehicle.id}
+                    onClick={() => void saveTarget(vehicle)}
+                  >
+                    {t('settings.saveDepositTarget')}
+                  </button>
+                </div>
+                {targetErrorId === vehicle.id && (
+                  <FieldError message={t('settings.depositTargetInvalid')} />
+                )}
+                <p className="mt-1 text-xs text-ink-500">{t('settings.depositTargetHelp')}</p>
               </li>
             ))}
           </ul>
@@ -808,6 +887,25 @@ function VehiclesSection() {
                 }}
               />
               <FieldError message={errors.driverPhone} />
+            </div>
+            <div>
+              <label className="label text-xs" htmlFor="vehicle-deposit-target">
+                {t('settings.depositTarget')}
+              </label>
+              <input
+                id="vehicle-deposit-target"
+                type="text"
+                inputMode="decimal"
+                autoComplete="off"
+                className="input tnum"
+                placeholder="40000"
+                value={depositTarget}
+                onChange={(event) => {
+                  setDepositTarget(event.target.value)
+                  setErrors((prev) => ({ ...prev, securityDepositTargetLkr: '' }))
+                }}
+              />
+              <FieldError message={errors.securityDepositTargetLkr} />
             </div>
           </div>
           <button type="submit" className="btn-primary mt-3 w-full sm:w-auto" disabled={saving}>
@@ -1207,6 +1305,7 @@ const RESET_COUNT_LABELS: { collection: ResetCollection; label: MessageKey }[] =
   { collection: 'loans', label: 'settings.resetCountLoans' },
   { collection: 'reminders', label: 'settings.resetCountReminders' },
   { collection: 'dataChecks', label: 'settings.resetCountDataChecks' },
+  { collection: 'driverAccountEntries', label: 'settings.resetCountDriverEntries' },
 ]
 
 function BackupSection() {

@@ -30,7 +30,7 @@ import {
 import { trueProfit, vehicleTotals } from '@/domain/ledger'
 import { whatsappReminderUrl } from '@/domain/driver'
 import { formatKm, formatLiters, formatLkr, formatLkrCompact, formatNumber } from '@/lib/format'
-import { addDays, formatBusinessDate, todayBusinessDate } from '@/lib/dates'
+import { addDays, formatBusinessDate, isWithinRange, todayBusinessDate } from '@/lib/dates'
 import { useI18n } from '@/lib/i18n'
 import { listAccounts, listVehicles } from '@/services/catalog'
 import { getRepaymentCategories } from '@/services/settings'
@@ -38,6 +38,7 @@ import { listLoans } from '@/services/loans'
 import { listReminders } from '@/services/reminders'
 import { listLedgerTransactions, listTransactionsInRange } from '@/services/transactions'
 import { listVehicleLogs } from '@/services/vehicleLogs'
+import { listDriverEntries } from '@/services/driverAccount'
 import type { Account, Loan, Reminder, Transaction, Vehicle, VehicleLog } from '@/types/models'
 
 const EMPTY_ACCOUNTS: Account[] = []
@@ -175,6 +176,7 @@ export function DashboardPage() {
       loans,
       allTransactions,
       allLogs,
+      driverEntries,
     ] = await Promise.all([
       listAccounts(true),
       listLedgerTransactions(range),
@@ -191,6 +193,7 @@ export function DashboardPage() {
       listLoans(),
       listTransactionsInRange({ from: null, to: null }),
       listVehicleLogs({ from: null, to: null }),
+      listDriverEntries(),
     ])
     return {
       accounts,
@@ -203,6 +206,7 @@ export function DashboardPage() {
       loans,
       allTransactions,
       allLogs,
+      driverEntries,
     }
     // range/currentMonthRange are recreated each render; their fields are the inputs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -215,9 +219,18 @@ export function DashboardPage() {
   const currentMonthLogs = query.data?.currentMonthLogs ?? logs
 
   const repaymentCategories = query.data?.repaymentCategories
+  const periodDriverEntries = useMemo(
+    () =>
+      (query.data?.driverEntries ?? []).filter((entry) =>
+        isWithinRange(entry.businessDate, range),
+      ),
+    // range is recreated each render; its fields are the inputs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [query.data?.driverEntries, range.from, range.to],
+  )
   const split = useMemo(
-    () => trueProfit(accounts, transactions, repaymentCategories),
-    [accounts, transactions, repaymentCategories],
+    () => trueProfit(accounts, transactions, repaymentCategories, periodDriverEntries),
+    [accounts, transactions, repaymentCategories, periodDriverEntries],
   )
   const fleet = useMemo(() => vehicleTotals(logs), [logs])
   const series = useMemo(

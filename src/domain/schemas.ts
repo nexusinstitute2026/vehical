@@ -240,6 +240,67 @@ export const accountInputSchema = z.object({
 
 export type AccountInput = z.infer<typeof accountInputSchema>
 
+export const DRIVER_ENTRY_KINDS = [
+  'deposit_received',
+  'deposit_returned',
+  'deposit_applied',
+  'cash_settlement',
+  'opening_owed_to_driver',
+  'opening_driver_owes',
+  'opening_deposit_held',
+  'adjustment_owed_to_driver',
+  'adjustment_driver_owes',
+] as const
+
+export const CASH_DRIVER_ENTRY_KINDS = [
+  'deposit_received',
+  'deposit_returned',
+  'cash_settlement',
+] as const
+
+export const driverEntryInputSchema = z
+  .object({
+    vehicleId: z.string().trim().min(1).max(128),
+    kind: z.enum(DRIVER_ENTRY_KINDS),
+    amountLkr: z.number().positive().max(100_000_000),
+    businessDate,
+    accountId: z.string().trim().min(1).max(128).nullable().optional(),
+    appliedTo: z
+      .object({
+        kind: z.enum(['arrears', 'damage_expense']),
+        refId: z.string().trim().min(1).max(128),
+      })
+      .nullable()
+      .optional(),
+    notes: z.string().max(2000),
+  })
+  .superRefine((value, ctx) => {
+    const cashKind = (CASH_DRIVER_ENTRY_KINDS as readonly string[]).includes(value.kind)
+    if (cashKind && !value.accountId) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['accountId'],
+        message: 'Choose the account the cash moved through.',
+      })
+    }
+    if (value.kind === 'deposit_applied' && !value.appliedTo) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['appliedTo'],
+        message: 'Choose what the deposit was applied against.',
+      })
+    }
+    if (value.kind !== 'deposit_applied' && value.appliedTo) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['appliedTo'],
+        message: 'Only an applied deposit has an applied-to link.',
+      })
+    }
+  })
+
+export type DriverEntryInput = z.infer<typeof driverEntryInputSchema>
+
 export const vehicleInputSchema = z.object({
   plateNumber: z.string().trim().min(2).max(20),
   accountId: z.string().min(1),
@@ -252,6 +313,7 @@ export const vehicleInputSchema = z.object({
     .regex(/^[+0-9\s()-]*$/, 'Digits, spaces and an optional leading + only')
     .optional()
     .default(''),
+  securityDepositTargetLkr: z.number().min(0).max(100_000_000).nullable().optional(),
 })
 
 export type VehicleInput = z.infer<typeof vehicleInputSchema>

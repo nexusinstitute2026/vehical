@@ -1,5 +1,9 @@
 import { round2 } from '@/domain/calc'
-import type { LogStatus, Transaction } from '@/types/models'
+import type {
+  DriverAccountEntryKind,
+  LogStatus,
+  Transaction,
+} from '@/types/models'
 
 /**
  * Pure driver-account maths (plan H3/H4/H5). Balances are always derived
@@ -23,10 +27,17 @@ import type { LogStatus, Transaction } from '@/types/models'
 export type DriverTxnLike = Pick<
   Transaction,
   'type' | 'amountLkr' | 'includeInAccountsLedger' | 'driverPaidLkr'
-> & { deletedAt?: unknown }
+> & {
+  id?: string
+  businessDate?: string
+  category?: string
+  notes?: string
+  deletedAt?: unknown
+}
 
 export interface RentLogLike {
   id?: string
+  businessDate?: string
   status?: LogStatus
   vehicleRentLkr?: number
   rentCashReceivedLkr?: number | null
@@ -36,20 +47,15 @@ export interface RentLogLike {
   deletedAt?: unknown
 }
 
-export type DriverEntryKind =
-  | 'deposit_received'
-  | 'deposit_returned'
-  | 'deposit_applied'
-  | 'cash_settlement'
-  | 'opening_owed_to_driver'
-  | 'opening_driver_owes'
-  | 'opening_deposit_held'
-  | 'adjustment_owed_to_driver'
-  | 'adjustment_driver_owes'
+export type DriverEntryKind = DriverAccountEntryKind
 
 export interface DriverEntryLike {
+  id?: string
+  vehicleId?: string
   kind: DriverEntryKind
   amountLkr: number
+  businessDate?: string
+  notes?: string
   accountId?: string | null
   appliedTo?: { kind: 'arrears' | 'damage_expense'; refId: string } | null
   deletedAt?: unknown
@@ -301,4 +307,160 @@ export function driverOwed(input: DriverAccountInput): number {
  */
 export function driverPayableOwed(input: DriverAccountInput): number {
   return driverAccountSummary(input).payableOwed
+}
+
+/* ------------------------------------------------- entry validation (Phase 3) */
+
+export type DriverEntryValidationError =
+  | 'settlement_exceeds_owed'
+  | 'deposit_exceeds_held'
+  | 'applied_exceeds_ref'
+  | 'applied_ref_missing'
+
+/**
+ * Ceiling checks for a new/edited entry against the balance WITHOUT that
+ * entry (caller excludes the entry being edited). Returns the error code
+ * and the ceiling, or null when the entry is allowed.
+ */
+export function validateDriverEntry(
+  entry: DriverEntryLike,
+  context: DriverAccountInput,
+): { code: DriverEntryValidationError; ceilingLkr: number } | null {
+  const summary = driverAccountSummary(context)
+  const value = amount(entry.amountLkr)
+  if (entry.kind === 'cash_settlement' && value > summary.payableOwed + 0.01) {
+    return { code: 'settlement_exceeds_owed', ceilingLkr: summary.payableOwed }
+  }
+  if (
+    (entry.kind === 'deposit_returned' || entry.kind === 'deposit_applied') &&
+    value > summary.depositHeld + 0.01
+  ) {
+    return { code: 'deposit_exceeds_held', ceilingLkr: summary.depositHeld }
+  }
+  if (entry.kind === 'deposit_applied') {
+    if (!entry.appliedTo) return { code: 'applied_ref_missing', ceilingLkr: 0 }
+    const alreadyApplied = (context.entries ?? [])
+      .filter(
+        (other) =>
+          !other.deletedAt &&
+          other.kind === 'deposit_applied' &&
+          other.appliedTo?.kind === entry.appliedTo?.kind &&
+          other.appliedTo?.refId === entry.appliedTo?.refId,
+      )
+      .reduce((sum, other) => sum + amount(other.amountLkr), 0)
+    let refAmount: number | null = null
+    if (entry.appliedTo.kind === 'arrears') {
+      const log = (context.logs ?? []).find(
+        (row) => !row.deletedAt && row.id === entry.appliedTo?.refId,
+      )
+      if (log) refAmount = rentReceivable(log)
+    } else {
+      const txn = (context.transactions ?? []).find(
+        (row) => !row.deletedAt && row.id === entry.appliedTo?.refId,
+      )
+      if (txn && txn.type === 'expense') refAmount = amount(txn.amountLkr)
+    }
+    if (refAmount === null) return { code: 'applied_ref_missing', ceilingLkr: 0 }
+    const ceiling = round2(Math.max(0, refAmount - alreadyApplied))
+    if (value > ceiling + 0.01) return { code: 'applied_exceeds_ref', ceilingLkr: ceiling }
+  }
+  return null
+}
+
+/* ------------------------------------------------------- statement (Phase 3) */
+
+export interface DriverStatementRow {
+  id: string
+  businessDate: string
+  /** i18n suffix under driverAccount.kind.* / statement.* */
+  labelKey: string
+  /** Signed effect on net-with-deposit (positive = driver gets more back). */
+  amountLkr: number
+  /** Running net-with-deposit after this row. */
+  balanceLkr: number
+  notes: string
+  /** Set only for explicit entries, which the page can edit/delete. */
+  entryId: string | null
+}
+
+/**
+ * Dated statement derived from source records, oldest first. The final
+ * running balance equals summary.netWithDeposit.
+ */
+export function driverStatement(input: DriverAccountInput): DriverStatementRow[] {
+  const rows: Omit<DriverStatementRow, 'balanceLkr'>[] = []
+  for (const txn of input.transactions ?? []) {
+    if (txn.deletedAt || !txn.includeInAccountsLedger || txn.type !== 'expense') continue
+    const paid = amount(txn.driverPaidLkr)
+    if (paid <= 0) continue
+    rows.push({
+      id: `txn_${txn.id ?? ''}`,
+      businessDate: txn.businessDate ?? '',
+      labelKey: 'driverPaidRepair',
+      amountLkr: paid,
+      notes: txn.notes?.trim() || txn.category || '',
+      entryId: null,
+    })
+  }
+  for (const log of input.logs ?? []) {
+    if (log.deletedAt) continue
+    const offset = rentOffset(log)
+    if (offset > 0) {
+      rows.push({
+        id: `offset_${log.id ?? ''}`,
+        businessDate: log.businessDate ?? '',
+        labelKey: 'rentOffset',
+        amountLkr: -offset,
+        notes: '',
+        entryId: null,
+      })
+    }
+    const receivable = rentReceivable(log)
+    if (receivable > 0) {
+      rows.push({
+        id: `arrears_${log.id ?? ''}`,
+        businessDate: log.businessDate ?? '',
+        labelKey: 'rentUnpaid',
+        amountLkr: -receivable,
+        notes: '',
+        entryId: null,
+      })
+    }
+  }
+  for (const entry of input.entries ?? []) {
+    if (entry.deletedAt) continue
+    const value = amount(entry.amountLkr)
+    if (value <= 0) continue
+    // Deposit applied to arrears cancels that day's unpaid-rent row (which
+    // is already in the statement), so it must not move the balance again;
+    // applied to a damage expense simply reduces the deposit held.
+    const appliedToArrears =
+      entry.kind === 'deposit_applied' && entry.appliedTo?.kind === 'arrears'
+    const signed =
+      entry.kind === 'deposit_received' ||
+      entry.kind === 'opening_deposit_held' ||
+      entry.kind === 'opening_owed_to_driver' ||
+      entry.kind === 'adjustment_owed_to_driver'
+        ? value
+        : appliedToArrears
+          ? 0
+          : -value
+    rows.push({
+      id: `entry_${entry.id ?? ''}`,
+      businessDate: entry.businessDate ?? '',
+      labelKey: entry.kind,
+      amountLkr: signed,
+      notes: entry.notes?.trim() ?? '',
+      entryId: entry.id ?? null,
+    })
+  }
+  rows.sort(
+    (a, b) =>
+      a.businessDate.localeCompare(b.businessDate) || a.id.localeCompare(b.id),
+  )
+  let balance = 0
+  return rows.map((row) => {
+    balance = round2(balance + row.amountLkr)
+    return { ...row, amountLkr: round2(row.amountLkr), balanceLkr: balance }
+  })
 }

@@ -27,6 +27,7 @@ import type {
   Transaction,
   VehicleLog,
   VehicleLog as VehicleLogType,
+  DriverAccountEntry,
 } from '@/types/models'
 import type { VehicleLogInput } from '@/domain/schemas'
 
@@ -216,13 +217,23 @@ export async function saveVehicleLog(
     // Validate against the real payable balance (this log excluded, so
     // editing an offset does not count against itself). Deposit and unpaid
     // rent never count towards what an offset may use.
-    const [allTxns, allLogs] = await Promise.all([
+    const [allTxns, allLogs, entrySnap] = await Promise.all([
       listLedgerTransactions({ from: null, to: null }),
-      listVehicleLogs({ from: null, to: null }),
+      listVehicleLogs({ from: null, to: null }, input.vehicleId),
+      getDocs(
+        query(
+          collection(db, 'driverAccountEntries'),
+          where('deletedAt', '==', null),
+          where('vehicleId', '==', input.vehicleId),
+        ),
+      ),
     ])
     const available = driverPayableOwed({
       transactions: allTxns,
       logs: allLogs.filter((log) => log.id !== existing?.id),
+      entries: entrySnap.docs.map(
+        (d) => ({ id: d.id, ...(d.data() as Omit<DriverAccountEntry, 'id'>) }),
+      ),
     })
     if (settlement.rentOffsetLkr > available + 0.01) {
       throw new AppError(

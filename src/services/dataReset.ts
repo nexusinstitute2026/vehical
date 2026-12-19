@@ -3,7 +3,8 @@
  *
  * Soft-deletes every live business record so the owner can re-import the
  * Google Sheet onto clean data:
- *   vehicleLogs, transactions, loans, reminders, dataChecks
+ *   vehicleLogs, transactions, loans, reminders, dataChecks,
+ *   driverAccountEntries
  * Import batches that were committed are marked `rolled_back` (same status
  * the per-batch rollback uses) so import history stays honest.
  *
@@ -36,6 +37,7 @@ export const RESET_COLLECTIONS = [
   'loans',
   'reminders',
   'dataChecks',
+  'driverAccountEntries',
 ] as const
 
 export type ResetCollection = (typeof RESET_COLLECTIONS)[number]
@@ -55,6 +57,7 @@ export function emptyResetCounts(): ResetCounts {
     loans: 0,
     reminders: 0,
     dataChecks: 0,
+    driverAccountEntries: 0,
   }
 }
 
