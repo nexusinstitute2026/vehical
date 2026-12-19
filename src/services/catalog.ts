@@ -10,6 +10,7 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore'
 import { getDb } from '@/lib/firebase'
+import { AppError } from '@/lib/errors'
 import { serverNow } from '@/services/users'
 import type { Account, AccountType, Vehicle } from '@/types/models'
 
@@ -100,18 +101,42 @@ export function watchVehicles(
   )
 }
 
+/** Plan v2 Phase 1: one driver drives at most one active vehicle. */
+export function driverAlreadyAssigned(
+  vehicles: Pick<Vehicle, 'id' | 'currentDriverId' | 'isActive'>[],
+  driverId: string,
+  exceptVehicleId?: string,
+): boolean {
+  return vehicles.some(
+    (vehicle) =>
+      vehicle.currentDriverId === driverId &&
+      vehicle.isActive !== false &&
+      vehicle.id !== exceptVehicleId,
+  )
+}
+
+async function assertDriverFree(driverId: string, exceptVehicleId?: string) {
+  const vehicles = await listVehicles(true)
+  if (driverAlreadyAssigned(vehicles, driverId, exceptVehicleId)) {
+    throw new AppError('driver_already_assigned')
+  }
+}
+
 export async function createVehicle(input: {
   plateNumber: string
   accountId: string
+  currentDriverId?: string | null
   driverName: string
   driverPhone?: string
   securityDepositTargetLkr?: number | null
   actorUid: string
 }): Promise<void> {
   const id = input.plateNumber.replace(/\s+/g, '').toUpperCase()
+  if (input.currentDriverId) await assertDriverFree(input.currentDriverId, id)
   await setDoc(doc(getDb(), VEHICLES, id), {
     plateNumber: input.plateNumber.trim().toUpperCase(),
     accountId: input.accountId,
+    currentDriverId: input.currentDriverId ?? null,
     driverName: input.driverName.trim(),
     driverPhone: input.driverPhone?.trim() ? input.driverPhone.trim() : null,
     securityDepositTargetLkr: input.securityDepositTargetLkr ?? null,
@@ -145,6 +170,25 @@ export async function updateVehicleDriverPhone(
 ): Promise<void> {
   await updateDoc(doc(getDb(), VEHICLES, vehicleId), {
     driverPhone: driverPhone.trim() ? driverPhone.trim() : null,
+    updatedAt: serverNow(),
+  })
+}
+
+/**
+ * Assign (or clear) the vehicle's current driver profile. The legacy
+ * driverName/driverPhone display fields are synced from the profile so
+ * Home WhatsApp reminders and old screens keep working.
+ */
+export async function updateVehicleDriver(
+  vehicleId: string,
+  driver: { id: string; name: string; phone: string } | null,
+): Promise<void> {
+  if (driver) await assertDriverFree(driver.id, vehicleId)
+  await updateDoc(doc(getDb(), VEHICLES, vehicleId), {
+    currentDriverId: driver?.id ?? null,
+    ...(driver
+      ? { driverName: driver.name, driverPhone: driver.phone ? driver.phone : null }
+      : {}),
     updatedAt: serverNow(),
   })
 }

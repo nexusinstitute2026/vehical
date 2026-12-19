@@ -1021,7 +1021,7 @@ export const si: Record<MessageKey, string> = {
   'settings.resetHelp':
     'පැතුරුම්පත නැවත ආනයනය කිරීමට පෙර අලුතින් පටන් ගන්න. මෙය සෑම දෛනික සටහනක්ම, ආදායම් සහ වියදම් වාර්තාවක්ම, ණයක්ම, සිහි කිරීමක්ම සහ දත්ත පරීක්ෂාවක්ම ඉවත් කරයි. වාර්තා මෘදු ලෙස මකනු ලබන අතර ඉවත් කිරීම විගණන ලොගයේ සටහන් වේ.',
   'settings.resetKeep':
-    'තබා ගනී: වාහන, ගිණුම්, වර්ග, අනුපාත, පරිශීලකයින්, සැකසුම් සහ විගණන ලොගය.',
+    'තබා ගනී: වාහන, රියදුරු පැතිකඩ, ගිණුම්, වර්ග, අනුපාත, පරිශීලකයින්, සැකසුම් සහ විගණන ලොගය.',
   'settings.resetCountLogs': 'දෛනික සටහන්',
   'settings.resetCountTransactions': 'ආදායම් සහ වියදම් වාර්තා',
   'settings.resetCountLoans': 'ණය',
@@ -1069,6 +1069,29 @@ export const si: Record<MessageKey, string> = {
     'එම දිනය ආරම්භයේ, එදින වාර්තාවලට පෙර තිබූ සැබෑ ශේෂය. එම දිනයේ සිට වාර්තා එයට එකතු වේ. පළමුව backup එකක් ගෙන සැබෑ බැංකු/මුදල් ගාණ පරීක්ෂා කරන්න.',
   'settings.openingBalanceSaved': 'ආරම්භක ශේෂය සුරකින ලදී.',
   'settings.openingBalanceInvalid': 'ආරම්භක ශේෂය සහ දිනය දෙකම දාන්න, නැත්නම් දෙකම හිස්ව තබන්න.',
+
+  // Driver Profiles
+  'settings.drivers': 'රියදුරන්',
+  'settings.driversHelp': 'රියදුරු කෙනෙකුට එක පැතිකඩක්. වාහනයේ රියදුරු මාරු වුණත් තැන්පතු, නොගෙවූ කුලිය සහ අලුත්වැඩියා මුදල එම රියදුරුටම අයිතිව පවතී.',
+  'settings.addDriver': 'රියදුරු එක් කරන්න',
+  'settings.editDriver': 'රියදුරු සංස්කරණය',
+  'settings.noDrivers': 'තවම රියදුරු පැතිකඩ නැත. පළමු රියදුරු ඉහතින් එක් කරන්න.',
+  'settings.driverPhoneLabel': 'දුරකථනය (WhatsApp)',
+  'settings.driverNotes': 'සටහන් (අත්‍යවශ්‍ය නොවේ)',
+  'settings.driverDepositTarget': 'මෙම රියදුරුගේ තැන්පතු ඉලක්කය (LKR)',
+  'settings.driverDepositTargetHelp': 'මෙය දැමුවොත් වාහනයේ තැන්පතු ඉලක්කයට වඩා මෙය බලපායි. වාහනයේ ඉලක්කයම නම් හිස්ව තබන්න.',
+  'settings.driverSaved': 'රියදුරු පැතිකඩය සුරකින ලදී.',
+  'settings.driverError': 'රියදුරු පැතිකඩය සුරකින්න බැරි විය.',
+  'settings.driverNameRequired': 'රියදුරුගේ නම දාන්න.',
+  'settings.driverAssignedTo': 'ධාවනය කරන්නේ: {vehicles}',
+  'settings.driverNotAssigned': 'වාහනයකට පවරා නැත',
+  'settings.currentDriver': 'වත්මන් රියදුරු',
+  'settings.noCurrentDriver': 'රියදුරු පැතිකඩයක් නැත',
+  'settings.currentDriverHelp': 'නව දෛනික සටහන් සහ තැන්පතු මෙම රියදුරුට සටහන් වේ. මෙය මාරු කිරීමෙන් පැරණි මුදල් නොමාරු වේ.',
+  'settings.driverAlreadyAssigned': 'එම රියදුරු දැනටමත් වෙනත් සක්‍රීය වාහනයකට පවරා ඇත.',
+  'settings.currentDriverSaved': 'වත්මන් රියදුරු සුරකින ලදී.',
+  'settings.legacyDriverName': 'රියදුරු නම (පැරණි, පැතිකඩයක් නැත)',
+  'txn.driverPaidByHelp': 'ආපසු ගෙවිය යුතු අලුත්වැඩියා මුදල මෙම රියදුරුට අයිතිය.',
   'settings.saveOpeningBalance': 'ආරම්භක ශේෂය සුරකින්න',
 
 }

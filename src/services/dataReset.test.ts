@@ -20,6 +20,12 @@ describe('data reset helpers', () => {
     ])
   })
 
+  it('keeps driver profiles (settings-like, like vehicles/accounts)', () => {
+    expect(RESET_COLLECTIONS).not.toContain('drivers')
+    expect(RESET_COLLECTIONS).not.toContain('vehicles')
+    expect(RESET_COLLECTIONS).not.toContain('accounts')
+  })
+
   it('empty counts total zero and totals add up', () => {
     expect(totalResetCounts(emptyResetCounts())).toBe(0)
     expect(

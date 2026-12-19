@@ -14,6 +14,7 @@ export type AppErrorCode =
   | 'offset_exceeds_owed'
   | 'settlement_exceeds_owed'
   | 'deposit_exceeds_held'
+  | 'driver_already_assigned'
   | 'unknown'
 
 export class AppError extends Error {

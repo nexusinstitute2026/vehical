@@ -1017,7 +1017,7 @@ export const en = {
   'settings.resetHelp':
     'Start fresh before importing the sheet again. This removes every daily entry, income and expense record, loan, reminder and data check. Records are soft-deleted and the removal is written in the audit log.',
   'settings.resetKeep':
-    'Kept: vehicles, accounts, categories, rates, users, settings and the audit log.',
+    'Kept: vehicles, driver profiles, accounts, categories, rates, users, settings and the audit log.',
   'settings.resetCountLogs': 'Daily entries',
   'settings.resetCountTransactions': 'Income & expense records',
   'settings.resetCountLoans': 'Loans',
@@ -1032,7 +1032,7 @@ export const en = {
   'settings.resetNothing': 'There is no old business data to remove.',
   'settings.resetConfirmTitle': 'Remove {total} records?',
   'settings.resetConfirmBody':
-    'All daily entries, income and expense records, loans, reminders and data checks will be removed. Vehicles, accounts, categories, rates, users and settings stay. This is recorded in the audit log. After this, import the sheet from Settings → Import data.',
+    'All daily entries, income and expense records, loans, reminders and data checks will be removed. Vehicles, driver profiles, accounts, categories, rates, users and settings stay. This is recorded in the audit log. After this, import the sheet from Settings → Import data.',
   'settings.resetTypeLabel': 'Type REMOVE to confirm',
   'settings.resetRemoving': 'Removing… {done} of {total}',
   'settings.resetDone':
@@ -1066,6 +1066,29 @@ export const en = {
     'Real balance at the start of that date, before that day’s records. Records from that date are added on top. Take a backup first and check the real bank/cash amount.',
   'settings.openingBalanceSaved': 'Opening balance saved.',
   'settings.openingBalanceInvalid': 'Enter both the opening balance and its date, or leave both empty.',
+
+  // Driver Profiles
+  'settings.drivers': 'Drivers',
+  'settings.driversHelp': 'One profile per driver. Deposits, unpaid rent and repair money stay with the driver, even when the vehicle driver changes.',
+  'settings.addDriver': 'Add driver',
+  'settings.editDriver': 'Edit driver',
+  'settings.noDrivers': 'No driver profiles yet. Add the first driver above.',
+  'settings.driverPhoneLabel': 'Phone (WhatsApp)',
+  'settings.driverNotes': 'Notes (optional)',
+  'settings.driverDepositTarget': 'Deposit target for this driver (LKR)',
+  'settings.driverDepositTargetHelp': 'If set, this wins over the vehicle deposit target. Leave empty to use the vehicle target.',
+  'settings.driverSaved': 'Driver profile saved.',
+  'settings.driverError': 'The driver profile could not be saved.',
+  'settings.driverNameRequired': 'Enter the driver name.',
+  'settings.driverAssignedTo': 'Driving: {vehicles}',
+  'settings.driverNotAssigned': 'Not assigned to a vehicle',
+  'settings.currentDriver': 'Current driver',
+  'settings.noCurrentDriver': 'No driver profile',
+  'settings.currentDriverHelp': 'New daily entries and deposits are stamped with this driver. Changing it does not move old money.',
+  'settings.driverAlreadyAssigned': 'That driver is already assigned to another active vehicle.',
+  'settings.currentDriverSaved': 'Current driver saved.',
+  'settings.legacyDriverName': 'Driver name (old, no profile)',
+  'txn.driverPaidByHelp': 'The repair money owed back belongs to this driver.',
   'settings.saveOpeningBalance': 'Save opening balance',
 } as const
 

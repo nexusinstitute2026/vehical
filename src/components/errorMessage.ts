@@ -34,6 +34,8 @@ export function errorMessageKey(reason: unknown, fallback: MessageKey = 'error.u
       return 'driverAccount.settlementExceedsOwed'
     case 'deposit_exceeds_held':
       return 'driverAccount.depositExceedsHeld'
+    case 'driver_already_assigned':
+      return 'settings.driverAlreadyAssigned'
     default:
       return fallback
   }

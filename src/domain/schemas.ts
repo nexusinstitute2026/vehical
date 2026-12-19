@@ -337,9 +337,20 @@ export const driverEntryInputSchema = z
 
 export type DriverEntryInput = z.infer<typeof driverEntryInputSchema>
 
+export const driverInputSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  phone: z.string().trim().max(20).regex(/^[+0-9\s()-]*$/, 'Digits, spaces and an optional leading + only').optional().default(''),
+  notes: z.string().max(2000).optional().default(''),
+  securityDepositTargetLkr: z.number().min(0).max(100_000_000).nullable().optional(),
+  isActive: z.boolean().optional().default(true),
+})
+
+export type DriverProfileInput = z.infer<typeof driverInputSchema>
+
 export const vehicleInputSchema = z.object({
   plateNumber: z.string().trim().min(2).max(20),
   accountId: z.string().min(1),
+  currentDriverId: z.string().trim().min(1).max(128).nullable().optional(),
   driverName: z.string().trim().max(80),
   // Phase 11 WhatsApp number; light validation only (see normalizeDriverPhone).
   driverPhone: z

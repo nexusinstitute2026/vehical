@@ -27,8 +27,11 @@ import {
   updateAccountOpeningBalance,
   setVehicleActive,
   updateVehicleDepositTarget,
+  updateVehicleDriver,
   updateVehicleDriverPhone,
 } from '@/services/catalog'
+import { listDrivers } from '@/services/drivers'
+import { DriversSection } from './DriversSection'
 import {
   getPreferences,
   getRates,
@@ -56,6 +59,7 @@ import {
   type AuditLog,
   type FleetRates,
   type RateHistoryEntry,
+  type DriverProfile,
   type Role,
   type Vehicle,
 } from '@/types/models'
@@ -72,6 +76,7 @@ const ROLES: Role[] = ['admin', 'manager', 'driver']
 const ACCOUNT_TYPES: AccountType[] = ['vehicle', 'loan', 'investment', 'cash']
 const EMPTY_ACCOUNTS: Account[] = []
 const EMPTY_VEHICLES: Vehicle[] = []
+const EMPTY_DRIVERS: DriverProfile[] = []
 const EMPTY_USERS: AppUser[] = []
 const EMPTY_HISTORY: RateHistoryEntry[] = []
 const EMPTY_AUDIT: AuditLog[] = []
@@ -713,14 +718,20 @@ function VehiclesSection() {
   const { t } = useI18n()
   const profile = useProfile()
   const query = useAsyncData(async () => {
-    const [vehicles, accounts] = await Promise.all([listVehicles(true), listAccounts(true)])
-    return { vehicles, accounts }
+    const [vehicles, accounts, drivers] = await Promise.all([
+      listVehicles(true),
+      listAccounts(true),
+      listDrivers(true),
+    ])
+    return { vehicles, accounts, drivers }
   }, [])
   const vehicles: Vehicle[] = query.data?.vehicles ?? EMPTY_VEHICLES
   const accounts: Account[] = query.data?.accounts ?? EMPTY_ACCOUNTS
+  const drivers: DriverProfile[] = query.data?.drivers ?? EMPTY_DRIVERS
 
   const [plateNumber, setPlateNumber] = useState('')
   const [accountId, setAccountId] = useState('')
+  const [currentDriverId, setCurrentDriverId] = useState('')
   const [driverName, setDriverName] = useState('')
   const [driverPhone, setDriverPhone] = useState('')
   const [depositTarget, setDepositTarget] = useState('')
@@ -739,11 +750,13 @@ function VehiclesSection() {
   async function onSubmit(event: FormEvent) {
     event.preventDefault()
     setBanner(null)
+    const chosenDriver = drivers.find((driver) => driver.id === currentDriverId)
     const parsed = vehicleInputSchema.safeParse({
       plateNumber: plateNumber.trim(),
       accountId: selectedAccountId,
-      driverName: driverName.trim(),
-      driverPhone: driverPhone.trim(),
+      currentDriverId: chosenDriver?.id ?? null,
+      driverName: chosenDriver ? chosenDriver.name : driverName.trim(),
+      driverPhone: chosenDriver ? chosenDriver.phone : driverPhone.trim(),
       securityDepositTargetLkr:
         depositTarget.trim() === '' ? null : parseNumberInput(depositTarget),
     })
@@ -772,6 +785,7 @@ function VehiclesSection() {
     try {
       await createVehicle({ ...parsed.data, actorUid: profile.uid })
       setPlateNumber('')
+      setCurrentDriverId('')
       setDriverName('')
       setDriverPhone('')
       setDepositTarget('')
@@ -852,7 +866,26 @@ function VehiclesSection() {
     }
   }
 
+  async function saveCurrentDriver(vehicle: Vehicle, driverId: string) {
+    setBanner(null)
+    setBusyId(vehicle.id)
+    try {
+      const driver = drivers.find((row) => row.id === driverId) ?? null
+      await updateVehicleDriver(
+        vehicle.id,
+        driver ? { id: driver.id, name: driver.name, phone: driver.phone } : null,
+      )
+      setBanner({ tone: 'success', text: t('settings.currentDriverSaved') })
+      query.reload()
+    } catch (reason) {
+      setBanner({ tone: 'error', text: errorText(t, reason, 'settings.vehicleError') })
+    } finally {
+      setBusyId(null)
+    }
+  }
+
   const accountNames = new Map(accounts.map((account) => [account.id, account.name]))
+  const driverNames = new Map(drivers.map((driver) => [driver.id, driver.name]))
   const initialLoading = query.loading && !query.data
 
   return (
@@ -877,7 +910,7 @@ function VehiclesSection() {
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-ink-900">{vehicle.plateNumber}</p>
                     <p className="text-xs text-ink-500">
-                      {vehicle.driverName || '—'} · {t('settings.vehicleAccount')}:{' '}
+                      {(vehicle.currentDriverId && driverNames.get(vehicle.currentDriverId)) || vehicle.driverName || '—'} · {t('settings.vehicleAccount')}:{' '}
                       {accountNames.get(vehicle.accountId) ?? vehicle.accountId}
                     </p>
                   </div>
@@ -886,6 +919,35 @@ function VehiclesSection() {
                     busy={busyId === vehicle.id}
                     onClick={() => void toggle(vehicle)}
                   />
+                </div>
+                <div className="mt-3">
+                  <label className="label text-xs" htmlFor={`vehicle-driver-${vehicle.id}`}>
+                    {t('settings.currentDriver')}
+                  </label>
+                  <select
+                    id={`vehicle-driver-${vehicle.id}`}
+                    className="input"
+                    value={vehicle.currentDriverId ?? ''}
+                    disabled={busyId === vehicle.id}
+                    onChange={(event) => void saveCurrentDriver(vehicle, event.target.value)}
+                  >
+                    <option value="">{t('settings.noCurrentDriver')}</option>
+                    {drivers
+                      .filter(
+                        (driver) =>
+                          driver.isActive !== false ||
+                          driver.id === vehicle.currentDriverId,
+                      )
+                      .map((driver) => (
+                        <option key={driver.id} value={driver.id}>
+                          {driver.name}
+                          {driver.isActive === false ? ` (${t('settings.inactive')})` : ''}
+                        </option>
+                      ))}
+                  </select>
+                  <p className="mt-1 text-xs text-ink-500">
+                    {t('settings.currentDriverHelp')}
+                  </p>
                 </div>
                 <div className="mt-3 flex flex-wrap items-end gap-2">
                   <div className="min-w-0 flex-1 basis-52">
@@ -1006,8 +1068,28 @@ function VehiclesSection() {
               <FieldError message={errors.accountId} />
             </div>
             <div>
+              <label className="label text-xs" htmlFor="vehicle-current-driver">
+                {t('settings.currentDriver')}
+              </label>
+              <select
+                id="vehicle-current-driver"
+                className="input"
+                value={currentDriverId}
+                onChange={(event) => setCurrentDriverId(event.target.value)}
+              >
+                <option value="">{t('settings.noCurrentDriver')}</option>
+                {drivers
+                  .filter((driver) => driver.isActive !== false)
+                  .map((driver) => (
+                    <option key={driver.id} value={driver.id}>
+                      {driver.name}
+                    </option>
+                  ))}
+              </select>
+            </div>
+            <div>
               <label className="label text-xs" htmlFor="vehicle-driver">
-                {t('settings.driverName')}
+                {t('settings.legacyDriverName')}
               </label>
               <input
                 id="vehicle-driver"
@@ -1769,6 +1851,7 @@ const ImportPage = lazy(() =>
 
 type SettingsTab =
   | 'vehicles'
+  | 'drivers'
   | 'accounts'
   | 'categories'
   | 'rates'
@@ -1779,6 +1862,7 @@ type SettingsTab =
 /** Settings tabs (Phase 6, spec 5.7). Import lives inside Settings (admin). */
 const TABS: { id: SettingsTab; label: MessageKey }[] = [
   { id: 'vehicles', label: 'settings.vehicles' },
+  { id: 'drivers', label: 'settings.drivers' },
   { id: 'accounts', label: 'settings.accounts' },
   { id: 'categories', label: 'settings.categories' },
   { id: 'rates', label: 'settings.rates' },
@@ -1838,6 +1922,11 @@ export function SettingsPage() {
         className="min-w-0 space-y-5"
       >
         {tab === 'vehicles' && <VehiclesSection />}
+        {tab === 'drivers' && (
+          <DriversSection
+            card={(props) => <SettingsCard {...props}>{props.children}</SettingsCard>}
+          />
+        )}
         {tab === 'accounts' && <AccountsSection />}
         {tab === 'categories' && <CategoriesSection />}
         {tab === 'rates' && <RatesSection />}

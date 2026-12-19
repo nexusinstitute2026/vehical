@@ -81,6 +81,13 @@ service cloud.firestore {
         && (cash == null ? 0 : cash) + (offset == null ? 0 : offset) <= data.vehicleRentLkr + 0.01;
     }
 
+    // Driver Profiles: optional id reference. Absent/null = none/legacy;
+    // when present a short id string.
+    function optId(value) {
+      return value == null
+        || (value is string && value.size() > 0 && value.size() <= 128);
+    }
+
     function logShape(data) {
       return data.businessDate is string
         && isBusinessDate(data.businessDate)
@@ -479,6 +486,7 @@ service cloud.firestore {
         && (phone == null
             || (phone is string && phone.size() <= 20
                 && phone.matches('^[+0-9 ()-]*$')))
+        && optId(data.get('currentDriverId', null))
         && (data.get('securityDepositTargetLkr', null) == null
             || (data.get('securityDepositTargetLkr', null) is number
                 && data.get('securityDepositTargetLkr', null) >= 0
@@ -489,6 +497,39 @@ service cloud.firestore {
     match /vehicles/{vehicleId} {
       allow read: if isActive();
       allow create, update: if isAdmin() && vehicleShape(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // Driver Profiles (Plan v2 Phase 1): one profile per person. Manager
+    // reads, admin writes; the driver role gets no access, so the deposit
+    // target on the profile is never visible to a driver login.
+    function driverProfileShape(data) {
+      let phone = data.get('phone', '');
+      let target = data.get('securityDepositTargetLkr', null);
+      return data.name is string
+        && data.name.size() > 0
+        && data.name.size() <= 80
+        && phone is string
+        && phone.size() <= 20
+        && phone.matches('^[+0-9 ()-]*$')
+        && data.get('notes', '') is string
+        && data.get('notes', '').size() <= 2000
+        && (target == null
+            || (target is number && target >= 0 && target <= 100000000))
+        && data.get('isActive', true) is bool
+        && data.createdBy is string
+        && data.createdBy.size() > 0;
+    }
+
+    match /drivers/{driverId} {
+      allow get, list: if isManager();
+      allow create: if isAdmin()
+        && driverProfileShape(request.resource.data)
+        && request.resource.data.deletedAt == null
+        && noResetMarkerOnCreate(request.resource.data);
+      allow update: if resetMarkerAdminOnly()
+        && isAdmin()
+        && driverProfileShape(request.resource.data);
       allow delete: if isAdmin();
     }
 

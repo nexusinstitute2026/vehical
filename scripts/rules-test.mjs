@@ -243,6 +243,21 @@ function driverEntryData(overrides = {}) {
   }
 }
 
+function driverProfileData(overrides = {}) {
+  return {
+    name: 'Nimal Perera',
+    phone: '0771234567',
+    notes: '',
+    securityDepositTargetLkr: 40000,
+    isActive: true,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    createdBy: 'unset',
+    deletedAt: null,
+    ...overrides,
+  }
+}
+
 function reminderData(overrides = {}) {
   return {
     type: 'insurance',
@@ -1114,6 +1129,71 @@ async function main() {
   )
   await denied('driver update a driver entry', () =>
     updateDoc(doc(driver.db, 'driverAccountEntries', entryId), { amountLkr: 1 }),
+  )
+
+  // Driver Profiles Phase 1: manager reads, admin writes, driver denied.
+  const profileId = `driver_profile_${RUN}`
+  await denied('manager create driver profile (admin write only)', () =>
+    setDoc(doc(manager.db, 'drivers', profileId), driverProfileData({ createdBy: managerUid })),
+  )
+  await allowed('admin create driver profile', () =>
+    setDoc(doc(admin.db, 'drivers', profileId), driverProfileData({ createdBy: adminUid })),
+  )
+  await allowed('manager get driver profile', () =>
+    getDoc(doc(manager.db, 'drivers', profileId)),
+  )
+  await allowed('manager list driver profiles', () =>
+    getDocs(query(collection(manager.db, 'drivers'))),
+  )
+  await denied('manager update driver profile (admin write only)', () =>
+    updateDoc(doc(manager.db, 'drivers', profileId), { isActive: false }),
+  )
+  await allowed('admin deactivate driver profile', () =>
+    updateDoc(doc(admin.db, 'drivers', profileId), { isActive: false }),
+  )
+  await allowed('admin reactivate driver profile', () =>
+    updateDoc(doc(admin.db, 'drivers', profileId), { isActive: true }),
+  )
+  await denied('admin driver profile without name', () =>
+    setDoc(doc(admin.db, 'drivers', `bad_profile_${RUN}`), driverProfileData({ createdBy: adminUid, name: '' })),
+  )
+  await denied('admin driver profile with bad phone', () =>
+    setDoc(doc(admin.db, 'drivers', `bad_phone_${RUN}`), driverProfileData({ createdBy: adminUid, phone: 'call-me' })),
+  )
+  await denied('admin driver profile with negative target', () =>
+    setDoc(doc(admin.db, 'drivers', `bad_target_${RUN}`), driverProfileData({ createdBy: adminUid, securityDepositTargetLkr: -1 })),
+  )
+  await denied('manager cannot hard-delete a driver profile', () =>
+    deleteDoc(doc(manager.db, 'drivers', profileId)),
+  )
+  await denied('driver get a driver profile', () =>
+    getDoc(doc(driver.db, 'drivers', profileId)),
+  )
+  await denied('driver list driver profiles', () =>
+    getDocs(query(collection(driver.db, 'drivers'))),
+  )
+  await denied('driver create a driver profile', () =>
+    setDoc(doc(driver.db, 'drivers', `driver_profile_hack_${RUN}`), driverProfileData({ createdBy: driverUid })),
+  )
+  await denied('driver update a driver profile', () =>
+    updateDoc(doc(driver.db, 'drivers', profileId), { name: 'Hacked' }),
+  )
+  await denied('anon get a driver profile', () =>
+    getDoc(doc(anon.db, 'drivers', profileId)),
+  )
+
+  // Vehicle assignment: currentDriverId shape on vehicles.
+  await allowed('admin assign current driver to vehicle', () =>
+    updateDoc(doc(admin.db, 'vehicles', 'KE0595'), { currentDriverId: profileId }),
+  )
+  await denied('manager assign current driver to vehicle (admin only)', () =>
+    updateDoc(doc(manager.db, 'vehicles', 'KE0595'), { currentDriverId: null }),
+  )
+  await denied('admin assign invalid currentDriverId type', () =>
+    updateDoc(doc(admin.db, 'vehicles', 'KE0595'), { currentDriverId: 12345 }),
+  )
+  await allowed('admin clear current driver from vehicle', () =>
+    updateDoc(doc(admin.db, 'vehicles', 'KE0595'), { currentDriverId: null }),
   )
 
   // Phase 9: reminders are admin/manager only; drivers never see them.

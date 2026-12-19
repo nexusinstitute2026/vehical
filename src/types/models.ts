@@ -47,6 +47,9 @@ export interface Vehicle {
   id: string
   plateNumber: string
   accountId: string
+  /** Driver Profiles: profile currently assigned; absent/null = none/legacy. */
+  currentDriverId?: string | null
+  /** Legacy display fallback, kept in sync from the assigned profile. */
   driverName: string
   /**
    * Phase 11: driver's WhatsApp number as typed in Settings (e.g.
@@ -56,6 +59,22 @@ export interface Vehicle {
    */
   driverPhone?: string | null
   /** Phase 3 security-deposit target; absent/null = no target set. */
+  securityDepositTargetLkr?: number | null
+  isActive: boolean
+}
+
+/**
+ * Driver profile (collection `drivers`, manager read / admin write only). A person, not a
+ * vehicle: deposits/arrears/repair money are stamped with this id so a driver
+ * change on one vehicle never mixes two people's balances. Settings-like:
+ * kept by Remove-old-data reset, included in Backup.
+ */
+export interface DriverProfile extends BaseDoc {
+  id: string
+  name: string
+  phone: string
+  notes: string
+  /** Per-driver deposit target; when set it wins over the vehicle target. */
   securityDepositTargetLkr?: number | null
   isActive: boolean
 }
@@ -181,7 +200,7 @@ export interface Transaction extends BaseDoc {
 }
 
 /**
- * Phase 8 loan (collection `loans`, admin/manager only). How much is still
+ * Phase 8 loan (collection `loans`, manager read / admin write only). How much is still
  * owed is always calculated from linked repayment transactions, never stored.
  */
 export type LoanRepaymentType = 'fixed' | 'flexible' | 'one_time'
@@ -223,7 +242,7 @@ export type DriverAccountEntryKind =
 
 /**
  * Phase 3 driver-account entry (collection `driverAccountEntries`,
- * admin/manager only). Only events not already represented by a log or
+ * manager read / admin write only). Only events not already represented by a log or
  * transaction live here — a driver-paid repair is NEVER duplicated as an
  * entry. Cash is computed from the entry directly (no linked transaction),
  * so profit totals are never touched. Amount is always > 0; the kind
@@ -252,7 +271,7 @@ export type ReminderType =
 export type ReminderRepeatUnit = 'days' | 'months' | 'years' | 'km'
 
 /**
- * Phase 9 reminder (collection `reminders`, admin/manager only). A reminder
+ * Phase 9 reminder (collection `reminders`, manager read / admin write only). A reminder
  * is due by date and/or by odometer km (service is usually one or the
  * other). Done on a repeating reminder advances the due date or the due
  * odometer; Done on a one-off sets completedAt. Snoozing stores
