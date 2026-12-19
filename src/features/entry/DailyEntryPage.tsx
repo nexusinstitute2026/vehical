@@ -9,7 +9,7 @@ import { EMPTY_PROOF, type ProofValue } from '@/components/proof'
 import { errorMessageKey } from '@/components/errorMessage'
 import { useAsyncData } from '@/hooks/useAsync'
 import { useConnectionStatus } from '@/hooks/useConnectionStatus'
-import { calculateDriverEconomics, DEFAULT_RATES, resolveDayKm } from '@/domain/calc'
+import { calculateDriverEconomics, DEFAULT_DAILY_RENT_LKR, DEFAULT_RATES, resolveDayKm } from '@/domain/calc'
 import { fieldErrors, parseNumberInput, vehicleLogInputSchema } from '@/domain/schemas'
 import { addDays, formatBusinessDate, isBusinessDate, todayBusinessDate } from '@/lib/dates'
 import { formatKm, formatLiters, formatLkr, formatNumber } from '@/lib/format'
@@ -72,7 +72,7 @@ function DailyEntryForm({
   log: VehicleLog | null
   vehicles: Vehicle[]
   drivers: DriverProfile[]
-  rates: RateSnapshot
+  rates: RateSnapshot & { defaultDailyRentLkr?: number }
   onReloadLog: () => void
   /** Prefilled date from a Daily Income "Not entered" row (Phase 3). */
   initialDate?: string | null
@@ -121,7 +121,10 @@ function DailyEntryForm({
       rentRef.current?.select()
     }
   }, [focusAmount])
-  const [rentInput, setRentInput] = useState(() => (log ? String(log.vehicleRentLkr) : ''))
+  const defaultDailyRent = rates.defaultDailyRentLkr ?? DEFAULT_DAILY_RENT_LKR
+  const [rentInput, setRentInput] = useState(() =>
+    log ? String(log.vehicleRentLkr) : String(defaultDailyRent),
+  )
   const [odometerInput, setOdometerInput] = useState(() =>
     log && log.odometerReading !== null ? String(log.odometerReading) : '',
   )
@@ -139,6 +142,7 @@ function DailyEntryForm({
     if (offset > 0 && cash > 0) return 'split'
     if (offset > 0 && offset >= log.vehicleRentLkr) return 'deduct'
     if (offset > 0) return 'split'
+    if (cash > 0 && cash < log.vehicleRentLkr) return 'split'
     if (cash === 0 && log.vehicleRentLkr > 0) return 'not_paid'
     return 'cash'
   })
@@ -338,7 +342,7 @@ function DailyEntryForm({
           onReloadLog()
         }
       } else if (isDriver) {
-        setRentInput('')
+        setRentInput(String(defaultDailyRent))
         setOdometerInput('')
         setManualEnabled(false)
         setManualKmInput('')
@@ -347,7 +351,7 @@ function DailyEntryForm({
         setStatus('received')
         setBusinessDate(today)
       } else {
-        setRentInput('')
+        setRentInput(String(defaultDailyRent))
         setOdometerInput('')
         setManualEnabled(false)
         setManualKmInput('')
