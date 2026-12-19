@@ -566,3 +566,61 @@ export function forUnassigned<
     legacyVehicleAccountId: vehicleAccountId ?? null,
   })
 }
+
+export interface UnpaidRentDay {
+  logId: string
+  businessDate: string
+  vehicleId: string
+  rentLkr: number
+  cashReceivedLkr: number
+  offsetLkr: number
+  owedLkr: number
+}
+
+/**
+ * Returns live vehicle logs that still have unpaid rent (receivable > 0),
+ * sorted oldest first so extra cash paid today can be applied to the oldest
+ * arrears first.
+ */
+export function listUnpaidRentDays(
+  logs: readonly RentLogLike[],
+  excludeLogId?: string | null,
+): UnpaidRentDay[] {
+  const out: UnpaidRentDay[] = []
+  for (const log of logs) {
+    if (!log || log.deletedAt || !log.id) continue
+    if (excludeLogId && log.id === excludeLogId) continue
+    const owed = rentReceivable(log)
+    if (owed <= 0.009) continue
+    out.push({
+      logId: log.id,
+      businessDate: log.businessDate ?? '',
+      vehicleId: log.vehicleId ?? '',
+      rentLkr: round2(amount(log.vehicleRentLkr)),
+      cashReceivedLkr: round2(rentCashReceived(log)),
+      offsetLkr: round2(rentOffset(log)),
+      owedLkr: round2(owed),
+    })
+  }
+  return out.sort(
+    (a, b) => a.businessDate.localeCompare(b.businessDate) || a.logId.localeCompare(b.logId),
+  )
+}
+
+/** Suggests an oldest-first allocation of extra cash received across unpaid days. */
+export function suggestExtraRentAllocation(
+  unpaidDays: readonly UnpaidRentDay[],
+  extraAmountLkr: number,
+): Record<string, number> {
+  let remaining = round2(Math.max(0, extraAmountLkr))
+  const out: Record<string, number> = {}
+  for (const day of unpaidDays) {
+    if (remaining <= 0.009) break
+    const apply = round2(Math.min(day.owedLkr, remaining))
+    if (apply > 0) {
+      out[day.logId] = apply
+      remaining = round2(remaining - apply)
+    }
+  }
+  return out
+}

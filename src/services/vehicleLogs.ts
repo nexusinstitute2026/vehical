@@ -611,3 +611,81 @@ export async function listLogsForVehicle(
 
 export type { Transaction, VehicleLog }
 export { serverNow }
+
+export interface ExtraRentAllocation {
+  logId: string
+  amountLkr: number
+}
+
+/**
+ * Applies extra cash received today (above today's daily rent) toward one or
+ * more earlier unpaid vehicle logs. Updates each log's `rentCashReceivedLkr`
+ * and its linked rent transaction's `cashImpactLkr` atomically so arrears drop
+ * and cash balance rises without touching the driver's security deposit or
+ * double-counting income. Admin/manager only.
+ */
+export async function applyExtraRentPayments(
+  allocations: readonly ExtraRentAllocation[],
+  actorUid: string,
+  sourceBusinessDate: string,
+): Promise<number> {
+  const valid = allocations.filter((a) => a.logId && Number.isFinite(a.amountLkr) && a.amountLkr > 0.009)
+  if (valid.length === 0) return 0
+
+  const db = getDb()
+  const batch = writeBatch(db)
+  let totalApplied = 0
+  const appliedDetails: { logId: string; businessDate: string; addedLkr: number; newCashLkr: number }[] = []
+
+  for (const item of valid) {
+    const logRef = doc(db, LOGS, item.logId)
+    const snap = await getDoc(logRef)
+    if (!snap.exists()) continue
+    const log = mapLog(snap.id, snap.data())
+    if (log.deletedAt) continue
+
+    const oldCash = log.rentCashReceivedLkr ?? (log.status === 'received' ? log.vehicleRentLkr : 0)
+    const offset = log.rentOffsetLkr ?? 0
+    const maxAdd = round2(Math.max(0, log.vehicleRentLkr - oldCash - offset))
+    const add = round2(Math.min(item.amountLkr, maxAdd))
+    if (add <= 0.009) continue
+
+    const newCash = round2(oldCash + add)
+    const remaining = round2(Math.max(0, log.vehicleRentLkr - newCash - offset))
+    const nextStatus = remaining <= 0.009 ? 'received' : log.status
+
+    batch.update(logRef, {
+      rentCashReceivedLkr: newCash,
+      status: nextStatus,
+      updatedAt: serverTimestamp(),
+    })
+
+    if (log.linkedTransactionId) {
+      batch.update(doc(db, TXNS, log.linkedTransactionId), {
+        cashImpactLkr: newCash,
+        updatedAt: serverTimestamp(),
+      })
+    }
+
+    totalApplied = round2(totalApplied + add)
+    appliedDetails.push({
+      logId: log.id,
+      businessDate: log.businessDate,
+      addedLkr: add,
+      newCashLkr: newCash,
+    })
+  }
+
+  if (appliedDetails.length === 0) return 0
+  await batch.commit()
+
+  await writeAudit({
+    actorUid,
+    action: 'vehicleLog.applyExtraRent',
+    collection: LOGS,
+    docId: sourceBusinessDate,
+    before: null,
+    after: { totalApplied, appliedDetails },
+  })
+  return totalApplied
+}

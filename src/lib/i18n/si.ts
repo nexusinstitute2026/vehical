@@ -1349,4 +1349,12 @@ export const si: Record<MessageKey, string> = {
   'driver.cashPaidHelp': 'සම්පූර්ණ දෛනික කුලිය ගෙව්වා නම් හිස්ව තබන්න. අඩුවෙන් ගෙව්වා නම් ගෙවූ ගාණ දාන්න — ඉතිරි ගාණ හිඟ ලෙස සටහන් වේ.',
   'driver.cashPaidInvalid': '0 සහ දෛනික කුලිය අතර මුදලක් ඇතුළත් කරන්න.',
   'driver.balanceOwed': 'ඉතිරි හිඟ මුදල: {amount}',
+  'entry.extraReceivedTitle': 'වැඩිපුර ලැබුණු මුදල: {amount}',
+  'entry.extraReceivedHelp':
+    'මෙම වැඩිපුර මුදල කුමන පැරණි හිඟ දවසකින්/දවස්වලින් අඩු කරන්නද කියලා තෝරන්න. මෙය රියදුරුගේ deposit එකට එකතු වන්නේ නැහැ.',
+  'entry.extraReceivedNone': 'මෙම වාහනයට පැරණි හිඟ දවස් නැහැ.',
+  'entry.extraReceivedOwed': 'හිඟ {amount}',
+  'entry.extraReceivedRemaining': 'තවමත් වෙන් නොකළ මුදල: {amount}',
+  'entry.extraAppliedDone': 'පැරණි හිඟ දවස්වලට {amount} ක් අඩු කළා.',
+  'entry.extraDriverNote': 'පැරණි හිඟ දවස් සඳහා වැඩිපුර {amount}: {days}. Admin/Manager confirm කරන්න.',
 }

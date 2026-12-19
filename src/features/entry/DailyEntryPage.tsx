@@ -10,6 +10,7 @@ import { errorMessageKey } from '@/components/errorMessage'
 import { useAsyncData } from '@/hooks/useAsync'
 import { useConnectionStatus } from '@/hooks/useConnectionStatus'
 import { calculateDriverEconomics, DEFAULT_DAILY_RENT_LKR, DEFAULT_RATES, resolveDayKm } from '@/domain/calc'
+import { listUnpaidRentDays, suggestExtraRentAllocation } from '@/domain/driverAccount'
 import { fieldErrors, parseNumberInput, vehicleLogInputSchema } from '@/domain/schemas'
 import { addDays, formatBusinessDate, isBusinessDate, todayBusinessDate } from '@/lib/dates'
 import { formatKm, formatLiters, formatLkr, formatNumber } from '@/lib/format'
@@ -21,9 +22,11 @@ import { driverStatus, pickerDrivers } from '@/domain/entityStatus'
 import { DriverEntryPage } from '@/features/driver/DriverEntryPage'
 import { getRates } from '@/services/settings'
 import {
+  applyExtraRentPayments,
   findLogForDate,
   getPreviousOdometer,
   getVehicleLog,
+  listLogsForVehicle,
   saveVehicleLog,
 } from '@/services/vehicleLogs'
 import {
@@ -152,6 +155,8 @@ function DailyEntryForm({
   const [settlementDeductInput, setSettlementDeductInput] = useState(() =>
     log?.rentOffsetLkr != null ? String(log.rentOffsetLkr) : '',
   )
+  // Extra cash received above today's daily rent (e.g. driver paying yesterday's shortfall today).
+  const [extraAllocEdits, setExtraAllocEdits] = useState<Record<string, string> | null>(null)
   const [notes, setNotes] = useState(() => log?.notes ?? '')
   const [proof, setProof] = useState<ProofValue>(() =>
     log ? { url: log.proofUrl ?? null, path: log.proofStoragePath ?? null } : EMPTY_PROOF,
@@ -190,6 +195,17 @@ function DailyEntryForm({
 
   const duplicateId = isEdit ? null : (dupIdOverride ?? dupQuery.data)
 
+  const unpaidQuery = useAsyncData(async () => {
+    if (isDriver || !effectiveVehicleId) return []
+    try {
+      const logs = await listLogsForVehicle(effectiveVehicleId, { from: null, to: null })
+      return listUnpaidRentDays(logs, editId)
+    } catch {
+      return []
+    }
+  }, [isDriver, effectiveVehicleId, editId, lookupNonce])
+  const unpaidDays = unpaidQuery.data ?? []
+
   /* ---------- live calculations (domain only) ---------- */
   const odometer = parseNumberInput(odometerInput)
   const rentNumber = parseNumberInput(rentInput)
@@ -211,6 +227,30 @@ function DailyEntryForm({
       : (log?.driverId ?? selectedVehicle?.currentDriverId ?? null)
   const accountId =
     selectedVehicle?.accountId ?? (log && log.vehicleId === effectiveVehicleId ? log.accountId : '')
+
+  // Extra cash received above today's rent when Admin/Manager uses Split/Cash mode.
+  const cashEnteredForExtra =
+    !isDriver && (status === 'received' || status === 'pending') && settlementMode === 'split'
+      ? parseNumberInput(settlementCashInput)
+      : null
+  const deductEnteredForExtra =
+    !isDriver && settlementMode === 'split' ? (parseNumberInput(settlementDeductInput) ?? 0) : 0
+  const extraReceivedLkr =
+    rentNumber !== null &&
+    cashEnteredForExtra !== null &&
+    cashEnteredForExtra + deductEnteredForExtra > rentNumber + 0.01
+      ? Math.max(0, cashEnteredForExtra + deductEnteredForExtra - rentNumber)
+      : 0
+  const suggestedAlloc =
+    extraReceivedLkr > 0 ? suggestExtraRentAllocation(unpaidDays, extraReceivedLkr) : {}
+  const effectiveExtraAlloc: Record<string, string> =
+    extraAllocEdits ??
+    Object.fromEntries(Object.entries(suggestedAlloc).map(([k, v]) => [k, String(v)]))
+  const totalExtraAllocated = unpaidDays.reduce((sum, day) => {
+    const val = parseNumberInput(effectiveExtraAlloc[day.logId] ?? '')
+    return sum + (val && val > 0 ? Math.min(val, day.owedLkr) : 0)
+  }, 0)
+  const extraUnassignedLkr = Math.max(0, extraReceivedLkr - totalExtraAllocated)
 
   const resolutionMessage =
     resolution.error === 'odometer_lower'
@@ -271,13 +311,36 @@ function DailyEntryForm({
           return { rentCashReceivedLkr: 0, rentOffsetLkr: rent }
         case 'not_paid':
           return { rentCashReceivedLkr: 0, rentOffsetLkr: 0 }
-        case 'split':
+        case 'split': {
+          const rawCash = parseNumberInput(settlementCashInput) ?? 0
+          const rawDeduct = parseNumberInput(settlementDeductInput) ?? 0
+          // When cash exceeds today's rent, cap today's log at rent − deduct;
+          // the excess is applied to selected earlier unpaid days below.
+          const cappedCash =
+            rawCash + rawDeduct > rent + 0.01 && rawDeduct <= rent + 0.01
+              ? Math.max(0, rent - rawDeduct)
+              : rawCash
           return {
-            rentCashReceivedLkr: parseNumberInput(settlementCashInput) ?? 0,
-            rentOffsetLkr: parseNumberInput(settlementDeductInput) ?? 0,
+            rentCashReceivedLkr: cappedCash,
+            rentOffsetLkr: rawDeduct,
           }
+        }
       }
     })()
+    const extraToApply =
+      !isDriver &&
+      rent !== null &&
+      settlementMode === 'split' &&
+      (parseNumberInput(settlementCashInput) ?? 0) +
+        (parseNumberInput(settlementDeductInput) ?? 0) >
+        rent + 0.01
+        ? unpaidDays
+            .map((day) => {
+              const val = parseNumberInput(effectiveExtraAlloc[day.logId] ?? '')
+              return { logId: day.logId, amountLkr: val && val > 0 ? Math.min(val, day.owedLkr) : 0 }
+            })
+            .filter((item) => item.amountLkr > 0.009)
+        : []
     if (
       settlementAmounts.rentCashReceivedLkr !== undefined &&
       settlementAmounts.rentOffsetLkr !== undefined &&
@@ -320,11 +383,18 @@ function DailyEntryForm({
         { uid: profile.uid, allowManual: manualAllowed },
         { confirmImplausible },
       )
+      let extraAppliedTotal = 0
+      if (extraToApply.length > 0) {
+        extraAppliedTotal = await applyExtraRentPayments(extraToApply, profile.uid, businessDate)
+      }
       setPendingImplausible(false)
       setDupIdOverride(null)
 
       const lines = [result.queuedOffline ? t('entry.savedOffline') : t('entry.saved')]
       if (result.transactionId) lines.push(t('entry.savedLinked'))
+      if (extraAppliedTotal > 0) {
+        lines.push(t('entry.extraAppliedDone', { amount: formatLkr(extraAppliedTotal) }))
+      }
       if (result.recalculated) {
         lines.push(
           t('entry.recalcNotice', {
@@ -361,6 +431,7 @@ function DailyEntryForm({
         setSettlementMode('cash')
         setSettlementCashInput('')
         setSettlementDeductInput('')
+        setExtraAllocEdits(null)
       }
     } catch (reason) {
       const appError = toAppError(reason)
@@ -691,7 +762,10 @@ function DailyEntryForm({
                         placeholder="0"
                         value={settlementCashInput}
                         disabled={formDisabled}
-                        onChange={(event) => setSettlementCashInput(event.target.value)}
+                        onChange={(event) => {
+                          setSettlementCashInput(event.target.value)
+                          setExtraAllocEdits(null)
+                        }}
                       />
                     </div>
                     <div>
@@ -735,6 +809,67 @@ function DailyEntryForm({
                       </p>
                     ) : null
                   })()}
+                {extraReceivedLkr > 0 && (
+                  <div className="mt-3 space-y-2 rounded-xl border border-brand-200 bg-brand-50 p-3">
+                    <p className="text-sm font-semibold text-ink-900">
+                      {t('entry.extraReceivedTitle', { amount: formatLkr(extraReceivedLkr) })}
+                    </p>
+                    <p className="text-xs text-ink-700">{t('entry.extraReceivedHelp')}</p>
+                    {unpaidDays.length === 0 ? (
+                      <p className="text-xs text-ink-500">{t('entry.extraReceivedNone')}</p>
+                    ) : (
+                      <ul className="space-y-2">
+                        {unpaidDays.map((day) => {
+                          const valStr = effectiveExtraAlloc[day.logId] ?? ''
+                          const checked = (parseNumberInput(valStr) ?? 0) > 0
+                          return (
+                            <li
+                              key={day.logId}
+                              className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface px-3 py-2"
+                            >
+                              <input
+                                type="checkbox"
+                                className="h-4 w-4 accent-primary"
+                                checked={checked}
+                                onChange={(event) => {
+                                  const next = { ...effectiveExtraAlloc }
+                                  next[day.logId] = event.target.checked
+                                    ? String(Math.min(day.owedLkr, extraUnassignedLkr + (parseNumberInput(valStr) ?? 0)))
+                                    : ''
+                                  setExtraAllocEdits(next)
+                                }}
+                              />
+                              <span className="min-w-0 flex-1 text-xs font-medium text-ink-900">
+                                {formatBusinessDate(day.businessDate, locale)} ·{' '}
+                                <span className="tnum text-warning">
+                                  {t('entry.extraReceivedOwed', { amount: formatLkr(day.owedLkr) })}
+                                </span>
+                              </span>
+                              <input
+                                type="text"
+                                inputMode="decimal"
+                                className="input tnum min-h-9 w-28 text-sm"
+                                placeholder="0"
+                                value={valStr}
+                                onChange={(event) =>
+                                  setExtraAllocEdits({
+                                    ...effectiveExtraAlloc,
+                                    [day.logId]: event.target.value,
+                                  })
+                                }
+                              />
+                            </li>
+                          )
+                        })}
+                      </ul>
+                    )}
+                    {extraUnassignedLkr > 0.01 && (
+                      <p className="tnum text-xs font-medium text-warning">
+                        {t('entry.extraReceivedRemaining', { amount: formatLkr(extraUnassignedLkr) })}
+                      </p>
+                    )}
+                  </div>
+                )}
                 <FieldError message={errors.rentOffsetLkr} />
               </div>
             )}

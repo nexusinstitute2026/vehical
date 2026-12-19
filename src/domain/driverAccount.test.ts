@@ -614,3 +614,22 @@ describe('driverStatement source links (CRUD Phase 5)', () => {
     expect(rows.find((r) => r.entryId === 'e9')?.source).toBeNull()
   })
 })
+
+describe('listUnpaidRentDays and suggestExtraRentAllocation', () => {
+  it('lists only unpaid live logs sorted oldest first and allocates extra oldest-first', async () => {
+    const { listUnpaidRentDays, suggestExtraRentAllocation } = await import('@/domain/driverAccount')
+    const logs = [
+      { id: 'd3', businessDate: '2026-12-19', vehicleId: 'KE0595', status: 'received' as const, vehicleRentLkr: 6000, rentCashReceivedLkr: 4000, rentOffsetLkr: 0 },
+      { id: 'd1', businessDate: '2026-12-17', vehicleId: 'KE0595', status: 'received' as const, vehicleRentLkr: 6000, rentCashReceivedLkr: 5000, rentOffsetLkr: 0 },
+      { id: 'd2', businessDate: '2026-12-18', vehicleId: 'KE0595', status: 'received' as const, vehicleRentLkr: 6000, rentCashReceivedLkr: 6000, rentOffsetLkr: 0 },
+      { id: 'd0', businessDate: '2026-12-16', vehicleId: 'KE0595', status: 'pending' as const, vehicleRentLkr: 6000, rentCashReceivedLkr: 0, rentOffsetLkr: 0, deletedAt: new Date() },
+    ]
+    const unpaid = listUnpaidRentDays(logs, 'd_today')
+    expect(unpaid.map((d) => [d.logId, d.owedLkr])).toEqual([
+      ['d1', 1000],
+      ['d3', 2000],
+    ])
+    const alloc = suggestExtraRentAllocation(unpaid, 2500)
+    expect(alloc).toEqual({ d1: 1000, d3: 1500 })
+  })
+})

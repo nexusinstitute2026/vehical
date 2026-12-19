@@ -1344,6 +1344,14 @@ export const en = {
   'driver.cashPaidHelp': 'Leave empty if you paid the full daily rent. If you paid less today, enter what you paid — the balance is saved as owed.',
   'driver.cashPaidInvalid': 'Enter an amount between 0 and the daily rent.',
   'driver.balanceOwed': 'Balance still owed: {amount}',
+  'entry.extraReceivedTitle': 'Extra amount received: {amount}',
+  'entry.extraReceivedHelp':
+    'Choose which previous unpaid day(s) this extra cash should reduce. It is NOT added to the security deposit.',
+  'entry.extraReceivedNone': 'No previous unpaid days found for this vehicle.',
+  'entry.extraReceivedOwed': 'Owed {amount}',
+  'entry.extraReceivedRemaining': 'Unassigned extra: {amount}',
+  'entry.extraAppliedDone': 'Applied {amount} to earlier unpaid day(s).',
+  'entry.extraDriverNote': 'Extra {amount} for previous unpaid day(s): {days}. Admin/Manager should apply it.',
 } as const
 
 export type MessageKey = keyof typeof en

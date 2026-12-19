@@ -8,6 +8,7 @@ import { EMPTY_PROOF, type ProofValue } from '@/components/proof'
 import { EmptyState, ErrorState, InlineError, LoadingState } from '@/components/ui'
 import { errorMessageKey } from '@/components/errorMessage'
 import { DEFAULT_DAILY_RENT_LKR, resolveDayKm } from '@/domain/calc'
+import { listUnpaidRentDays, suggestExtraRentAllocation, type UnpaidRentDay } from '@/domain/driverAccount'
 import { parseNumberInput, vehicleLogInputSchema } from '@/domain/schemas'
 import { InstallGuide } from '@/features/driver/InstallGuide'
 import { useAsyncData } from '@/hooks/useAsync'
@@ -18,7 +19,7 @@ import { formatKm, formatLkr, formatNumber } from '@/lib/format'
 import { useI18n } from '@/lib/i18n'
 import { listVehicles } from '@/services/catalog'
 import { getRates } from '@/services/settings'
-import { findLogForDate, getPreviousOdometer, getVehicleLog, saveVehicleLog } from '@/services/vehicleLogs'
+import { findLogForDate, getPreviousOdometer, getVehicleLog, listLogsForVehicle, saveVehicleLog } from '@/services/vehicleLogs'
 import type { Vehicle, VehicleLog } from '@/types/models'
 
 const TWELVE_HOURS_MS = 12 * 60 * 60 * 1000
@@ -75,15 +76,17 @@ export function DriverEntryPage() {
         defaultDailyRent,
       }
     }
-    const [todayLog, yesterdayLog] = await Promise.all([
+    const [todayLog, yesterdayLog, allVehicleLogs] = await Promise.all([
       findLogForDate(vehicleId, today),
       findLogForDate(vehicleId, yesterday),
+      listLogsForVehicle(vehicleId, { from: null, to: null }).catch(() => [] as VehicleLog[]),
     ])
-    return { vehicle, todayLog, yesterdayLog, defaultDailyRent }
+    return { vehicle, todayLog, yesterdayLog, defaultDailyRent, allVehicleLogs }
   }, [vehicleId, today, yesterday])
 
   const vehicle = query.data?.vehicle ?? null
   const defaultDailyRent = query.data?.defaultDailyRent ?? DEFAULT_DAILY_RENT_LKR
+  const allVehicleLogs = query.data?.allVehicleLogs ?? []
   const logFor = (date: string): VehicleLog | null =>
     date === today ? (query.data?.todayLog ?? null) : (query.data?.yesterdayLog ?? null)
   const selectedLog = logFor(selectedDate)
@@ -253,6 +256,7 @@ export function DriverEntryPage() {
           vehicle={vehicle}
           editingLog={editingLog}
           defaultDailyRent={defaultDailyRent}
+          unpaidDays={listUnpaidRentDays(allVehicleLogs, editingLog?.id)}
           previousOdometer={prevQuery.data}
           previousLoading={prevQuery.loading}
           onSaved={(day) => {
@@ -277,6 +281,7 @@ function DriverDayForm({
   vehicle,
   editingLog,
   defaultDailyRent,
+  unpaidDays,
   previousOdometer,
   previousLoading,
   onSaved,
@@ -286,12 +291,13 @@ function DriverDayForm({
   vehicle: Vehicle
   editingLog: VehicleLog | null
   defaultDailyRent: number
+  unpaidDays: UnpaidRentDay[]
   previousOdometer: number | null
   previousLoading: boolean
   onSaved: (day: SavedDay) => void
   onDuplicate: () => void
 }) {
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
   const profile = useProfile()
   const connectionStatus = useConnectionStatus()
   const [amountInput, setAmountInput] = useState(() =>
@@ -302,6 +308,7 @@ function DriverDayForm({
       ? String(editingLog.rentCashReceivedLkr)
       : '',
   )
+  const [selectedExtraDays, setSelectedExtraDays] = useState<string[] | null>(null)
   const [odometerInput, setOdometerInput] = useState(() =>
     editingLog && editingLog.odometerReading !== null
       ? String(editingLog.odometerReading)
@@ -328,6 +335,12 @@ function DriverDayForm({
     parsedRent !== null && parsedCashPaid !== null
       ? Math.max(0, parsedRent - parsedCashPaid - existingOffset)
       : 0
+  const extraAmount =
+    maxCashAllowed !== null && parsedCashPaid !== null && parsedCashPaid > maxCashAllowed + 0.01
+      ? Math.max(0, parsedCashPaid - maxCashAllowed)
+      : 0
+  const suggestedExtra = extraAmount > 0 ? suggestExtraRentAllocation(unpaidDays, extraAmount) : {}
+  const activeExtraDayIds = selectedExtraDays ?? Object.keys(suggestedExtra)
   const resolution = resolveDayKm({
     odometerReading: odometer,
     previousOdometerReading: previousOdometer,
@@ -355,7 +368,7 @@ function DriverDayForm({
     if (
       amount !== null &&
       cashPaidInput.trim() !== '' &&
-      (cashPaid === null || cashPaid < 0 || cashPaid > maxCash + 0.01)
+      (cashPaid === null || cashPaid < 0)
     ) {
       nextErrors.cashPaid = t('driver.cashPaidInvalid')
     }
@@ -368,6 +381,23 @@ function DriverDayForm({
     }
     setErrors({})
 
+    const cappedCash =
+      amount !== null && cashPaid !== null ? Math.min(cashPaid, maxCash) : maxCash
+    const extraPaid =
+      amount !== null && cashPaid !== null && cashPaid > maxCash + 0.01 ? cashPaid - maxCash : 0
+    let notesOut = editingLog?.notes ?? ''
+    if (extraPaid > 0.01) {
+      const daysLabel = unpaidDays
+        .filter((d) => activeExtraDayIds.includes(d.logId))
+        .map((d) => d.businessDate)
+        .join(', ')
+      const extraNote = t('entry.extraDriverNote', {
+        amount: formatLkr(extraPaid),
+        days: daysLabel || '—',
+      })
+      notesOut = notesOut ? `${notesOut}\n${extraNote}` : extraNote
+    }
+
     // Same input shape and validation as the admin form; status, notes, offset
     // and the ledger flag are preserved when editing a day the owner set up.
     const candidate = {
@@ -377,11 +407,11 @@ function DriverDayForm({
       accountId: editingLog?.accountId ?? vehicle.accountId,
       status: editingLog?.status ?? ('received' as const),
       vehicleRentLkr: amount ?? Number.NaN,
-      rentCashReceivedLkr: cashPaid ?? 0,
+      rentCashReceivedLkr: cappedCash,
       ...(editingLog ? {} : { rentOffsetLkr: 0 }),
       odometerReading: odometer,
       manualDayKm: null,
-      notes: editingLog?.notes ?? '',
+      notes: notesOut,
       proofUrl: proof.url,
       proofStoragePath: proof.path,
       includeInAccountsLedger: editingLog?.includeInAccountsLedger ?? true,
@@ -493,6 +523,46 @@ function DriverDayForm({
           <p className="tnum mt-1 text-sm font-medium text-warning">
             {t('driver.balanceOwed', { amount: formatLkr(balanceOwed) })}
           </p>
+        )}
+        {extraAmount > 0 && !errors.cashPaid && (
+          <div className="mt-2 space-y-2 rounded-xl border border-brand-200 bg-brand-50 p-3">
+            <p className="text-sm font-semibold text-ink-900">
+              {t('entry.extraReceivedTitle', { amount: formatLkr(extraAmount) })}
+            </p>
+            <p className="text-xs text-ink-700">{t('entry.extraReceivedHelp')}</p>
+            {unpaidDays.length === 0 ? (
+              <p className="text-xs text-ink-500">{t('entry.extraReceivedNone')}</p>
+            ) : (
+              <ul className="space-y-1.5">
+                {unpaidDays.map((day) => {
+                  const checked = activeExtraDayIds.includes(day.logId)
+                  return (
+                    <li key={day.logId}>
+                      <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-line bg-surface px-3 py-2 text-xs">
+                        <input
+                          type="checkbox"
+                          className="h-4 w-4 accent-primary"
+                          checked={checked}
+                          onChange={(event) => {
+                            const next = event.target.checked
+                              ? [...activeExtraDayIds, day.logId]
+                              : activeExtraDayIds.filter((id) => id !== day.logId)
+                            setSelectedExtraDays(next)
+                          }}
+                        />
+                        <span className="font-medium text-ink-900">
+                          {formatBusinessDate(day.businessDate, locale)} ·{' '}
+                          <span className="tnum text-warning">
+                            {t('entry.extraReceivedOwed', { amount: formatLkr(day.owedLkr) })}
+                          </span>
+                        </span>
+                      </label>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </div>
         )}
         {errors.cashPaid && (
           <p role="alert" className="mt-1 text-sm font-medium text-danger">
