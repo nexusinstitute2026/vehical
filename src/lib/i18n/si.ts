@@ -1078,5 +1078,35 @@ export const si: Record<MessageKey, string> = {
   'settings.selfRoleNote': 'ඔබේම භූමිකාව වෙනස් කිරීමට හෝ ඔබවම අක්‍රීය කිරීමට නොහැක.',
   'settings.lastAdminNote': 'අවසන් සක්‍රීය admin ඉවත් කිරීමට හෝ අක්‍රීය කිරීමට නොහැක.',
   'settings.auditChanges': 'වෙනස්කම්',
+  'settings.effectiveFromBeforePrevious':
+    'ක්‍රියාත්මක වන දිනය වත්මන් ක්‍රියාත්මක දිනයට ({date}) වඩා පෙර විය නොහැක.',
+  'settings.effectiveFromPastWarning':
+    'මෙම දිනය අතීත දිනයකි. දැනටමත් සුරැකි වාර්තා නැවත ගණනය නොවේ — ඒවා සුරැකි අවස්ථාවේ අනුපාත එලෙසම පවතී.',
+  'settings.openingConfirmTitle': '{name} සඳහා ආරම්භක ශේෂය වෙනස් කරන්නද?',
+  'settings.openingConfirmBody':
+    'පැරණි: {oldVal} ({oldDate}) → නව: {newVal} ({newDate}). මුදල් ශේෂ වෙනස: {diff}. මෙය Home සහ Accounts හි පෙන්වන මුදල් ශේෂය සියලු ඉතිහාසය සඳහා වෙනස් කරයි.',
+  'settings.openingClearBeforeEntries':
+    'අවවාදයයි: ආරම්භක දිනයේ හෝ ඊට පෙර ගනුදෙනු {count}ක් පවතී. මෙය වෙනස් කිරීම හෝ මකා දැමීම මුදල් ශේෂය වෙනස් කරයි.',
+  'settings.accountDeactivateTitle': '{name} අක්‍රීය කරන්නද?',
+  'settings.accountDeactivateDeps':
+    'සක්‍රීය වාහන තවමත් මෙම ගිණුම භාවිතා කරයි: {vehicles}. අක්‍රීය කළ විට නව ඇතුළත් කිරීමේ පෝරමවලින් මෙය සැඟවෙන අතර පැරණි වාර්තා සහ වාර්තාවන්හි එය තවමත් පෙනේ.',
+  'settings.accountEdit': 'සංස්කරණය',
+  'settings.accountEditSave': 'වෙනස්කම් සුරකින්න',
+  'settings.accountUpdated': 'ගිණුම යාවත්කාලීන කරන ලදී.',
+  'settings.accountTypeChangeTitle': '{name} හි ගිණුම් වර්ගය වෙනස් කරන්නද?',
+  'settings.accountTypeChangeBody':
+    '{oldType} සිට {newType} දක්වා වර්ගය වෙනස් කිරීම ගනුදෙනු {count}කට බලපායි. Loan සහ Investment ගිණුම් True Profit හි ණය ලෙස (උපැයූ ආදායම නොවේ) ගණන් ගනී.',
+  'settings.vehiclesHelp':
+    'වාහන අංක තහඩුව අනුව හඳුනා ගනී (හිස්තැන් ඉවත් කර). වාහනයක් අක්‍රීය කළ විට නව දෛනික ඇතුළත් කිරීමේ පෝරමවලින් එය සැඟවෙන අතර සියලු පැරණි වාර්තා එලෙසම පවතී.',
+  'settings.vehicleEdit': 'සංස්කරණය',
+  'settings.vehicleEditSave': 'වෙනස්කම් සුරකින්න',
+  'settings.vehicleUpdated': 'වාහනය යාවත්කාලීන කරන ලදී.',
+  'settings.vehicleAccountChangeHelp': 'පැරණි වාහන වාර්තාවල මුල් ගිණුම එලෙසම පවතී.',
+  'settings.vehicleDeactivateTitle': '{plate} අක්‍රීය කරන්නද?',
+  'settings.vehicleDeactivateDeps':
+    'තවමත් සම්බන්ධ කර ඇත: {deps}. අක්‍රීය කළ විට නව ඇතුළත් කිරීමේ පෝරමවලින් මෙම වාහනය සැඟවෙන අතර පැරණි වාර්තා තවමත් පෙනේ.',
+  'settings.userRoleConfirmTitle': '{name} හි භූමිකාව වෙනස් කරන්නද?',
+  'settings.userRoleConfirmBody': 'භූමිකාව {oldRole} සිට {newRole} දක්වා වෙනස් කරන්නද?',
+  'settings.driverNeedsVehicle': 'මෙම සක්‍රීය රියදුරුට දෛනික වාර්තා එක් කිරීමට වාහනයක් පවරන්න.',
 
 }

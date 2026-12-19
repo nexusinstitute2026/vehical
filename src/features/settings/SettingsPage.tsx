@@ -16,7 +16,7 @@ import { checkUserUpdateGuard, countActiveAdmins, isActiveAdmin } from '@/domain
 import { fieldErrors, parseNumberInput } from '@/domain/schemas'
 import { isValidDriverPhone } from '@/domain/driver'
 import { accountInputSchema, ratesInputSchema, vehicleInputSchema } from '@/domain/schemas'
-import { formatBusinessDate } from '@/lib/dates'
+import { formatBusinessDate, todayBusinessDate } from '@/lib/dates'
 import { formatLkr, formatNumber } from '@/lib/format'
 import { useI18n, type Lang, type MessageKey } from '@/lib/i18n'
 import { listRecentAudit } from '@/services/audit'
@@ -26,8 +26,10 @@ import {
   createVehicle,
   listVehicles,
   setAccountActive,
+  updateAccount,
   updateAccountOpeningBalance,
   setVehicleActive,
+  updateVehicle,
   updateVehicleDepositTarget,
   updateVehicleDriverPhone,
 } from '@/services/catalog'
@@ -40,7 +42,8 @@ import {
   saveRates,
   saveRepaymentCategories,
 } from '@/services/settings'
-import { listUsedCategories } from '@/services/transactions'
+import { listReminders } from '@/services/reminders'
+import { listLedgerTransactions, listUsedCategories } from '@/services/transactions'
 import {
   countLiveBusinessData,
   isResetConfirmation,
@@ -217,6 +220,14 @@ function RatesForm({
       setErrors(next)
       return
     }
+    if (rates.effectiveFrom && parsed.data.effectiveFrom < rates.effectiveFrom) {
+      setErrors({
+        effectiveFrom: t('settings.effectiveFromBeforePrevious', {
+          date: formatBusinessDate(rates.effectiveFrom, locale),
+        }),
+      })
+      return
+    }
     setErrors({})
     setSaving(true)
     try {
@@ -294,6 +305,7 @@ function RatesForm({
           id="rates-effective"
           type="date"
           className="input"
+          min={rates.effectiveFrom || undefined}
           value={effectiveFrom}
           onChange={(event) => {
             setEffectiveFrom(event.target.value)
@@ -302,6 +314,11 @@ function RatesForm({
         />
         <FieldError message={errors.effectiveFrom} />
       </div>
+      {effectiveFrom && effectiveFrom < todayBusinessDate() && (
+        <div className="sm:col-span-2 xl:col-span-4">
+          <Notice tone="warning">{t('settings.effectiveFromPastWarning')}</Notice>
+        </div>
+      )}
       <div className="sm:col-span-2 xl:col-span-4">
         <button type="submit" className="btn-primary sm:min-w-40" disabled={saving}>
           {saving ? t('common.saving') : t('common.save')}
@@ -406,8 +423,17 @@ function RatesSection() {
 function AccountsSection() {
   const { t } = useI18n()
   const profile = useProfile()
-  const query = useAsyncData(() => listAccounts(true), [])
-  const accounts = query.data ?? EMPTY_ACCOUNTS
+  const query = useAsyncData(async () => {
+    const [accounts, vehicles, txns] = await Promise.all([
+      listAccounts(true),
+      listVehicles(true).catch(() => EMPTY_VEHICLES),
+      listLedgerTransactions({ from: null, to: null }).catch(() => []),
+    ])
+    return { accounts, vehicles, txns }
+  }, [])
+  const accounts = query.data?.accounts ?? EMPTY_ACCOUNTS
+  const vehicles = query.data?.vehicles ?? EMPTY_VEHICLES
+  const txns = query.data?.txns ?? []
 
   const [id, setId] = useState('')
   const [name, setName] = useState('')
@@ -417,6 +443,26 @@ function AccountsSection() {
   const [openingEdits, setOpeningEdits] = useState<
     Record<string, { amount: string; date: string }>
   >({})
+  const [accountEdits, setAccountEdits] = useState<
+    Record<string, { name: string; type: AccountType }>
+  >({})
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [pendingOpening, setPendingOpening] = useState<{
+    account: Account
+    amount: number | null
+    date: string | null
+    entriesBeforeCount: number
+  } | null>(null)
+  const [pendingDeactivate, setPendingDeactivate] = useState<{
+    account: Account
+    depVehicles: string[]
+  } | null>(null)
+  const [pendingTypeChange, setPendingTypeChange] = useState<{
+    account: Account
+    name: string
+    type: AccountType
+    txnCount: number
+  } | null>(null)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [banner, setBanner] = useState<Banner | null>(null)
   const [saving, setSaving] = useState(false)
@@ -474,27 +520,34 @@ function AccountsSection() {
     }
   }
 
-  async function toggle(account: Account) {
+  async function performToggle(account: Account) {
     setBanner(null)
     setBusyId(account.id)
     try {
       await setAccountActive(account.id, account.isActive === false, profile.uid)
+      setPendingDeactivate(null)
       query.reload()
     } catch (reason) {
-      const code = toAppError(reason).code
-      setBanner({
-        tone: 'error',
-        text:
-          code === 'already_exists'
-            ? t('settings.accountExists')
-            : errorText(t, reason, 'settings.accountError'),
-      })
+      setBanner({ tone: 'error', text: errorText(t, reason, 'settings.accountError') })
     } finally {
       setBusyId(null)
     }
   }
 
-  async function saveOpening(account: Account) {
+  function requestToggle(account: Account) {
+    if (account.isActive !== false) {
+      const depVehicles = vehicles
+        .filter((v) => v.isActive !== false && v.accountId === account.id)
+        .map((v) => v.plateNumber)
+      if (depVehicles.length > 0) {
+        setPendingDeactivate({ account, depVehicles })
+        return
+      }
+    }
+    void performToggle(account)
+  }
+
+  function requestSaveOpening(account: Account) {
     const edit = openingEdits[account.id] ?? {
       amount:
         account.openingBalanceLkr == null ? '' : String(account.openingBalanceLkr),
@@ -506,24 +559,59 @@ function AccountsSection() {
       setBanner({ tone: 'error', text: t('settings.openingBalanceInvalid') })
       return
     }
+    const checkDate = date ?? account.openingBalanceDate
+    const entriesBeforeCount = checkDate
+      ? txns.filter((tx) => tx.accountId === account.id && tx.businessDate <= checkDate).length
+      : 0
+    setPendingOpening({ account, amount, date, entriesBeforeCount })
+  }
+
+  async function confirmSaveOpening() {
+    if (!pendingOpening) return
+    const { account, amount, date } = pendingOpening
     setBanner(null)
     setBusyId(account.id)
     try {
       await updateAccountOpeningBalance(account.id, amount, date, profile.uid)
+      setPendingOpening(null)
       setBanner({ tone: 'success', text: t('settings.openingBalanceSaved') })
       query.reload()
     } catch (reason) {
-      const code = toAppError(reason).code
-      setBanner({
-        tone: 'error',
-        text:
-          code === 'already_exists'
-            ? t('settings.accountExists')
-            : errorText(t, reason, 'settings.accountError'),
-      })
+      setBanner({ tone: 'error', text: errorText(t, reason, 'settings.accountError') })
     } finally {
       setBusyId(null)
     }
+  }
+
+  async function performSaveEdit(account: Account, nextName: string, nextType: AccountType) {
+    setBanner(null)
+    setBusyId(account.id)
+    try {
+      await updateAccount(account.id, { name: nextName, type: nextType }, profile.uid)
+      setEditingId(null)
+      setPendingTypeChange(null)
+      setBanner({ tone: 'success', text: t('settings.accountUpdated') })
+      query.reload()
+    } catch (reason) {
+      setBanner({ tone: 'error', text: errorText(t, reason, 'settings.accountError') })
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  function requestSaveEdit(account: Account) {
+    const edit = accountEdits[account.id] ?? { name: account.name, type: account.type }
+    const trimmedName = edit.name.trim()
+    if (!trimmedName) {
+      setBanner({ tone: 'error', text: t('settings.accountNameRequired') })
+      return
+    }
+    if (edit.type !== account.type) {
+      const txnCount = txns.filter((tx) => tx.accountId === account.id).length
+      setPendingTypeChange({ account, name: trimmedName, type: edit.type, txnCount })
+      return
+    }
+    void performSaveEdit(account, trimmedName, edit.type)
   }
 
   const initialLoading = query.loading && !query.data
@@ -552,6 +640,11 @@ function AccountsSection() {
                     : String(account.openingBalanceLkr),
                 date: account.openingBalanceDate ?? '',
               }
+              const metaEdit = accountEdits[account.id] ?? {
+                name: account.name,
+                type: account.type,
+              }
+              const isEditing = editingId === account.id
               return (
                 <li key={account.id} className="space-y-3 p-3">
                   <div className="flex flex-wrap items-center justify-between gap-3">
@@ -573,12 +666,86 @@ function AccountsSection() {
                           )}
                       </p>
                     </div>
-                    <ActiveToggle
-                      active={account.isActive !== false}
-                      busy={busyId === account.id}
-                      onClick={() => void toggle(account)}
-                    />
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        className="btn-secondary min-h-9 px-3 text-xs"
+                        disabled={busyId === account.id}
+                        onClick={() => {
+                          if (isEditing) {
+                            setEditingId(null)
+                          } else {
+                            setAccountEdits((prev) => ({
+                              ...prev,
+                              [account.id]: { name: account.name, type: account.type },
+                            }))
+                            setEditingId(account.id)
+                          }
+                        }}
+                      >
+                        {isEditing ? t('common.cancel') : t('settings.accountEdit')}
+                      </button>
+                      <ActiveToggle
+                        active={account.isActive !== false}
+                        busy={busyId === account.id}
+                        onClick={() => requestToggle(account)}
+                      />
+                    </div>
                   </div>
+                  {isEditing && (
+                    <div className="grid gap-2 rounded-xl bg-page p-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+                      <div>
+                        <label className="label text-xs" htmlFor={`edit-acc-name-${account.id}`}>
+                          {t('settings.accountName')}
+                        </label>
+                        <input
+                          id={`edit-acc-name-${account.id}`}
+                          type="text"
+                          className="input"
+                          value={metaEdit.name}
+                          onChange={(event) =>
+                            setAccountEdits((prev) => ({
+                              ...prev,
+                              [account.id]: { ...metaEdit, name: event.target.value },
+                            }))
+                          }
+                        />
+                      </div>
+                      <div>
+                        <label className="label text-xs" htmlFor={`edit-acc-type-${account.id}`}>
+                          {t('settings.accountType')}
+                        </label>
+                        <select
+                          id={`edit-acc-type-${account.id}`}
+                          className="input"
+                          value={metaEdit.type}
+                          onChange={(event) =>
+                            setAccountEdits((prev) => ({
+                              ...prev,
+                              [account.id]: {
+                                ...metaEdit,
+                                type: event.target.value as AccountType,
+                              },
+                            }))
+                          }
+                        >
+                          {ACCOUNT_TYPES.map((value) => (
+                            <option key={value} value={value}>
+                              {t(accountTypeLabelKey(value))}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn-primary min-h-11"
+                        disabled={busyId === account.id}
+                        onClick={() => requestSaveEdit(account)}
+                      >
+                        {t('settings.accountEditSave')}
+                      </button>
+                    </div>
+                  )}
                   <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
                     <div>
                       <label
@@ -589,7 +756,7 @@ function AccountsSection() {
                       </label>
                       <input
                         id={`opening-amount-${account.id}`}
-                        type="number"
+                        type="text"
                         inputMode="decimal"
                         className="input tnum"
                         value={edit.amount}
@@ -625,7 +792,7 @@ function AccountsSection() {
                       type="button"
                       className="btn-secondary min-h-11"
                       disabled={busyId === account.id}
-                      onClick={() => void saveOpening(account)}
+                      onClick={() => requestSaveOpening(account)}
                     >
                       {t('settings.saveOpeningBalance')}
                     </button>
@@ -699,7 +866,7 @@ function AccountsSection() {
               </label>
               <input
                 id="account-opening-balance"
-                type="number"
+                type="text"
                 inputMode="decimal"
                 className="input tnum"
                 value={openingBalance}
@@ -726,6 +893,95 @@ function AccountsSection() {
           </button>
         </form>
       </div>
+
+      <ConfirmDialog
+        open={pendingOpening !== null}
+        title={t('settings.openingConfirmTitle', { name: pendingOpening?.account.name ?? '' })}
+        body={
+          pendingOpening
+            ? t('settings.openingConfirmBody', {
+                oldVal:
+                  pendingOpening.account.openingBalanceLkr == null
+                    ? '—'
+                    : formatLkr(pendingOpening.account.openingBalanceLkr),
+                oldDate: pendingOpening.account.openingBalanceDate ?? '—',
+                newVal: pendingOpening.amount == null ? '—' : formatLkr(pendingOpening.amount),
+                newDate: pendingOpening.date ?? '—',
+                diff: formatLkr(
+                  (pendingOpening.amount ?? 0) -
+                    (pendingOpening.account.openingBalanceLkr ?? 0),
+                ),
+              })
+            : ''
+        }
+        confirmLabel={t('settings.saveOpeningBalance')}
+        cancelLabel={t('common.cancel')}
+        busy={pendingOpening !== null && busyId === pendingOpening.account.id}
+        onConfirm={() => void confirmSaveOpening()}
+        onCancel={() => setPendingOpening(null)}
+      >
+        {pendingOpening && pendingOpening.entriesBeforeCount > 0 && (
+          <div className="mt-3">
+            <Notice tone="warning">
+              {t('settings.openingClearBeforeEntries', {
+                count: pendingOpening.entriesBeforeCount,
+              })}
+            </Notice>
+          </div>
+        )}
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={pendingDeactivate !== null}
+        title={t('settings.accountDeactivateTitle', {
+          name: pendingDeactivate?.account.name ?? '',
+        })}
+        body={
+          pendingDeactivate
+            ? t('settings.accountDeactivateDeps', {
+                vehicles: pendingDeactivate.depVehicles.join(', '),
+              })
+            : ''
+        }
+        confirmLabel={t('settings.inactive')}
+        cancelLabel={t('common.cancel')}
+        destructive
+        busy={pendingDeactivate !== null && busyId === pendingDeactivate.account.id}
+        onConfirm={() => {
+          if (pendingDeactivate) void performToggle(pendingDeactivate.account)
+        }}
+        onCancel={() => setPendingDeactivate(null)}
+      />
+
+      <ConfirmDialog
+        open={pendingTypeChange !== null}
+        title={t('settings.accountTypeChangeTitle', {
+          name: pendingTypeChange?.account.name ?? '',
+        })}
+        body={
+          pendingTypeChange
+            ? t('settings.accountTypeChangeBody', {
+                oldType: t(accountTypeLabelKey(pendingTypeChange.account.type)),
+                newType: t(accountTypeLabelKey(pendingTypeChange.type)),
+                count: pendingTypeChange.txnCount,
+              })
+            : ''
+        }
+        confirmLabel={t('settings.accountEditSave')}
+        cancelLabel={t('common.cancel')}
+        destructive
+        busy={pendingTypeChange !== null && busyId === pendingTypeChange.account.id}
+        onConfirm={() => {
+          if (pendingTypeChange) {
+            void performSaveEdit(
+              pendingTypeChange.account,
+              pendingTypeChange.name,
+              pendingTypeChange.type,
+            )
+          }
+        }}
+        onCancel={() => setPendingTypeChange(null)}
+      />
     </SettingsCard>
   )
 }
@@ -736,11 +992,18 @@ function VehiclesSection() {
   const { t } = useI18n()
   const profile = useProfile()
   const query = useAsyncData(async () => {
-    const [vehicles, accounts] = await Promise.all([listVehicles(true), listAccounts(true)])
-    return { vehicles, accounts }
+    const [vehicles, accounts, users, reminders] = await Promise.all([
+      listVehicles(true),
+      listAccounts(true),
+      listUsers().catch(() => EMPTY_USERS),
+      listReminders().catch(() => []),
+    ])
+    return { vehicles, accounts, users, reminders }
   }, [])
   const vehicles: Vehicle[] = query.data?.vehicles ?? EMPTY_VEHICLES
   const accounts: Account[] = query.data?.accounts ?? EMPTY_ACCOUNTS
+  const users: AppUser[] = query.data?.users ?? EMPTY_USERS
+  const reminders = query.data?.reminders ?? []
 
   const [plateNumber, setPlateNumber] = useState('')
   const [accountId, setAccountId] = useState('')
@@ -752,6 +1015,14 @@ function VehiclesSection() {
   const [phoneErrorId, setPhoneErrorId] = useState<string | null>(null)
   const [targetEdits, setTargetEdits] = useState<Record<string, string>>({})
   const [targetErrorId, setTargetErrorId] = useState<string | null>(null)
+  const [metaEdits, setMetaEdits] = useState<
+    Record<string, { accountId: string; driverName: string }>
+  >({})
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [pendingDeactivate, setPendingDeactivate] = useState<{
+    vehicle: Vehicle
+    deps: string[]
+  } | null>(null)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [banner, setBanner] = useState<Banner | null>(null)
   const [saving, setSaving] = useState(false)
@@ -814,21 +1085,61 @@ function VehiclesSection() {
     }
   }
 
-  async function toggle(vehicle: Vehicle) {
+  async function performToggle(vehicle: Vehicle) {
     setBanner(null)
     setBusyId(vehicle.id)
     try {
       await setVehicleActive(vehicle.id, vehicle.isActive === false, profile.uid)
+      setPendingDeactivate(null)
       query.reload()
     } catch (reason) {
-      const code = toAppError(reason).code
-      setBanner({
-        tone: 'error',
-        text:
-          code === 'already_exists'
-            ? t('settings.vehicleExists')
-            : errorText(t, reason, 'settings.vehicleError'),
-      })
+      setBanner({ tone: 'error', text: errorText(t, reason, 'settings.vehicleError') })
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  function requestToggle(vehicle: Vehicle) {
+    if (vehicle.isActive !== false) {
+      const deps: string[] = []
+      const linkedUsers = users
+        .filter((u) => u.isActive !== false && u.vehicleId === vehicle.id)
+        .map((u) => u.displayName || u.email)
+      if (linkedUsers.length > 0) deps.push(`Users: ${linkedUsers.join(', ')}`)
+      const linkedReminders = reminders.filter(
+        (r) => !r.deletedAt && r.vehicleId === vehicle.id,
+      )
+      if (linkedReminders.length > 0) deps.push(`${linkedReminders.length} reminder(s)`)
+      if (deps.length > 0) {
+        setPendingDeactivate({ vehicle, deps })
+        return
+      }
+    }
+    void performToggle(vehicle)
+  }
+
+  async function saveMeta(vehicle: Vehicle) {
+    const edit = metaEdits[vehicle.id] ?? {
+      accountId: vehicle.accountId,
+      driverName: vehicle.driverName,
+    }
+    if (!edit.accountId) {
+      setBanner({ tone: 'error', text: t('common.required') })
+      return
+    }
+    setBanner(null)
+    setBusyId(vehicle.id)
+    try {
+      await updateVehicle(
+        vehicle.id,
+        { accountId: edit.accountId, driverName: edit.driverName },
+        profile.uid,
+      )
+      setEditingId(null)
+      setBanner({ tone: 'success', text: t('settings.vehicleUpdated') })
+      query.reload()
+    } catch (reason) {
+      setBanner({ tone: 'error', text: errorText(t, reason, 'settings.vehicleError') })
     } finally {
       setBusyId(null)
     }
@@ -853,14 +1164,7 @@ function VehiclesSection() {
       setBanner({ tone: 'success', text: t('settings.driverPhoneSaved') })
       query.reload()
     } catch (reason) {
-      const code = toAppError(reason).code
-      setBanner({
-        tone: 'error',
-        text:
-          code === 'already_exists'
-            ? t('settings.vehicleExists')
-            : errorText(t, reason, 'settings.vehicleError'),
-      })
+      setBanner({ tone: 'error', text: errorText(t, reason, 'settings.vehicleError') })
     } finally {
       setBusyId(null)
     }
@@ -874,7 +1178,7 @@ function VehiclesSection() {
         : String(vehicle.securityDepositTargetLkr))
     const value = raw.trim() === '' ? null : parseNumberInput(raw)
     setBanner(null)
-    if (raw.trim() !== '' && (value === null || value < 0)) {
+    if (raw.trim() !== '' && (value === null || value < 0 || value > 100_000_000)) {
       setTargetErrorId(vehicle.id)
       return
     }
@@ -890,14 +1194,7 @@ function VehiclesSection() {
       setBanner({ tone: 'success', text: t('settings.depositTargetSaved') })
       query.reload()
     } catch (reason) {
-      const code = toAppError(reason).code
-      setBanner({
-        tone: 'error',
-        text:
-          code === 'already_exists'
-            ? t('settings.vehicleExists')
-            : errorText(t, reason, 'settings.vehicleError'),
-      })
+      setBanner({ tone: 'error', text: errorText(t, reason, 'settings.vehicleError') })
     } finally {
       setBusyId(null)
     }
@@ -922,7 +1219,13 @@ function VehiclesSection() {
           <EmptyState title={t('settings.noVehicles')} />
         ) : (
           <ul className="divide-y divide-line rounded-xl border border-line">
-            {vehicles.map((vehicle) => (
+            {vehicles.map((vehicle) => {
+              const isEditing = editingId === vehicle.id
+              const edit = metaEdits[vehicle.id] ?? {
+                accountId: vehicle.accountId,
+                driverName: vehicle.driverName,
+              }
+              return (
               <li key={vehicle.id} className="p-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="min-w-0">
@@ -932,12 +1235,89 @@ function VehiclesSection() {
                       {accountNames.get(vehicle.accountId) ?? vehicle.accountId}
                     </p>
                   </div>
-                  <ActiveToggle
-                    active={vehicle.isActive !== false}
-                    busy={busyId === vehicle.id}
-                    onClick={() => void toggle(vehicle)}
-                  />
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      className="btn-secondary min-h-9 px-3 text-xs"
+                      disabled={busyId === vehicle.id}
+                      onClick={() => {
+                        if (isEditing) {
+                          setEditingId(null)
+                        } else {
+                          setMetaEdits((prev) => ({
+                            ...prev,
+                            [vehicle.id]: {
+                              accountId: vehicle.accountId,
+                              driverName: vehicle.driverName,
+                            },
+                          }))
+                          setEditingId(vehicle.id)
+                        }
+                      }}
+                    >
+                      {isEditing ? t('common.cancel') : t('settings.vehicleEdit')}
+                    </button>
+                    <ActiveToggle
+                      active={vehicle.isActive !== false}
+                      busy={busyId === vehicle.id}
+                      onClick={() => requestToggle(vehicle)}
+                    />
+                  </div>
                 </div>
+                {isEditing && (
+                  <div className="mt-3 space-y-2 rounded-xl bg-page p-3">
+                    <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+                      <div>
+                        <label className="label text-xs" htmlFor={`edit-veh-acc-${vehicle.id}`}>
+                          {t('settings.vehicleAccount')}
+                        </label>
+                        <select
+                          id={`edit-veh-acc-${vehicle.id}`}
+                          className="input"
+                          value={edit.accountId}
+                          onChange={(event) =>
+                            setMetaEdits((prev) => ({
+                              ...prev,
+                              [vehicle.id]: { ...edit, accountId: event.target.value },
+                            }))
+                          }
+                        >
+                          {accounts.map((account) => (
+                            <option key={account.id} value={account.id}>
+                              {account.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="label text-xs" htmlFor={`edit-veh-drv-${vehicle.id}`}>
+                          {t('settings.driverName')}
+                        </label>
+                        <input
+                          id={`edit-veh-drv-${vehicle.id}`}
+                          type="text"
+                          className="input"
+                          value={edit.driverName}
+                          onChange={(event) =>
+                            setMetaEdits((prev) => ({
+                              ...prev,
+                              [vehicle.id]: { ...edit, driverName: event.target.value },
+                            }))
+                          }
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        className="btn-primary min-h-11"
+                        disabled={busyId === vehicle.id}
+                        onClick={() => void saveMeta(vehicle)}
+                      >
+                        {t('settings.vehicleEditSave')}
+                      </button>
+                    </div>
+                    <p className="text-xs text-ink-500">{t('settings.vehicleAccountChangeHelp')}</p>
+                  </div>
+                )}
                 <div className="mt-3 flex flex-wrap items-end gap-2">
                   <div className="min-w-0 flex-1 basis-52">
                     <label className="label text-xs" htmlFor={`vehicle-phone-${vehicle.id}`}>
@@ -1011,11 +1391,12 @@ function VehiclesSection() {
                 )}
                 <p className="mt-1 text-xs text-ink-500">{t('settings.depositTargetHelp')}</p>
               </li>
-            ))}
+              )
+            })}
           </ul>
         )}
 
-        <p className="text-xs text-ink-500">{t('settings.openingBalanceHelp')}</p>
+        <p className="text-xs text-ink-500">{t('settings.vehiclesHelp')}</p>
 
         <form onSubmit={onSubmit} noValidate className="rounded-xl bg-brand-50 p-3 sm:p-4">
           <h3 className="mb-3 text-sm font-semibold text-ink-900">{t('settings.addVehicle')}</h3>
@@ -1113,6 +1494,28 @@ function VehiclesSection() {
           </button>
         </form>
       </div>
+
+      <ConfirmDialog
+        open={pendingDeactivate !== null}
+        title={t('settings.vehicleDeactivateTitle', {
+          plate: pendingDeactivate?.vehicle.plateNumber ?? '',
+        })}
+        body={
+          pendingDeactivate
+            ? t('settings.vehicleDeactivateDeps', {
+                deps: pendingDeactivate.deps.join(' · '),
+              })
+            : ''
+        }
+        confirmLabel={t('settings.inactive')}
+        cancelLabel={t('common.cancel')}
+        destructive
+        busy={pendingDeactivate !== null && busyId === pendingDeactivate.vehicle.id}
+        onConfirm={() => {
+          if (pendingDeactivate) void performToggle(pendingDeactivate.vehicle)
+        }}
+        onCancel={() => setPendingDeactivate(null)}
+      />
     </SettingsCard>
   )
 }
@@ -1289,6 +1692,7 @@ function UsersSection() {
   const [banner, setBanner] = useState<Banner | null>(null)
   const [busyUid, setBusyUid] = useState<string | null>(null)
   const [copiedUid, setCopiedUid] = useState<string | null>(null)
+  const [pendingRole, setPendingRole] = useState<{ user: AppUser; nextRole: Role } | null>(null)
 
   async function patchUser(
     uid: string,
@@ -1398,9 +1802,11 @@ function UsersSection() {
                         className="input"
                         disabled={busy || lockRoleOrActive}
                         value={user.role}
-                        onChange={(event) =>
-                          void patchUser(user.uid, { role: event.target.value as Role })
-                        }
+                        onChange={(event) => {
+                          const nextRole = event.target.value as Role
+                          if (nextRole === user.role) return
+                          setPendingRole({ user, nextRole })
+                        }}
                       >
                         {ROLES.map((role) => (
                           <option key={role} value={role}>
@@ -1432,6 +1838,11 @@ function UsersSection() {
                             </option>
                           ))}
                         </select>
+                        {user.isActive !== false && !user.vehicleId && (
+                          <p role="alert" className="mt-1 text-xs font-medium text-warning">
+                            {t('settings.driverNeedsVehicle')}
+                          </p>
+                        )}
                       </div>
                     )}
                   </div>
@@ -1441,6 +1852,32 @@ function UsersSection() {
           </ul>
         )}
       </div>
+
+      <ConfirmDialog
+        open={pendingRole !== null}
+        title={t('settings.userRoleConfirmTitle', {
+          name: pendingRole?.user.displayName || pendingRole?.user.email || '',
+        })}
+        body={
+          pendingRole
+            ? t('settings.userRoleConfirmBody', {
+                oldRole: t(roleLabelKey(pendingRole.user.role)),
+                newRole: t(roleLabelKey(pendingRole.nextRole)),
+              })
+            : ''
+        }
+        confirmLabel={t('common.save')}
+        cancelLabel={t('common.cancel')}
+        busy={pendingRole !== null && busyUid === pendingRole.user.uid}
+        onConfirm={() => {
+          if (pendingRole) {
+            const { user, nextRole } = pendingRole
+            setPendingRole(null)
+            void patchUser(user.uid, { role: nextRole })
+          }
+        }}
+        onCancel={() => setPendingRole(null)}
+      />
     </SettingsCard>
   )
 }

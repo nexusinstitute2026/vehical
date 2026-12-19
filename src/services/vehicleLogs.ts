@@ -14,10 +14,10 @@ import {
 } from 'firebase/firestore'
 import { getDb } from '@/lib/firebase'
 import { AppError } from '@/lib/errors'
-import { calculateDriverEconomics, resolveDayKm, round2 } from '@/domain/calc'
+import { calculateDriverEconomics, ratesForDate, resolveDayKm, round2 } from '@/domain/calc'
 import { normalizeCategory } from '@/domain/normalize'
 import type { DateRange } from '@/lib/dates'
-import { getRates } from '@/services/settings'
+import { getRates, listRateHistory } from '@/services/settings'
 import { serverNow } from '@/services/users'
 import { writeAudit } from '@/services/audit'
 import { linkedTransactionIdFor, listLedgerTransactions } from '@/services/transactions'
@@ -186,9 +186,22 @@ export async function saveVehicleLog(
     throw new AppError('implausible_distance', undefined, { dayKm: resolution.dayKm })
   }
 
-  const rates: RateSnapshot = existing
-    ? snapshotFrom(existing.rateSnapshot)
-    : snapshotFrom(await getRates())
+  let rates: RateSnapshot
+  if (existing) {
+    rates = snapshotFrom(existing.rateSnapshot)
+  } else {
+    const [currentRates, history] = await Promise.all([
+      getRates(),
+      listRateHistory(100).catch(() => []),
+    ])
+    const lookup = ratesForDate(history, currentRates, input.businessDate)
+    if (lookup.usedFallbackEarliest) {
+      console.warn(
+        `No rate row effective on or before ${input.businessDate}; using earliest effective rate (${lookup.effectiveFrom}).`,
+      )
+    }
+    rates = snapshotFrom(lookup.rates)
+  }
   const economics = calculateDriverEconomics(resolution.dayKm, rent, rates)
 
   // Phase 2 rent settlement: cash / deducted from money owed to the driver /

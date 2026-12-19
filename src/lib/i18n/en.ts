@@ -1075,6 +1075,36 @@ export const en = {
   'settings.selfRoleNote': 'You cannot change your own role or deactivate yourself.',
   'settings.lastAdminNote': 'Last active admin cannot be demoted or deactivated.',
   'settings.auditChanges': 'Changes',
+  'settings.effectiveFromBeforePrevious':
+    'Effective date cannot be earlier than the current effective date ({date}).',
+  'settings.effectiveFromPastWarning':
+    'This date is in the past. Existing saved logs are NOT recalculated — they keep the rate snapshot they were saved with.',
+  'settings.openingConfirmTitle': 'Change opening balance for {name}?',
+  'settings.openingConfirmBody':
+    'Old: {oldVal} ({oldDate}) → New: {newVal} ({newDate}). Cash balance difference: {diff}. This shifts the cash balance shown on Home and Accounts for all history.',
+  'settings.openingClearBeforeEntries':
+    'Warning: {count} transaction(s) exist on or before the opening date. Clearing or changing it will change historical cash balances.',
+  'settings.accountDeactivateTitle': 'Deactivate {name}?',
+  'settings.accountDeactivateDeps':
+    'Active vehicle(s) still use this account: {vehicles}. Deactivating hides this account from new entry forms; old records and reports still show it.',
+  'settings.accountEdit': 'Edit',
+  'settings.accountEditSave': 'Save changes',
+  'settings.accountUpdated': 'Account updated.',
+  'settings.accountTypeChangeTitle': 'Change account type for {name}?',
+  'settings.accountTypeChangeBody':
+    'Changing type from {oldType} to {newType} affects {count} transaction(s). Loan and Investment accounts count as Borrowed (not earned) in True Profit.',
+  'settings.vehiclesHelp':
+    'Vehicles are matched by plate number (spaces removed). Deactivating a vehicle hides it from new daily entry forms while keeping all historical logs and reports.',
+  'settings.vehicleEdit': 'Edit',
+  'settings.vehicleEditSave': 'Save changes',
+  'settings.vehicleUpdated': 'Vehicle updated.',
+  'settings.vehicleAccountChangeHelp': 'Old vehicle logs keep their original account.',
+  'settings.vehicleDeactivateTitle': 'Deactivate {plate}?',
+  'settings.vehicleDeactivateDeps':
+    'Still linked to: {deps}. Deactivating hides this vehicle from new entry forms; old records and reports still show it.',
+  'settings.userRoleConfirmTitle': 'Change role for {name}?',
+  'settings.userRoleConfirmBody': 'Change role from {oldRole} to {newRole}?',
+  'settings.driverNeedsVehicle': 'Assign a vehicle so this active driver can add daily logs.',
 } as const
 
 export type MessageKey = keyof typeof en
