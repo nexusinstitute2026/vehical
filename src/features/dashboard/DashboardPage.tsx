@@ -1,4 +1,4 @@
-import { useMemo, type MouseEventHandler, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, type MouseEventHandler, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
   Bar,
@@ -39,7 +39,7 @@ import { listAccounts, listVehicles } from '@/services/catalog'
 import { getRepaymentCategories } from '@/services/settings'
 import { listLoans } from '@/services/loans'
 import { listReminders } from '@/services/reminders'
-import { listLedgerTransactions, listTransactionsInRange } from '@/services/transactions'
+import { listLedgerTransactions, listTransactionsInRange, watchTransactions } from '@/services/transactions'
 import { listVehicleLogs } from '@/services/vehicleLogs'
 import { listDriverEntries } from '@/services/driverAccount'
 import { listDrivers } from '@/services/drivers'
@@ -220,6 +220,21 @@ export function DashboardPage() {
     // range/currentMonthRange are recreated each render; their fields are the inputs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [range.from, range.to, currentMonthRange.from, currentMonthRange.to, periodIsCurrentMonth])
+
+  const initialSnapshotRef = useRef(true)
+  const reloadRef = useRef(query.reload)
+  useEffect(() => {
+    reloadRef.current = query.reload
+  }, [query.reload])
+  useEffect(() => {
+    return watchTransactions(() => {
+      if (initialSnapshotRef.current) {
+        initialSnapshotRef.current = false
+        return
+      }
+      reloadRef.current()
+    })
+  }, [])
 
   const accounts = query.data?.accounts ?? EMPTY_ACCOUNTS
   const transactions = query.data?.transactions ?? EMPTY_TXNS

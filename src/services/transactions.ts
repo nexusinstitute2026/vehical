@@ -5,12 +5,14 @@ import {
   getDoc,
   getDocs,
   limit,
+  onSnapshot,
   orderBy,
   query,
   startAfter,
   updateDoc,
   where,
   type QueryDocumentSnapshot,
+  type Unsubscribe,
 } from 'firebase/firestore'
 import { getDb } from '@/lib/firebase'
 import { AppError } from '@/lib/errors'
@@ -388,4 +390,21 @@ export async function listUsedCategories(
 /** Deterministic id used by the importer, kept here so rollback can find them. */
 export function linkedTransactionIdFor(logId: string): string {
   return `${logId}_tx`
+}
+
+/** Real-time listener for live transactions so dashboards recalculate immediately on ledger changes. */
+export function watchTransactions(
+  onChange: () => void,
+  onError?: (error: unknown) => void,
+): Unsubscribe {
+  return onSnapshot(
+    query(
+      collection(getDb(), TXNS),
+      where('deletedAt', '==', null),
+      orderBy('businessDate', 'desc'),
+      limit(1),
+    ),
+    () => onChange(),
+    (error) => onError?.(error),
+  )
 }
