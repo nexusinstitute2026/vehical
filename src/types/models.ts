@@ -102,6 +102,8 @@ export interface Account {
   id: string
   name: string
   type: AccountType
+  /** Main account flag: exactly one account holds all daily rent cash. */
+  isMain?: boolean
   /** Modular CRUD Phase 3; absent on old docs = derive from isActive. */
   status?: AccountStatus | null
   isActive: boolean

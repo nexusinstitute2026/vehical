@@ -1356,6 +1356,19 @@ export const en = {
   'entry.extraReceivedRemaining': 'Unassigned extra: {amount}',
   'entry.extraAppliedDone': 'Applied {amount} to earlier unpaid day(s).',
   'entry.extraDriverNote': 'Extra {amount} for previous unpaid day(s): {days}. Admin/Manager should apply it.',
+  'accounts.mainBadge': 'Main',
+  'accounts.setMain': 'Set as Main',
+  'accounts.setMainConfirmTitle': 'Set {name} as Main account?',
+  'accounts.setMainConfirmBody':
+    'The Main account is shown first on Home and used as the default for new expenses. Any previous Main account flag will be cleared.',
+  'accounts.setMainDone': '{name} is now the Main account.',
+  'home.mainAccount': 'Main account',
+  'home.mainAccountHint': 'Main account cash balance today (not affected by the period selector).',
+  'home.chooseMainAccount': 'Choose your main account',
+  'home.chooseMainAccountHint': 'Pick which account receives daily rent money so Home shows your real balance.',
+  'home.otherAccounts': 'Other accounts',
+  'home.whereMoneyIs': 'Where the money is',
+  'home.whereMoneyIsHint': 'Main cash, outside loans, and driver balances at a glance.',
 } as const
 
 export type MessageKey = keyof typeof en

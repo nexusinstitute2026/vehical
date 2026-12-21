@@ -1361,4 +1361,17 @@ export const si: Record<MessageKey, string> = {
   'entry.extraReceivedRemaining': 'තවමත් වෙන් නොකළ මුදල: {amount}',
   'entry.extraAppliedDone': 'පැරණි හිඟ දවස්වලට {amount} ක් අඩු කළා.',
   'entry.extraDriverNote': 'පැරණි හිඟ දවස් සඳහා වැඩිපුර {amount}: {days}. Admin/Manager confirm කරන්න.',
+  'accounts.mainBadge': 'ප්‍රධාන',
+  'accounts.setMain': 'ප්‍රධාන ගිණුම කරන්න',
+  'accounts.setMainConfirmTitle': '{name} ප්‍රධාන ගිණුම ලෙස සකසන්නද?',
+  'accounts.setMainConfirmBody':
+    'ප්‍රධාන ගිණුම Home පිටුවේ මුලින්ම පෙන්වන අතර නව වියදම් සඳහා default ලෙස තේරේ. කලින් තිබූ ප්‍රධාන ගිණුම ඉවත් වේ.',
+  'accounts.setMainDone': '{name} දැන් ප්‍රධාන ගිණුමයි.',
+  'home.mainAccount': 'ප්‍රධාන ගිණුම',
+  'home.mainAccountHint': 'අද දින ප්‍රධාන ගිණුමේ මුදල් ශේෂය (කාල සීමාව අනුව වෙනස් නොවේ).',
+  'home.chooseMainAccount': 'ප්‍රධාන ගිණුම තෝරන්න',
+  'home.chooseMainAccountHint': 'දෛනික කුලිය වැටෙන ගිණුම තෝරන්න — එවිට Home හි සැබෑ ශේෂය පේනවා.',
+  'home.otherAccounts': 'වෙනත් ගිණුම්',
+  'home.whereMoneyIs': 'මුදල් තියෙන තැන්',
+  'home.whereMoneyIsHint': 'ප්‍රධාන ගිණුම, පිටත ණය සහ රියදුරු ගිණුම් එක තැනකින්.',
 }

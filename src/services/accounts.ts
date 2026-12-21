@@ -8,10 +8,12 @@ import {
   onSnapshot,
   orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
   where,
+  writeBatch,
   type QueryDocumentSnapshot,
   type Unsubscribe,
 } from 'firebase/firestore'
@@ -308,4 +310,88 @@ export async function removeAccount(id: string, actorUid: string): Promise<void>
     before: auditSnapshot(existing),
     after: { deletedAt: 'set' },
   })
+}
+
+/**
+ * Sets exactly one account as the Main account in a Firestore transaction:
+ * clears `isMain` on any previous main account and sets `isMain: true` on
+ * the target account. Records an audit log entry.
+ */
+export async function setMainAccount(accountId: string, actorUid: string): Promise<void> {
+  const db = getDb()
+  const allSnap = await getDocs(collection(db, ACCOUNTS))
+  const targetDoc = allSnap.docs.find((d) => d.id === accountId)
+  if (!targetDoc) throw new AppError('not_found')
+
+  const previousMainIds = allSnap.docs
+    .filter((d) => d.id !== accountId && (d.data() as Partial<Account>).isMain === true)
+    .map((d) => d.id)
+
+  await runTransaction(db, async (tx) => {
+    for (const prevId of previousMainIds) {
+      tx.update(doc(db, ACCOUNTS, prevId), { isMain: false, updatedAt: serverTimestamp() })
+    }
+    tx.update(doc(db, ACCOUNTS, accountId), { isMain: true, updatedAt: serverTimestamp() })
+  })
+
+  await writeAudit({
+    actorUid,
+    action: 'account.setMain',
+    collection: ACCOUNTS,
+    docId: accountId,
+    before: { previousMainIds },
+    after: { isMain: true },
+  })
+}
+
+/**
+ * Moves live transactions and vehicleLogs from one account to another in
+ * chunks of 400 (keeping linked rent log/txn consistent on the same account).
+ * Never deletes records; writes an audit entry with affected counts.
+ */
+export async function moveAccountRecords(input: {
+  fromAccountId: string
+  toAccountId: string
+  actorUid: string
+}): Promise<{ txnsMoved: number; logsMoved: number }> {
+  if (input.fromAccountId === input.toAccountId) {
+    return { txnsMoved: 0, logsMoved: 0 }
+  }
+  const db = getDb()
+  const [txnSnap, logSnap] = await Promise.all([
+    getDocs(
+      query(
+        collection(db, 'transactions'),
+        where('accountId', '==', input.fromAccountId),
+        where('deletedAt', '==', null),
+      ),
+    ),
+    getDocs(
+      query(
+        collection(db, 'vehicleLogs'),
+        where('accountId', '==', input.fromAccountId),
+        where('deletedAt', '==', null),
+      ),
+    ),
+  ])
+
+  const refs = [...txnSnap.docs.map((d) => d.ref), ...logSnap.docs.map((d) => d.ref)]
+  const CHUNK_SIZE = 400
+  for (let i = 0; i < refs.length; i += CHUNK_SIZE) {
+    const batch = writeBatch(db)
+    for (const ref of refs.slice(i, i + CHUNK_SIZE)) {
+      batch.update(ref, { accountId: input.toAccountId, updatedAt: serverTimestamp() })
+    }
+    await batch.commit()
+  }
+
+  await writeAudit({
+    actorUid: input.actorUid,
+    action: 'account.moveRecords',
+    collection: ACCOUNTS,
+    docId: `${input.fromAccountId}->${input.toAccountId}`,
+    before: { fromAccountId: input.fromAccountId, txns: txnSnap.size, logs: logSnap.size },
+    after: { toAccountId: input.toAccountId, txns: txnSnap.size, logs: logSnap.size },
+  })
+  return { txnsMoved: txnSnap.size, logsMoved: logSnap.size }
 }

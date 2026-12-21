@@ -26,13 +26,14 @@ export type BalanceTxnLike = Pick<
 
 export type BalanceAccountLike = Pick<
   Account,
-  'id' | 'name' | 'type' | 'openingBalanceLkr' | 'openingBalanceDate'
+  'id' | 'name' | 'type' | 'openingBalanceLkr' | 'openingBalanceDate' | 'isMain'
 >
 
 export interface AccountCashBalance {
   accountId: string
   name: string
   type: Account['type']
+  isMain: boolean
   /** False when no opening balance was entered: balance is movement only. */
   hasOpeningBalance: boolean
   openingBalance: number
@@ -93,6 +94,7 @@ export function accountCashBalances(
         accountId: account.id,
         name: account.name,
         type: account.type,
+        isMain: account.isMain === true,
         hasOpeningBalance: hasOpening,
         openingBalance: hasOpening ? round2(account.openingBalanceLkr ?? 0) : 0,
         openingBalanceDate: hasOpening ? (account.openingBalanceDate ?? null) : null,
@@ -175,6 +177,10 @@ export function accountCashBalances(
     excludedFutureCount: rows.reduce((sum, row) => sum + row.excludedFutureCount, 0),
     excludedFutureNet: round2(rows.reduce((sum, row) => sum + row.excludedFutureNet, 0)),
   }
+}
+
+export function mainAccountBalance(summary: CashBalanceSummary): AccountCashBalance | null {
+  return summary.rows.find((row) => row.isMain) ?? null
 }
 
 export interface MoneyOwedSummary {

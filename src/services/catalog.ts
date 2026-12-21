@@ -33,5 +33,7 @@ export {
   setAccountStatus,
   updateAccount,
   updateAccountOpeningBalance,
+  setMainAccount,
+  moveAccountRecords,
   watchAccounts,
 } from '@/services/accounts'

@@ -28,7 +28,7 @@ import {
   missingAggregateIsOnlyYesterday,
 } from '@/domain/reminders'
 import { trueProfit, vehicleTotals } from '@/domain/ledger'
-import { accountCashBalances, moneyOwedSummary } from '@/domain/balances'
+import { accountCashBalances, mainAccountBalance, moneyOwedSummary } from '@/domain/balances'
 import { driverAccountSummary } from '@/domain/driverAccount'
 import { whatsappReminderUrl } from '@/domain/driver'
 import { formatKm, formatLiters, formatLkr, formatLkrCompact, formatNumber } from '@/lib/format'
@@ -425,23 +425,43 @@ export function DashboardPage() {
             className="grid grid-cols-1 gap-4 min-[480px]:grid-cols-2 xl:grid-cols-3"
           >
             <div className="card-interactive animate-fade-up stagger-1 p-4 sm:p-5">
-              <p className="text-[12px] font-semibold uppercase tracking-wider text-ink-500">
-                {cashBalance.complete ? t('home.cashBalance') : t('home.cashMovement')}
-              </p>
-              <p
-                className={`tnum mt-1.5 break-words font-display text-[28px] font-medium ${
-                  cashBalance.total < 0 ? 'text-danger' : 'text-ink-900'
-                }`}
-              >
-                {formatLkr(cashBalance.total)}
-              </p>
-              <p className="mt-1 text-xs text-ink-500">
-                {cashBalance.complete
-                  ? t('home.cashBalanceHint')
-                  : t('home.cashMovementHint', {
-                      count: cashBalance.accountsWithoutOpening,
-                    })}
-              </p>
+              {(() => {
+                const main = mainAccountBalance(cashBalance)
+                if (!main) {
+                  return (
+                    <>
+                      <p className="text-[12px] font-semibold uppercase tracking-wider text-ink-500">
+                        {t('home.mainAccount')}
+                      </p>
+                      <p className="mt-1.5 text-sm font-medium text-ink-700">
+                        {t('home.chooseMainAccountHint')}
+                      </p>
+                      <Link to="/money-accounts" className="btn-primary mt-3 inline-flex min-h-9 px-3 text-xs">
+                        {t('home.chooseMainAccount')}
+                      </Link>
+                    </>
+                  )
+                }
+                return (
+                  <>
+                    <p className="text-[12px] font-semibold uppercase tracking-wider text-ink-500">
+                      {t('home.mainAccount')} · {main.name}
+                    </p>
+                    <p
+                      className={`tnum mt-1.5 break-words font-display text-[28px] font-medium ${
+                        main.balance < 0 ? 'text-danger' : 'text-ink-900'
+                      }`}
+                    >
+                      {formatLkr(main.balance)}
+                    </p>
+                    <p className="mt-1 text-xs text-ink-500">
+                      {main.hasOpeningBalance
+                        ? t('home.mainAccountHint')
+                        : t('home.cashMovementHint', { count: 1 })}
+                    </p>
+                  </>
+                )
+              })()}
               {cashBalance.excludedRecentCount > 0 && (
                 <p className="mt-1.5 rounded-lg bg-warning-soft px-2.5 py-2 text-xs font-medium text-warning">
                   {t('home.excludedBeforeOpening', {
