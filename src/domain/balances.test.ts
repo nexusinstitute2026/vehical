@@ -186,6 +186,45 @@ describe('accountCashBalances (Phase 5)', () => {
     expect(future.excludedFutureNet).toBe(-8_500)
   })
 
+  it('exact owner record: 21 Dec KE-0595 Maintenance 8,500 deducts cash and profit', () => {
+    const accounts = [
+      { id: 'KE0595', name: 'KE-0595', type: 'vehicle' as const },
+      { id: 'LOAN', name: 'LOAN', type: 'loan' as const },
+    ]
+    const expense = {
+      ...txn({
+        accountId: 'KE0595',
+        businessDate: '2026-12-21',
+        type: 'expense' as const,
+        amountLkr: 8_500,
+        netImpactLkr: -8_500,
+        cashImpactLkr: -8_500,
+      }),
+      category: 'Maintenance',
+    }
+    const rent = {
+      ...txn({
+        accountId: 'KE0595',
+        businessDate: '2026-12-20',
+        amountLkr: 29_500,
+        netImpactLkr: 29_500,
+        cashImpactLkr: 29_500,
+      }),
+      category: 'KE0595',
+    }
+    const result = accountCashBalances(accounts, [rent, expense], [], '2026-12-21')
+    expect(result.rows.find((row) => row.name === 'KE-0595')?.balance).toBe(21_000)
+    expect(result.total).toBe(21_000)
+    // Even if Maintenance were wrongly flagged a repayment category, cash
+    // still falls; only business profit would skip the principal.
+    const flagged = trueProfit(accounts, [rent, expense], ['Maintenance'])
+    expect(flagged.cashLeft).toBe(21_000)
+    expect(flagged.repayments).toBe(8_500)
+    const normal = trueProfit(accounts, [rent, expense], [])
+    expect(normal.businessProfit).toBe(21_000)
+    expect(normal.cashLeft).toBe(21_000)
+  })
+
   it('deposit is cash in the balance, never income or profit', () => {
     const accounts = [
       {

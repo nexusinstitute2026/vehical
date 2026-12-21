@@ -458,6 +458,28 @@ export function DashboardPage() {
                   })}
                 </p>
               )}
+              {/* Per-account lines: the total is every account together, so
+                  an expense on KE-0595 can look "not deducted" when another
+                  account moved the other way. Each account is visible. */}
+              {cashBalance.rows.length > 1 && (
+                <ul className="mt-2 divide-y divide-line">
+                  {cashBalance.rows.map((row) => (
+                    <li
+                      key={row.accountId}
+                      className="flex min-h-9 items-center justify-between gap-3 py-1 text-[13px]"
+                    >
+                      <span className="min-w-0 truncate text-ink-700">{row.name}</span>
+                      <span
+                        className={`tnum shrink-0 font-semibold ${
+                          row.balance < 0 ? 'text-danger' : 'text-ink-900'
+                        }`}
+                      >
+                        {formatLkr(row.balance)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
               <Link
                 to="/accounts"
                 className="group mt-2 inline-flex min-h-10 items-center gap-1 text-sm font-medium text-primary underline-offset-4 hover:underline focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/25"
