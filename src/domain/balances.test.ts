@@ -98,6 +98,94 @@ describe('accountCashBalances (Phase 5)', () => {
     expect(result.total).toBe(11_000)
   })
 
+  it('8,500 business expense deducts on/after opening date, is flagged before it', () => {
+    const accounts = [
+      {
+        id: 'MAIN',
+        name: 'Main',
+        type: 'cash' as const,
+        openingBalanceLkr: 21_000,
+        openingBalanceDate: '2026-12-21',
+      },
+    ]
+    const expense = txn({
+      accountId: 'MAIN',
+      businessDate: '2026-12-20',
+      type: 'expense',
+      amountLkr: 8_500,
+      netImpactLkr: -8_500,
+      cashImpactLkr: -8_500,
+    })
+    // Dated the day before the opening date: in the Ledger, not in balance,
+    // and now reported instead of silently excluded.
+    const before = accountCashBalances(accounts, [expense], [], '2026-12-21')
+    expect(before.total).toBe(21_000)
+    expect(before.excludedRecentCount).toBe(1)
+    expect(before.excludedRecentNet).toBe(-8_500)
+    // Same expense on the opening date deducts in full.
+    const onDate = accountCashBalances(
+      accounts,
+      [{ ...expense, businessDate: '2026-12-21' }],
+      [],
+      '2026-12-21',
+    )
+    expect(onDate.total).toBe(12_500)
+    expect(onDate.excludedRecentCount).toBe(0)
+    // Old history far before the opening date is not flagged.
+    const old = accountCashBalances(
+      accounts,
+      [{ ...expense, businessDate: '2026-11-01' }],
+      [],
+      '2026-12-21',
+    )
+    expect(old.excludedRecentCount).toBe(0)
+  })
+
+  it('expense on another account still deducts from the dashboard total', () => {
+    const accounts = [
+      { id: 'MAIN', name: 'Main', type: 'cash' as const, openingBalanceLkr: 21_000, openingBalanceDate: '2026-12-01' },
+      { id: 'OTHER', name: 'Other', type: 'cash' as const, openingBalanceLkr: 0, openingBalanceDate: '2026-12-01' },
+    ]
+    const result = accountCashBalances(
+      accounts,
+      [txn({ accountId: 'OTHER', businessDate: '2026-12-20', type: 'expense', amountLkr: 8_500, netImpactLkr: -8_500, cashImpactLkr: -8_500 })],
+      [],
+      '2026-12-21',
+    )
+    expect(result.total).toBe(12_500)
+  })
+
+  it('no opening balance: 8,500 expense deducts from cash movement; future date is flagged', () => {
+    const accounts = [{ id: 'KE0595', name: 'KE0595', type: 'vehicle' as const }]
+    const expense = txn({
+      accountId: 'KE0595',
+      businessDate: '2026-12-20',
+      type: 'expense',
+      amountLkr: 8_500,
+      netImpactLkr: -8_500,
+      cashImpactLkr: -8_500,
+    })
+    const rent = txn({
+      accountId: 'KE0595',
+      businessDate: '2026-12-20',
+      amountLkr: 29_500,
+      netImpactLkr: 29_500,
+      cashImpactLkr: 29_500,
+    })
+    const result = accountCashBalances(accounts, [rent, expense], [], '2026-12-21')
+    expect(result.total).toBe(21_000)
+    expect(result.complete).toBe(false)
+    const future = accountCashBalances(
+      accounts,
+      [rent, { ...expense, businessDate: '2027-12-20' }],
+      [],
+      '2026-12-21',
+    )
+    expect(future.total).toBe(29_500)
+    expect(future.excludedFutureCount).toBe(1)
+    expect(future.excludedFutureNet).toBe(-8_500)
+  })
+
   it('deposit is cash in the balance, never income or profit', () => {
     const accounts = [
       {

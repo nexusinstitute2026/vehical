@@ -397,13 +397,13 @@ export function watchTransactions(
   onChange: () => void,
   onError?: (error: unknown) => void,
 ): Unsubscribe {
+  // Watch the most recently UPDATED row, not the newest businessDate:
+  // a backdated expense (e.g. yesterday's, entered while today's rent is
+  // already in) never becomes the newest-dated row, so a businessDate
+  // watcher would not fire and the dashboard would keep the old balance.
+  // Soft deletes also bump updatedAt, so they are seen too.
   return onSnapshot(
-    query(
-      collection(getDb(), TXNS),
-      where('deletedAt', '==', null),
-      orderBy('businessDate', 'desc'),
-      limit(1),
-    ),
+    query(collection(getDb(), TXNS), orderBy('updatedAt', 'desc'), limit(1)),
     () => onChange(),
     (error) => onError?.(error),
   )

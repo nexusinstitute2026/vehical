@@ -1,4 +1,5 @@
 import { round2 } from '@/domain/calc'
+import { addDays } from '@/lib/dates'
 import { driverEntryCashEffect, type DriverEntryLike } from '@/domain/driverAccount'
 import { cashEffect } from '@/domain/ledger'
 import { loanProgress, type LoanPaymentLike } from '@/domain/loans'
@@ -39,6 +40,17 @@ export interface AccountCashBalance {
   /** Cash movement counted on top of the opening balance. */
   cashMovement: number
   balance: number
+  /**
+   * Ledger records in the 30 days before the opening date: visible in the
+   * Ledger but NOT counted in this balance (opening balance is the real
+   * balance at the start of that date). Surfaced so a backdated expense
+   * just before the opening date does not silently "not deduct".
+   */
+  excludedRecentCount: number
+  excludedRecentNet: number
+  /** Future-dated ledger records: in the Ledger, not yet in the balance. */
+  excludedFutureCount: number
+  excludedFutureNet: number
 }
 
 export interface CashBalanceSummary {
@@ -47,6 +59,11 @@ export interface CashBalanceSummary {
   /** True only when every listed account has an opening balance. */
   complete: boolean
   accountsWithoutOpening: number
+  /** Recent records excluded only because they predate an opening date. */
+  excludedRecentCount: number
+  excludedRecentNet: number
+  excludedFutureCount: number
+  excludedFutureNet: number
 }
 
 /**
@@ -81,6 +98,10 @@ export function accountCashBalances(
         openingBalanceDate: hasOpening ? (account.openingBalanceDate ?? null) : null,
         cashMovement: 0,
         balance: 0,
+        excludedRecentCount: 0,
+        excludedRecentNet: 0,
+        excludedFutureCount: 0,
+        excludedFutureNet: 0,
       }
       byId.set(account.id, row)
     }
@@ -88,11 +109,27 @@ export function accountCashBalances(
   }
   for (const account of accounts) ensure(account)
 
-  const counts = (accountId: string, businessDate: string | undefined): boolean => {
+  const counts = (
+    accountId: string,
+    businessDate: string | undefined,
+    cash: number,
+  ): boolean => {
     if (!businessDate) return false
-    if (asOfDate && businessDate > asOfDate) return false
     const row = byId.get(accountId)
-    if (row?.openingBalanceDate && businessDate < row.openingBalanceDate) return false
+    if (asOfDate && businessDate > asOfDate) {
+      if (row && cash !== 0) {
+        row.excludedFutureCount += 1
+        row.excludedFutureNet += cash
+      }
+      return false
+    }
+    if (row?.openingBalanceDate && businessDate < row.openingBalanceDate) {
+      if (cash !== 0 && businessDate >= addDays(row.openingBalanceDate, -30)) {
+        row.excludedRecentCount += 1
+        row.excludedRecentNet += cash
+      }
+      return false
+    }
     return true
   }
 
@@ -102,9 +139,10 @@ export function accountCashBalances(
     if (!byId.has(txn.accountId)) {
       ensure({ id: txn.accountId, name: txn.accountId, type: 'cash' })
     }
-    if (!counts(txn.accountId, txn.businessDate)) continue
+    const cash = cashEffect(txn)
+    if (!counts(txn.accountId, txn.businessDate, cash)) continue
     const row = byId.get(txn.accountId)
-    if (row) row.cashMovement += cashEffect(txn)
+    if (row) row.cashMovement += cash
   }
 
   for (const entry of driverEntries) {
@@ -114,7 +152,7 @@ export function accountCashBalances(
     if (!byId.has(entry.accountId)) {
       ensure({ id: entry.accountId, name: entry.accountId, type: 'cash' })
     }
-    if (!counts(entry.accountId, entry.businessDate)) continue
+    if (!counts(entry.accountId, entry.businessDate, cash)) continue
     const row = byId.get(entry.accountId)
     if (row) row.cashMovement += cash
   }
@@ -123,6 +161,8 @@ export function accountCashBalances(
     ...row,
     cashMovement: round2(row.cashMovement),
     balance: round2(row.openingBalance + row.cashMovement),
+    excludedRecentNet: round2(row.excludedRecentNet),
+    excludedFutureNet: round2(row.excludedFutureNet),
   }))
   const accountsWithoutOpening = rows.filter((row) => !row.hasOpeningBalance).length
   return {
@@ -130,6 +170,10 @@ export function accountCashBalances(
     total: round2(rows.reduce((sum, row) => sum + row.balance, 0)),
     complete: rows.length > 0 && accountsWithoutOpening === 0,
     accountsWithoutOpening,
+    excludedRecentCount: rows.reduce((sum, row) => sum + row.excludedRecentCount, 0),
+    excludedRecentNet: round2(rows.reduce((sum, row) => sum + row.excludedRecentNet, 0)),
+    excludedFutureCount: rows.reduce((sum, row) => sum + row.excludedFutureCount, 0),
+    excludedFutureNet: round2(rows.reduce((sum, row) => sum + row.excludedFutureNet, 0)),
   }
 }
 

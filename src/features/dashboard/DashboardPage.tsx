@@ -226,6 +226,19 @@ export function DashboardPage() {
   useEffect(() => {
     reloadRef.current = query.reload
   }, [query.reload])
+  // A resumed PWA / refocused tab must not keep yesterday's balance:
+  // Ledger loads fresh on navigation, Home may have been sitting open.
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') reloadRef.current()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('focus', onVisible)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('focus', onVisible)
+    }
+  }, [])
   useEffect(() => {
     return watchTransactions(() => {
       if (initialSnapshotRef.current) {
@@ -429,6 +442,22 @@ export function DashboardPage() {
                       count: cashBalance.accountsWithoutOpening,
                     })}
               </p>
+              {cashBalance.excludedRecentCount > 0 && (
+                <p className="mt-1.5 rounded-lg bg-warning-soft px-2.5 py-2 text-xs font-medium text-warning">
+                  {t('home.excludedBeforeOpening', {
+                    count: cashBalance.excludedRecentCount,
+                    amount: formatLkr(cashBalance.excludedRecentNet),
+                  })}
+                </p>
+              )}
+              {cashBalance.excludedFutureCount > 0 && (
+                <p className="mt-1.5 rounded-lg bg-warning-soft px-2.5 py-2 text-xs font-medium text-warning">
+                  {t('home.excludedFuture', {
+                    count: cashBalance.excludedFutureCount,
+                    amount: formatLkr(cashBalance.excludedFutureNet),
+                  })}
+                </p>
+              )}
               <Link
                 to="/accounts"
                 className="group mt-2 inline-flex min-h-10 items-center gap-1 text-sm font-medium text-primary underline-offset-4 hover:underline focus:outline-none focus-visible:ring-4 focus-visible:ring-primary/25"

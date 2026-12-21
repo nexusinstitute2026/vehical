@@ -1052,6 +1052,10 @@ export const si: Record<MessageKey, string> = {
   'home.cashBalanceHint': 'සියලු ගිණුම්, අද වන විට. ආරම්භක ශේෂය + ලැබුණු මුදල − ගෙවූ මුදල.',
   'home.cashMovementHint':
     'ගිණුම් {count}කට ආරම්භක ශේෂය දමා නැත. එබැවින් මෙය වාර්තා පටන් ගත් දා සිට මුදල් චලනයයි — බැංකු ශේෂය නොවේ. Settings → Accounts වලින් දාන්න.',
+  'home.excludedBeforeOpening':
+    'මෑත වාර්තා {count}ක් (ශුද්ධ {amount}) ආරම්භක දිනයට පෙර නිසා Ledger එකේ තිබුණත් මෙම ශේෂයට ඇතුළත් වී නැත. Money accounts වල ආරම්භක දිනය පරීක්ෂා කරන්න.',
+  'home.excludedFuture':
+    'අනාගත දිනයක් ඇති වාර්තා {count}ක් (ශුද්ධ {amount}) Ledger එකේ තිබුණත් තවම මෙම ශේෂයට ඇතුළත් වී නැත. වාර්තාවේ දිනය පරීක්ෂා කරන්න.',
   'home.moneyOwed': 'ගෙවන්න තියෙන මුදල',
   'home.moneyOwedHint': 'ඉතිරි ණය + රියදුරු ගිණුම. විස්තර සඳහා පේළිය ඔබන්න.',
   'home.owedLoans': 'ඉතිරි ණය',

@@ -1049,6 +1049,10 @@ export const en = {
   'home.cashBalanceHint': 'All accounts, today. Opening balance + cash in − cash out.',
   'home.cashMovementHint':
     'Opening balance not set for {count} account(s), so this is cash movement since records began — not the bank balance. Set it in Settings → Accounts.',
+  'home.excludedBeforeOpening':
+    '{count} recent record(s) ({amount} net) are before an opening date, so they are in the Ledger but not in this balance. Check the opening date in Money accounts.',
+  'home.excludedFuture':
+    '{count} future-dated record(s) ({amount} net) are in the Ledger but not in this balance yet. Check the date on the record.',
   'home.moneyOwed': 'Money owed',
   'home.moneyOwedHint': 'Loans remaining + driver account. Tap a line for detail.',
   'home.owedLoans': 'Loans remaining',
