@@ -415,6 +415,7 @@ export function watchTransactions(
   // Soft deletes also bump updatedAt, so they are seen too.
   return onSnapshot(
     query(collection(getDb(), TXNS), orderBy('updatedAt', 'desc'), limit(1)),
+    { includeMetadataChanges: true },
     (snap) => {
       if (snap.metadata.hasPendingWrites) return
       onChange()

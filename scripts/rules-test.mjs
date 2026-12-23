@@ -2364,6 +2364,30 @@ async function main() {
     deleteObject(ref(driver.storage, ownPath)),
   )
 
+  // ------------------------------------------------ admin self-lockout & storage role tests
+  console.log('\nUsers: admin cannot change own role or active flag')
+  await denied('admin cannot demote themselves', () =>
+    updateDoc(doc(admin.db, 'users', adminUid), { role: 'manager' }),
+  )
+  await denied('admin cannot deactivate themselves', () =>
+    updateDoc(doc(admin.db, 'users', adminUid), { isActive: false }),
+  )
+  await allowed('admin can update own displayName without changing role/active', () =>
+    updateDoc(doc(admin.db, 'users', adminUid), { displayName: 'Admin Updated' }),
+  )
+
+  console.log('\nStorage: active role-based proof access')
+  const managerPath = `proofs/${managerUid}/2026/12/${RUN}-mgr.png`
+  await allowed('manager uploads own proof', () =>
+    uploadBytes(ref(manager.storage, managerPath), png, { contentType: 'image/png' }),
+  )
+  await denied('driver cannot read another user proof', () =>
+    getDownloadURL(ref(driver.storage, managerPath)),
+  )
+  await allowed('manager deletes own proof', () =>
+    deleteObject(ref(manager.storage, managerPath)),
+  )
+
   // ------------------------------------------------------------------ summary
   console.log(`\n${passed} passed, ${failures.length} failed`)
   if (failures.length > 0) {

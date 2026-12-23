@@ -195,7 +195,10 @@ export async function saveVehicleLog(
   } else {
     const [currentRates, history] = await Promise.all([
       getRates(),
-      listRateHistory(100).catch(() => []),
+      listRateHistory(500).catch((err) => {
+        console.warn('Could not load rate history; using current rates.', err)
+        return []
+      }),
     ])
     const lookup = ratesForDate(history, currentRates, input.businessDate)
     if (lookup.usedFallbackEarliest) {

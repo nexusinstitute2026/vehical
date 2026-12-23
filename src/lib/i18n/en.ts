@@ -1375,7 +1375,12 @@ export const en = {
   'accounts.moveRecordsTitle': 'Move records from {name}',
   'accounts.moveRecordsTarget': 'Target account',
   'accounts.moveRecordsPreview':
-    'Preview: {txns} transaction(s) ({amount}), {logs} daily log(s), and {entries} driver entry/entries will move.',
+    'Preview: {txns} transaction(s) ({amount}), {logs} daily log(s), {entries} driver entry/entries, and {vehicles} vehicle(s) will move.',
+  'accounts.moveRecordsExcludedWarn':
+    'Warning: {count} moved transaction(s) are earlier than the target account opening date and will be excluded from its cash balance.',
+  'accounts.moveRecordsOpeningWarn':
+    'Note: The source account opening balance stays on the source account. Check the target opening balance afterwards.',
+  'home.excludedEarliestHint': 'Earliest excluded record date: {date}.',
   'accounts.moveRecordsConfirm': 'Move records now',
   'accounts.moveRecordsDone':
     'Moved {txns} transaction(s), {logs} log(s), and {entries} driver entry/entries to {target}.',

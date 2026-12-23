@@ -296,12 +296,16 @@ function TransactionForm({
   function chooseType(next: TxnType) {
     setType(next)
     if (!isEdit && !accountTouched) {
-      const remembered = readLastAccount(next)
-      setAccountId(
-        remembered && accountOptions.some((account) => account.id === remembered)
-          ? remembered
-          : '',
-      )
+      if (mainAccount) {
+        setAccountId(mainAccount.id)
+      } else {
+        const remembered = readLastAccount(next)
+        setAccountId(
+          remembered && accountOptions.some((account) => account.id === remembered)
+            ? remembered
+            : '',
+        )
+      }
     }
     setErrors((prev) => ({ ...prev, category: '' }))
     setAddCategory(false)

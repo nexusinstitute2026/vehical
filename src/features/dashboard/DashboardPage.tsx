@@ -470,12 +470,20 @@ export function DashboardPage() {
                   </>
                 )
               })()}
-              {cashBalance.excludedRecentCount > 0 && (
+              {cashBalance.excludedBeforeCount > 0 && (
                 <p className="mt-1.5 rounded-lg bg-warning-soft px-2.5 py-2 text-xs font-medium text-warning">
                   {t('home.excludedBeforeOpening', {
-                    count: cashBalance.excludedRecentCount,
-                    amount: formatLkr(cashBalance.excludedRecentNet),
+                    count: cashBalance.excludedBeforeCount,
+                    amount: formatLkr(cashBalance.excludedBeforeNet),
                   })}
+                  {cashBalance.earliestExcludedDate && (
+                    <>
+                      {' '}
+                      {t('home.excludedEarliestHint', {
+                        date: cashBalance.earliestExcludedDate,
+                      })}
+                    </>
+                  )}
                 </p>
               )}
               {cashBalance.excludedFutureCount > 0 && (

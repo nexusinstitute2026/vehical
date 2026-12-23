@@ -9,7 +9,13 @@ import { EMPTY_PROOF, type ProofValue } from '@/components/proof'
 import { errorMessageKey } from '@/components/errorMessage'
 import { useAsyncData } from '@/hooks/useAsync'
 import { useConnectionStatus } from '@/hooks/useConnectionStatus'
-import { calculateDriverEconomics, DEFAULT_DAILY_RENT_LKR, DEFAULT_RATES, resolveDayKm } from '@/domain/calc'
+import {
+  calculateDriverEconomics,
+  DEFAULT_DAILY_RENT_LKR,
+  DEFAULT_RATES,
+  ratesForDate,
+  resolveDayKm,
+} from '@/domain/calc'
 import { listUnpaidRentDays, suggestExtraRentAllocation } from '@/domain/driverAccount'
 import { fieldErrors, parseNumberInput, vehicleLogInputSchema } from '@/domain/schemas'
 import { addDays, formatBusinessDate, isBusinessDate, todayBusinessDate } from '@/lib/dates'
@@ -20,7 +26,7 @@ import { listVehicles } from '@/services/catalog'
 import { listDrivers } from '@/services/drivers'
 import { driverStatus, pickerDrivers } from '@/domain/entityStatus'
 import { DriverEntryPage } from '@/features/driver/DriverEntryPage'
-import { getRates } from '@/services/settings'
+import { getRates, listRateHistory } from '@/services/settings'
 import {
   applyExtraRentPayments,
   findLogForDate,
@@ -65,6 +71,7 @@ function DailyEntryForm({
   vehicles,
   drivers,
   rates,
+  rateHistory,
   onReloadLog,
   initialDate,
   initialVehicleId,
@@ -75,7 +82,8 @@ function DailyEntryForm({
   log: VehicleLog | null
   vehicles: Vehicle[]
   drivers: DriverProfile[]
-  rates: RateSnapshot & { defaultDailyRentLkr?: number }
+  rates: RateSnapshot & { defaultDailyRentLkr?: number; effectiveFrom?: string; updatedAt?: unknown }
+  rateHistory: (RateSnapshot & { effectiveFrom: string; changedAt?: unknown })[]
   onReloadLog: () => void
   /** Prefilled date from a Daily Income "Not entered" row (Phase 3). */
   initialDate?: string | null
@@ -217,7 +225,11 @@ function DailyEntryForm({
     previousOdometerReading: previousOdometer,
     manualDayKm: manualKm,
   })
-  const effectiveRates: RateSnapshot = log?.rateSnapshot ?? rates
+  const effectiveRates: RateSnapshot = log?.rateSnapshot
+    ? log.rateSnapshot
+    : rates.effectiveFrom
+      ? ratesForDate(rateHistory, { ...rates, effectiveFrom: rates.effectiveFrom }, businessDate).rates
+      : rates
   const economics = calculateDriverEconomics(resolution.dayKm, rentNumber ?? 0, effectiveRates)
 
   const selectedVehicle = vehicles.find((vehicle) => vehicle.id === effectiveVehicleId)
@@ -1169,7 +1181,11 @@ function AdminDailyEntryPage() {
   }, [])
   const ratesQuery = useAsyncData(async () => {
     try {
-      return await getRates()
+      const [current, history] = await Promise.all([
+        getRates(),
+        listRateHistory(500).catch(() => []),
+      ])
+      return { current, history }
     } catch {
       return null
     }
@@ -1177,7 +1193,8 @@ function AdminDailyEntryPage() {
 
   const log = logQuery.data ?? null
   const vehicles = vehiclesQuery.data ?? EMPTY_VEHICLES
-  const rates: RateSnapshot = ratesQuery.data ?? DEFAULT_RATES
+  const rates = ratesQuery.data?.current ?? DEFAULT_RATES
+  const rateHistory = ratesQuery.data?.history ?? []
 
   if (isEdit && logQuery.loading && !logQuery.data) {
     return (
@@ -1242,6 +1259,7 @@ function AdminDailyEntryPage() {
       vehicles={vehicles}
       drivers={driversQuery.data ?? EMPTY_DRIVERS}
       rates={rates}
+      rateHistory={rateHistory}
       onReloadLog={logQuery.reload}
       initialDate={initialDate}
       initialVehicleId={initialVehicleId}

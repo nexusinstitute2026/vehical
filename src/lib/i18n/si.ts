@@ -1380,7 +1380,12 @@ export const si: Record<MessageKey, string> = {
   'accounts.moveRecordsTitle': '{name} හි වාර්තා මාරු කරන්න',
   'accounts.moveRecordsTarget': 'ඉලක්ක ගිණුම',
   'accounts.moveRecordsPreview':
-    'පෙරදසුන: ගනුදෙනු {txns} ({amount}), දෛනික වාර්තා {logs}, සහ රියදුරු සටහන් {entries} මාරු වේ.',
+    'පෙරදසුන: ගනුදෙනු {txns} ({amount}), දෛනික වාර්තා {logs}, රියදුරු සටහන් {entries}, සහ වාහන {vehicles} මාරු වේ.',
+  'accounts.moveRecordsExcludedWarn':
+    'අවවාදයයි: මාරු කරන ගනුදෙනු {count}ක් ඉලක්ක ගිණුමේ ආරම්භක දිනයට පෙර ඇති නිසා එහි මුදල් ශේෂයට ඇතුළත් නොවේ.',
+  'accounts.moveRecordsOpeningWarn':
+    'සටහන: මුල් ගිණුමේ ආරම්භක ශේෂය එහිම රැඳේ. පසුව ඉලක්ක ගිණුමේ ආරම්භක ශේෂය පරීක්ෂා කරන්න.',
+  'home.excludedEarliestHint': 'පැරණිම බැහැර කළ වාර්තා දිනය: {date}.',
   'accounts.moveRecordsConfirm': 'වාර්තා දැන් මාරු කරන්න',
   'accounts.moveRecordsDone':
     'ගනුදෙනු {txns}, වාර්තා {logs}, සහ රියදුරු සටහන් {entries} {target} වෙත මාරු කරන ලදී.',

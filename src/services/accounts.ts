@@ -360,16 +360,21 @@ export interface MoveAccountPreview {
   txnsCount: number
   logsCount: number
   driverEntriesCount: number
+  vehiclesCount: number
   txnTotalAmountLkr: number
+  excludedByTargetOpeningCount: number
+  sourceHasOpeningBalance: boolean
 }
 
-/** Counts live records that would move from one account to another before writing. */
+/** Counts live records (including vehicles) that would move from one account to another. */
 export async function previewMoveAccountRecords(
   fromAccountId: string,
   toAccountId: string,
 ): Promise<MoveAccountPreview> {
   const db = getDb()
-  const [txnSnap, logSnap, entrySnap] = await Promise.all([
+  const [sourceAcc, targetAcc, txnSnap, logSnap, entrySnap, vehicleSnap] = await Promise.all([
+    getAccount(fromAccountId),
+    getAccount(toAccountId),
     getDocs(
       query(
         collection(db, 'transactions'),
@@ -391,9 +396,19 @@ export async function previewMoveAccountRecords(
         where('deletedAt', '==', null),
       ),
     ),
+    getDocs(
+      query(collection(db, 'vehicles'), where('accountId', '==', fromAccountId)),
+    ),
   ])
+  const liveVehicles = vehicleSnap.docs.filter((d) => !(d.data() as { deletedAt?: unknown }).deletedAt)
+  const targetOpeningDate = targetAcc?.openingBalanceDate ?? null
+  let excludedByTargetOpeningCount = 0
   const txnTotalAmountLkr = txnSnap.docs.reduce((sum, d) => {
-    const val = (d.data() as { amountLkr?: number }).amountLkr
+    const data = d.data() as { amountLkr?: number; businessDate?: string }
+    if (targetOpeningDate && data.businessDate && data.businessDate < targetOpeningDate) {
+      excludedByTargetOpeningCount += 1
+    }
+    const val = data.amountLkr
     return sum + (typeof val === 'number' && Number.isFinite(val) ? val : 0)
   }, 0)
   return {
@@ -402,13 +417,17 @@ export async function previewMoveAccountRecords(
     txnsCount: txnSnap.size,
     logsCount: logSnap.size,
     driverEntriesCount: entrySnap.size,
+    vehiclesCount: liveVehicles.length,
     txnTotalAmountLkr,
+    excludedByTargetOpeningCount,
+    sourceHasOpeningBalance:
+      sourceAcc?.openingBalanceLkr != null && Boolean(sourceAcc?.openingBalanceDate),
   }
 }
 
 /**
- * Moves live transactions, vehicleLogs, and driverAccountEntries from one
- * account to another in chunked batches (<=400 writes per batch). Linked
+ * Moves live transactions, vehicleLogs, driverAccountEntries, and vehicles from
+ * one account to another in chunked batches (<=400 writes per batch). Linked
  * vehicleLog + transaction pairs are always placed in the SAME batch so
  * driver rent consistency holds even if a later batch fails. Idempotent:
  * re-running moves any remaining docs. Never deletes records.
@@ -417,9 +436,14 @@ export async function moveAccountRecords(input: {
   fromAccountId: string
   toAccountId: string
   actorUid: string
-}): Promise<{ txnsMoved: number; logsMoved: number; driverEntriesMoved: number }> {
+}): Promise<{
+  txnsMoved: number
+  logsMoved: number
+  driverEntriesMoved: number
+  vehiclesMoved: number
+}> {
   if (input.fromAccountId === input.toAccountId) {
-    return { txnsMoved: 0, logsMoved: 0, driverEntriesMoved: 0 }
+    return { txnsMoved: 0, logsMoved: 0, driverEntriesMoved: 0, vehiclesMoved: 0 }
   }
   const db = getDb()
   const target = await getAccount(input.toAccountId)
@@ -427,7 +451,7 @@ export async function moveAccountRecords(input: {
     throw new AppError('invalid', 'Target account must exist and be active.')
   }
 
-  const [txnSnap, logSnap, entrySnap] = await Promise.all([
+  const [txnSnap, logSnap, entrySnap, vehicleSnap] = await Promise.all([
     getDocs(
       query(
         collection(db, 'transactions'),
@@ -449,7 +473,13 @@ export async function moveAccountRecords(input: {
         where('deletedAt', '==', null),
       ),
     ),
+    getDocs(
+      query(collection(db, 'vehicles'), where('accountId', '==', input.fromAccountId)),
+    ),
   ])
+  const liveVehicleDocs = vehicleSnap.docs.filter(
+    (d) => !(d.data() as { deletedAt?: unknown }).deletedAt,
+  )
 
   const txnById = new Map(txnSnap.docs.map((d) => [d.id, d.ref]))
   const pairedTxnIds = new Set<string>()
@@ -469,6 +499,9 @@ export async function moveAccountRecords(input: {
   }
   for (const entryDoc of entrySnap.docs) {
     groups.push([entryDoc.ref])
+  }
+  for (const vehicleDoc of liveVehicleDocs) {
+    groups.push([vehicleDoc.ref])
   }
 
   const CHUNK_SIZE = 400
@@ -499,17 +532,20 @@ export async function moveAccountRecords(input: {
       txns: txnSnap.size,
       logs: logSnap.size,
       driverEntries: entrySnap.size,
+      vehicles: liveVehicleDocs.length,
     },
     after: {
       toAccountId: input.toAccountId,
       txns: txnSnap.size,
       logs: logSnap.size,
       driverEntries: entrySnap.size,
+      vehicles: liveVehicleDocs.length,
     },
   })
   return {
     txnsMoved: txnSnap.size,
     logsMoved: logSnap.size,
     driverEntriesMoved: entrySnap.size,
+    vehiclesMoved: liveVehicleDocs.length,
   }
 }

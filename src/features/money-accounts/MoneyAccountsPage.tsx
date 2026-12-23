@@ -776,14 +776,27 @@ export function MoneyAccountsPage() {
               </select>
             </div>
             {movePreview && (
-              <p className="rounded-xl bg-brand-50 p-3 text-xs text-ink-700">
-                {t('accounts.moveRecordsPreview', {
-                  txns: movePreview.txnsCount,
-                  amount: formatLkr(movePreview.txnTotalAmountLkr),
-                  logs: movePreview.logsCount,
-                  entries: movePreview.driverEntriesCount,
-                })}
-              </p>
+              <div className="space-y-2">
+                <p className="rounded-xl bg-brand-50 p-3 text-xs text-ink-700">
+                  {t('accounts.moveRecordsPreview', {
+                    txns: movePreview.txnsCount,
+                    amount: formatLkr(movePreview.txnTotalAmountLkr),
+                    logs: movePreview.logsCount,
+                    entries: movePreview.driverEntriesCount,
+                    vehicles: movePreview.vehiclesCount,
+                  })}
+                </p>
+                {movePreview.excludedByTargetOpeningCount > 0 && (
+                  <Notice tone="warning">
+                    {t('accounts.moveRecordsExcludedWarn', {
+                      count: movePreview.excludedByTargetOpeningCount,
+                    })}
+                  </Notice>
+                )}
+                {movePreview.sourceHasOpeningBalance && (
+                  <Notice tone="info">{t('accounts.moveRecordsOpeningWarn')}</Notice>
+                )}
+              </div>
             )}
           </div>
         )}
