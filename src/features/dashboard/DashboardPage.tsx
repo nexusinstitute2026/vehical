@@ -226,27 +226,35 @@ export function DashboardPage() {
   useEffect(() => {
     reloadRef.current = query.reload
   }, [query.reload])
-  // A resumed PWA / refocused tab must not keep yesterday's balance:
-  // Ledger loads fresh on navigation, Home may have been sitting open.
+  // A resumed PWA / refocused tab / Firestore update all funnel through one
+  // debounced reload so tab returns and writes never fire duplicate queries.
   useEffect(() => {
+    let timer: number | null = null
+    const scheduleReload = () => {
+      if (timer !== null) window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        timer = null
+        reloadRef.current()
+      }, 400)
+    }
     const onVisible = () => {
-      if (document.visibilityState === 'visible') reloadRef.current()
+      if (document.visibilityState === 'visible') scheduleReload()
     }
     document.addEventListener('visibilitychange', onVisible)
-    window.addEventListener('focus', onVisible)
-    return () => {
-      document.removeEventListener('visibilitychange', onVisible)
-      window.removeEventListener('focus', onVisible)
-    }
-  }, [])
-  useEffect(() => {
-    return watchTransactions(() => {
+    window.addEventListener('focus', scheduleReload)
+    const unsub = watchTransactions(() => {
       if (initialSnapshotRef.current) {
         initialSnapshotRef.current = false
         return
       }
-      reloadRef.current()
+      scheduleReload()
     })
+    return () => {
+      if (timer !== null) window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('focus', scheduleReload)
+      unsub()
+    }
   }, [])
 
   const accounts = query.data?.accounts ?? EMPTY_ACCOUNTS

@@ -507,7 +507,11 @@ service cloud.firestore {
     match /users/{uid} {
       allow get: if isSignedIn() && (request.auth.uid == uid || isAdmin());
       allow list: if isAdmin();
-      allow create, update: if isAdmin();
+      allow create: if isAdmin();
+      allow update: if isAdmin()
+        && (request.auth.uid != uid
+            || (request.resource.data.role == resource.data.role
+                && request.resource.data.get('isActive', true) == resource.data.get('isActive', true)));
       // No delete: a login is deactivated (isActive false), never removed
       // from the client. The Auth account lives in Firebase Auth anyway.
       allow delete: if false;

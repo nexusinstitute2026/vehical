@@ -49,6 +49,10 @@ export interface AccountCashBalance {
    */
   excludedRecentCount: number
   excludedRecentNet: number
+  /** ALL ledger records before the opening date (not limited to 30 days). */
+  excludedBeforeCount: number
+  excludedBeforeNet: number
+  earliestExcludedDate: string | null
   /** Future-dated ledger records: in the Ledger, not yet in the balance. */
   excludedFutureCount: number
   excludedFutureNet: number
@@ -63,6 +67,9 @@ export interface CashBalanceSummary {
   /** Recent records excluded only because they predate an opening date. */
   excludedRecentCount: number
   excludedRecentNet: number
+  excludedBeforeCount: number
+  excludedBeforeNet: number
+  earliestExcludedDate: string | null
   excludedFutureCount: number
   excludedFutureNet: number
 }
@@ -102,6 +109,9 @@ export function accountCashBalances(
         balance: 0,
         excludedRecentCount: 0,
         excludedRecentNet: 0,
+        excludedBeforeCount: 0,
+        excludedBeforeNet: 0,
+        earliestExcludedDate: null,
         excludedFutureCount: 0,
         excludedFutureNet: 0,
       }
@@ -126,9 +136,16 @@ export function accountCashBalances(
       return false
     }
     if (row?.openingBalanceDate && businessDate < row.openingBalanceDate) {
-      if (cash !== 0 && businessDate >= addDays(row.openingBalanceDate, -30)) {
-        row.excludedRecentCount += 1
-        row.excludedRecentNet += cash
+      if (cash !== 0) {
+        row.excludedBeforeCount += 1
+        row.excludedBeforeNet += cash
+        if (!row.earliestExcludedDate || businessDate < row.earliestExcludedDate) {
+          row.earliestExcludedDate = businessDate
+        }
+        if (businessDate >= addDays(row.openingBalanceDate, -30)) {
+          row.excludedRecentCount += 1
+          row.excludedRecentNet += cash
+        }
       }
       return false
     }
@@ -164,9 +181,14 @@ export function accountCashBalances(
     cashMovement: round2(row.cashMovement),
     balance: round2(row.openingBalance + row.cashMovement),
     excludedRecentNet: round2(row.excludedRecentNet),
+    excludedBeforeNet: round2(row.excludedBeforeNet),
     excludedFutureNet: round2(row.excludedFutureNet),
   }))
   const accountsWithoutOpening = rows.filter((row) => !row.hasOpeningBalance).length
+  const earliestDates = rows
+    .map((r) => r.earliestExcludedDate)
+    .filter((d): d is string => d !== null)
+    .sort()
   return {
     rows,
     total: round2(rows.reduce((sum, row) => sum + row.balance, 0)),
@@ -174,6 +196,9 @@ export function accountCashBalances(
     accountsWithoutOpening,
     excludedRecentCount: rows.reduce((sum, row) => sum + row.excludedRecentCount, 0),
     excludedRecentNet: round2(rows.reduce((sum, row) => sum + row.excludedRecentNet, 0)),
+    excludedBeforeCount: rows.reduce((sum, row) => sum + row.excludedBeforeCount, 0),
+    excludedBeforeNet: round2(rows.reduce((sum, row) => sum + row.excludedBeforeNet, 0)),
+    earliestExcludedDate: earliestDates[0] ?? null,
     excludedFutureCount: rows.reduce((sum, row) => sum + row.excludedFutureCount, 0),
     excludedFutureNet: round2(rows.reduce((sum, row) => sum + row.excludedFutureNet, 0)),
   }

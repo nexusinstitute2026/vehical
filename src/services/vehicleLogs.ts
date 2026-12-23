@@ -8,16 +8,19 @@ import {
   orderBy,
   query,
   serverTimestamp,
+  startAfter,
   where,
   writeBatch,
   type Firestore,
+  type QueryConstraint,
+  type QueryDocumentSnapshot,
 } from 'firebase/firestore'
 import { getDb } from '@/lib/firebase'
 import { AppError } from '@/lib/errors'
-import { calculateDriverEconomics, resolveDayKm, round2 } from '@/domain/calc'
+import { calculateDriverEconomics, ratesForDate, resolveDayKm, round2 } from '@/domain/calc'
 import { normalizeCategory } from '@/domain/normalize'
 import type { DateRange } from '@/lib/dates'
-import { getRates } from '@/services/settings'
+import { getRates, listRateHistory } from '@/services/settings'
 import { serverNow } from '@/services/users'
 import { writeAudit } from '@/services/audit'
 import { linkedTransactionIdFor, listLedgerTransactions } from '@/services/transactions'
@@ -186,9 +189,22 @@ export async function saveVehicleLog(
     throw new AppError('implausible_distance', undefined, { dayKm: resolution.dayKm })
   }
 
-  const rates: RateSnapshot = existing
-    ? snapshotFrom(existing.rateSnapshot)
-    : snapshotFrom(await getRates())
+  let rates: RateSnapshot
+  if (existing) {
+    rates = snapshotFrom(existing.rateSnapshot)
+  } else {
+    const [currentRates, history] = await Promise.all([
+      getRates(),
+      listRateHistory(100).catch(() => []),
+    ])
+    const lookup = ratesForDate(history, currentRates, input.businessDate)
+    if (lookup.usedFallbackEarliest) {
+      console.warn(
+        `No rate row effective on or before ${input.businessDate}; using earliest effective rate (${lookup.effectiveFrom}).`,
+      )
+    }
+    rates = snapshotFrom(lookup.rates)
+  }
   const economics = calculateDriverEconomics(resolution.dayKm, rent, rates)
 
   // Driver Profiles: stamp who drove this day. An explicit admin/manager
@@ -567,23 +583,41 @@ export async function softDeleteVehicleLog(logId: string, actorUid: string): Pro
  * All live logs in a date range, newest first. vehicleId is filtered in memory
  * so the documented composite indexes are enough.
  */
+const LOG_PAGE_SIZE = 1000
+
+async function getAllLogDocs(
+  constraints: QueryConstraint[],
+  max?: number,
+): Promise<VehicleLogType[]> {
+  const out: VehicleLogType[] = []
+  let cursor: QueryDocumentSnapshot | null = null
+  for (;;) {
+    const remaining = max !== undefined ? max - out.length : LOG_PAGE_SIZE
+    if (remaining <= 0) break
+    const batchSize = Math.min(LOG_PAGE_SIZE, remaining)
+    const parts: QueryConstraint[] = [
+      ...constraints,
+      orderBy('businessDate', 'desc'),
+      ...(cursor ? [startAfter(cursor)] : []),
+      limit(batchSize),
+    ]
+    const snap = await getDocs(query(collection(getDb(), LOGS), ...parts))
+    for (const d of snap.docs) out.push(mapLog(d.id, d.data()))
+    if (snap.docs.length < batchSize) break
+    cursor = snap.docs[snap.docs.length - 1]
+  }
+  return out
+}
+
 export async function listVehicleLogs(
   range: DateRange,
   vehicleId: string | null = null,
-  max = 2000,
+  max?: number,
 ): Promise<VehicleLogType[]> {
   const constraints = [where('deletedAt', '==', null)]
   if (range.from) constraints.push(where('businessDate', '>=', range.from))
   if (range.to) constraints.push(where('businessDate', '<=', range.to))
-  const snap = await getDocs(
-    query(
-      collection(getDb(), LOGS),
-      ...constraints,
-      orderBy('businessDate', 'desc'),
-      limit(max),
-    ),
-  )
-  const rows = snap.docs.map((d) => mapLog(d.id, d.data()))
+  const rows = await getAllLogDocs(constraints, max)
   return vehicleId ? rows.filter((log) => log.vehicleId === vehicleId) : rows
 }
 
@@ -591,22 +625,13 @@ export async function listVehicleLogs(
 export async function listLogsForVehicle(
   vehicleId: string,
   range: DateRange,
-  max = 2000,
+  max?: number,
 ): Promise<VehicleLogType[]> {
   const constraints = [where('vehicleId', '==', vehicleId)]
   if (range.from) constraints.push(where('businessDate', '>=', range.from))
   if (range.to) constraints.push(where('businessDate', '<=', range.to))
-  const snap = await getDocs(
-    query(
-      collection(getDb(), LOGS),
-      ...constraints,
-      orderBy('businessDate', 'desc'),
-      limit(max),
-    ),
-  )
-  return snap.docs
-    .map((d) => mapLog(d.id, d.data()))
-    .filter((log) => !log.deletedAt)
+  const rows = await getAllLogDocs(constraints, max)
+  return rows.filter((log) => !log.deletedAt)
 }
 
 export type { Transaction, VehicleLog }

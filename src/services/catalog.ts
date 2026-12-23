@@ -34,6 +34,8 @@ export {
   updateAccount,
   updateAccountOpeningBalance,
   setMainAccount,
+  previewMoveAccountRecords,
   moveAccountRecords,
   watchAccounts,
+  type MoveAccountPreview,
 } from '@/services/accounts'

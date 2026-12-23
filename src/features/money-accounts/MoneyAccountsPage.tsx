@@ -28,9 +28,13 @@ import {
   countAccountTransactions,
   createAccount,
   listAccounts,
+  moveAccountRecords,
+  previewMoveAccountRecords,
   removeAccount,
   setAccountStatus,
+  setMainAccount,
   updateAccount,
+  type MoveAccountPreview,
 } from '@/services/accounts'
 import type { Account, AccountType } from '@/types/models'
 
@@ -38,6 +42,7 @@ type Banner = { tone: NoticeTone; text: string }
 type PendingAction =
   | { kind: 'status'; account: Account; status: AccountStatus }
   | { kind: 'remove'; account: Account }
+  | { kind: 'setMain'; account: Account }
 interface PendingEdit {
   account: Account
   input: {
@@ -106,6 +111,10 @@ export function MoneyAccountsPage() {
   const [saving, setSaving] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [pending, setPending] = useState<PendingAction | null>(null)
+  const [moveFrom, setMoveFrom] = useState<Account | null>(null)
+  const [moveTargetId, setMoveTargetId] = useState('')
+  const [movePreview, setMovePreview] = useState<MoveAccountPreview | null>(null)
+  const [moveBusy, setMoveBusy] = useState(false)
   const [pendingEdit, setPendingEdit] = useState<PendingEdit | null>(null)
   const [historyPending, setHistoryPending] = useState<{
     account: Account
@@ -236,6 +245,16 @@ export function MoneyAccountsPage() {
     setBanner(null)
     setBusyId(action.account.id)
     try {
+      if (action.kind === 'setMain') {
+        await setMainAccount(action.account.id, profile.uid)
+        setPending(null)
+        setBanner({
+          tone: 'success',
+          text: t('accounts.setMainDone', { name: action.account.name }),
+        })
+        query.reload()
+        return
+      }
       if (action.kind === 'status') {
         await setAccountStatus(action.account.id, action.status, profile.uid)
         setBanner({ tone: 'success', text: t('moneyAccounts.statusSaved') })
@@ -259,6 +278,57 @@ export function MoneyAccountsPage() {
       }
     } finally {
       setBusyId(null)
+    }
+  }
+
+  async function openMoveDialog(account: Account) {
+    setMoveFrom(account)
+    const fallbackTarget =
+      accounts.find((a) => a.id !== account.id && accountStatus(a) === 'active')?.id ?? ''
+    setMoveTargetId(fallbackTarget)
+    setMovePreview(null)
+    if (fallbackTarget) {
+      try {
+        setMovePreview(await previewMoveAccountRecords(account.id, fallbackTarget))
+      } catch {
+        setMovePreview(null)
+      }
+    }
+  }
+
+  async function confirmMoveRecords() {
+    if (!moveFrom || !moveTargetId) {
+      setBanner({ tone: 'error', text: t('accounts.moveRecordsSelectTarget') })
+      return
+    }
+    setMoveBusy(true)
+    try {
+      const moved = await moveAccountRecords({
+        fromAccountId: moveFrom.id,
+        toAccountId: moveTargetId,
+        actorUid: profile.uid,
+      })
+      const targetName = accounts.find((a) => a.id === moveTargetId)?.name ?? moveTargetId
+      setMoveFrom(null)
+      setMovePreview(null)
+      setBanner({
+        tone: 'success',
+        text: t('accounts.moveRecordsDone', {
+          txns: moved.txnsMoved,
+          logs: moved.logsMoved,
+          entries: moved.driverEntriesMoved,
+          target: targetName,
+        }),
+      })
+      query.reload()
+    } catch (reason) {
+      setMoveFrom(null)
+      setBanner({
+        tone: 'error',
+        text: t(errorMessageKey(reason, 'accounts.moveRecordsError')),
+      })
+    } finally {
+      setMoveBusy(false)
     }
   }
 
@@ -287,6 +357,11 @@ export function MoneyAccountsPage() {
     return (
       <div className="flex flex-wrap gap-1.5">
         {button('common.edit', () => startEdit(account))}
+        {status === 'active' && !account.isMain &&
+          button('accounts.setMain', () =>
+            setPending({ kind: 'setMain', account }),
+          )}
+        {button('accounts.moveRecords', () => void openMoveDialog(account))}
         {status === 'active' && (
           <>
             {button('moneyAccounts.deactivate', () =>
@@ -332,7 +407,9 @@ export function MoneyAccountsPage() {
     accounts.length === 0 ? t('moneyAccounts.noAccounts') : t('moneyAccounts.noMatch')
 
   const pendingTitle = pending
-    ? pending.kind === 'remove'
+    ? pending.kind === 'setMain'
+      ? t('accounts.setMainConfirmTitle', { name: pending.account.name })
+      : pending.kind === 'remove'
       ? t('moneyAccounts.confirmRemoveTitle', { name: pending.account.name })
       : pending.status === 'inactive'
         ? t('moneyAccounts.confirmDeactivateTitle', { name: pending.account.name })
@@ -341,7 +418,15 @@ export function MoneyAccountsPage() {
           : t('moneyAccounts.confirmReactivateTitle', { name: pending.account.name })
     : ''
   const pendingBody = pending
-    ? pending.kind === 'remove'
+    ? pending.kind === 'setMain'
+      ? `${t('accounts.setMainConfirmBody')}${
+          pending.account.type !== 'cash'
+            ? ` ${t('accounts.setMainNonCashWarn', {
+                type: t(accountTypeLabelKey(pending.account.type)),
+              })}`
+            : ''
+        }`
+      : pending.kind === 'remove'
       ? t('moneyAccounts.confirmRemoveBody')
       : pending.status === 'inactive'
         ? t('moneyAccounts.confirmDeactivateBody')
@@ -581,7 +666,16 @@ export function MoneyAccountsPage() {
               {
                 key: 'status',
                 header: t('common.status'),
-                render: (account) => <StatusPill status={accountStatus(account)} />,
+                render: (account) => (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <StatusPill status={accountStatus(account)} />
+                    {account.isMain && (
+                      <span className="pill bg-primary-soft text-primary font-semibold">
+                        {t('accounts.mainBadge')}
+                      </span>
+                    )}
+                  </div>
+                ),
               },
             ]}
           />
@@ -616,7 +710,9 @@ export function MoneyAccountsPage() {
         title={pendingTitle}
         body={pendingBody}
         confirmLabel={
-          pending?.kind === 'remove'
+          pending?.kind === 'setMain'
+            ? t('accounts.setMain')
+            : pending?.kind === 'remove'
             ? t('moneyAccounts.remove')
             : pending?.status === 'inactive'
               ? t('moneyAccounts.deactivate')
@@ -630,6 +726,68 @@ export function MoneyAccountsPage() {
         onConfirm={() => pending && void runAction(pending)}
         onCancel={() => setPending(null)}
       />
+
+      <ConfirmDialog
+        open={moveFrom !== null}
+        title={moveFrom ? t('accounts.moveRecordsTitle', { name: moveFrom.name }) : ''}
+        confirmLabel={t('accounts.moveRecordsConfirm')}
+        cancelLabel={t('common.cancel')}
+        destructive
+        busy={moveBusy}
+        confirmDisabled={!moveTargetId}
+        onConfirm={() => void confirmMoveRecords()}
+        onCancel={() => {
+          if (!moveBusy) {
+            setMoveFrom(null)
+            setMovePreview(null)
+          }
+        }}
+      >
+        {moveFrom && (
+          <div className="mt-3 space-y-3">
+            <div>
+              <label className="label text-xs" htmlFor="move-account-target">
+                {t('accounts.moveRecordsTarget')}
+              </label>
+              <select
+                id="move-account-target"
+                className="input"
+                value={moveTargetId}
+                disabled={moveBusy}
+                onChange={(event) => {
+                  const nextId = event.target.value
+                  setMoveTargetId(nextId)
+                  setMovePreview(null)
+                  if (nextId) {
+                    void previewMoveAccountRecords(moveFrom.id, nextId)
+                      .then(setMovePreview)
+                      .catch(() => setMovePreview(null))
+                  }
+                }}
+              >
+                <option value="">—</option>
+                {accounts
+                  .filter((a) => a.id !== moveFrom.id && accountStatus(a) === 'active')
+                  .map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name} ({a.id})
+                    </option>
+                  ))}
+              </select>
+            </div>
+            {movePreview && (
+              <p className="rounded-xl bg-brand-50 p-3 text-xs text-ink-700">
+                {t('accounts.moveRecordsPreview', {
+                  txns: movePreview.txnsCount,
+                  amount: formatLkr(movePreview.txnTotalAmountLkr),
+                  logs: movePreview.logsCount,
+                  entries: movePreview.driverEntriesCount,
+                })}
+              </p>
+            )}
+          </div>
+        )}
+      </ConfirmDialog>
 
       <ConfirmDialog
         open={pendingEdit !== null}

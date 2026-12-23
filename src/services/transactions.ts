@@ -11,6 +11,7 @@ import {
   startAfter,
   updateDoc,
   where,
+  type QueryConstraint,
   type QueryDocumentSnapshot,
   type Unsubscribe,
 } from 'firebase/firestore'
@@ -151,10 +152,36 @@ export async function listTransactionsPage(
   }
 }
 
-/** Every ledger transaction in a range, for totals and the dashboard. Bounded. */
+const PAGE_FETCH_SIZE = 1000
+
+async function getAllTxnDocs(
+  constraints: QueryConstraint[],
+  max?: number,
+): Promise<Transaction[]> {
+  const out: Transaction[] = []
+  let cursor: QueryDocumentSnapshot | null = null
+  for (;;) {
+    const remaining = max !== undefined ? max - out.length : PAGE_FETCH_SIZE
+    if (remaining <= 0) break
+    const batchSize = Math.min(PAGE_FETCH_SIZE, remaining)
+    const parts: QueryConstraint[] = [
+      ...constraints,
+      orderBy('businessDate', 'desc'),
+      ...(cursor ? [startAfter(cursor)] : []),
+      limit(batchSize),
+    ]
+    const snap = await getDocs(query(collection(getDb(), TXNS), ...parts))
+    for (const d of snap.docs) out.push(mapTxn(d))
+    if (snap.docs.length < batchSize) break
+    cursor = snap.docs[snap.docs.length - 1]
+  }
+  return out
+}
+
+/** Every ledger transaction in a range, paged until exhausted (no silent truncation). */
 export async function listLedgerTransactions(
   range: DateRange,
-  max = 5000,
+  max?: number,
 ): Promise<Transaction[]> {
   const constraints = [
     where('deletedAt', '==', null),
@@ -162,34 +189,18 @@ export async function listLedgerTransactions(
   ]
   if (range.from) constraints.push(where('businessDate', '>=', range.from))
   if (range.to) constraints.push(where('businessDate', '<=', range.to))
-  const snap = await getDocs(
-    query(
-      collection(getDb(), TXNS),
-      ...constraints,
-      orderBy('businessDate', 'desc'),
-      limit(max),
-    ),
-  )
-  return snap.docs.map(mapTxn)
+  return getAllTxnDocs(constraints, max)
 }
 
-/** Includes pre-ledger history, for the logs screen toggle and CSV export. */
+/** Includes pre-ledger history, paged until exhausted for balances, backup, and CSV export. */
 export async function listTransactionsInRange(
   range: DateRange,
-  max = 5000,
+  max?: number,
 ): Promise<Transaction[]> {
   const constraints = [where('deletedAt', '==', null)]
   if (range.from) constraints.push(where('businessDate', '>=', range.from))
   if (range.to) constraints.push(where('businessDate', '<=', range.to))
-  const snap = await getDocs(
-    query(
-      collection(getDb(), TXNS),
-      ...constraints,
-      orderBy('businessDate', 'desc'),
-      limit(max),
-    ),
-  )
-  return snap.docs.map(mapTxn)
+  return getAllTxnDocs(constraints, max)
 }
 
 export async function getTransaction(id: string): Promise<Transaction | null> {
@@ -404,7 +415,10 @@ export function watchTransactions(
   // Soft deletes also bump updatedAt, so they are seen too.
   return onSnapshot(
     query(collection(getDb(), TXNS), orderBy('updatedAt', 'desc'), limit(1)),
-    () => onChange(),
+    (snap) => {
+      if (snap.metadata.hasPendingWrites) return
+      onChange()
+    },
     (error) => onError?.(error),
   )
 }

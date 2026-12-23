@@ -133,10 +133,15 @@ function TransactionForm({
     return list
   }, [accounts, txn])
 
+  const mainAccount = accounts.find((account) => account.isMain === true) ?? null
   const [type, setType] = useState<TxnType>(() => txn?.type ?? presetType ?? 'expense')
-  /* New records default to the account last used for this type; edit keeps its own. */
+  /* New records default to the Main account when set; otherwise the last-used account. */
   const [accountId, setAccountId] = useState(
-    () => txn?.accountId ?? readLastAccount(txn?.type ?? presetType ?? 'expense') ?? '',
+    () =>
+      txn?.accountId ??
+      mainAccount?.id ??
+      readLastAccount(txn?.type ?? presetType ?? 'expense') ??
+      '',
   )
   const [accountTouched, setAccountTouched] = useState(false)
 

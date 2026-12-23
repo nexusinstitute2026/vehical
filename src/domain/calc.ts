@@ -167,3 +167,97 @@ export function isValidRates(rates: RateSnapshot): boolean {
 export function isNegativeRemain(value: number | null): boolean {
   return value !== null && value < 0
 }
+
+export interface EffectiveRateRow extends RateSnapshot {
+  effectiveFrom: string
+  changedAtMs?: number | null
+}
+
+export interface RateLookupResult {
+  rates: RateSnapshot
+  effectiveFrom: string
+  usedFallbackEarliest: boolean
+}
+
+function toTimestampMs(value: unknown): number {
+  if (typeof value === 'number' && Number.isFinite(value)) return value
+  if (value && typeof (value as { toMillis?: () => number }).toMillis === 'function') {
+    return (value as { toMillis: () => number }).toMillis()
+  }
+  return 0
+}
+
+/**
+ * Picks the rate effective on `businessDate`: the latest row with
+ * `effectiveFrom <= businessDate` (breaking same-day ties by latest change
+ * timestamp). If `businessDate` is earlier than every recorded rate, returns
+ * the earliest row and sets `usedFallbackEarliest = true`.
+ */
+export function ratesForDate(
+  history: readonly (RateSnapshot & { effectiveFrom: string; changedAt?: unknown; changedAtMs?: number | null })[],
+  current: (RateSnapshot & { effectiveFrom: string; updatedAt?: unknown }) | null | undefined,
+  businessDate: string,
+): RateLookupResult {
+  const candidates: EffectiveRateRow[] = []
+  for (const row of history) {
+    if (!row || typeof row.effectiveFrom !== 'string' || !row.effectiveFrom) continue
+    candidates.push({
+      fuelEfficiencyKmPerLiter: row.fuelEfficiencyKmPerLiter,
+      driverRatePerKmLkr: row.driverRatePerKmLkr,
+      fuelPricePerLiterLkr: row.fuelPricePerLiterLkr,
+      effectiveFrom: row.effectiveFrom,
+      changedAtMs:
+        row.changedAtMs !== undefined && row.changedAtMs !== null
+          ? row.changedAtMs
+          : toTimestampMs(row.changedAt),
+    })
+  }
+  if (current && typeof current.effectiveFrom === 'string' && current.effectiveFrom) {
+    candidates.push({
+      fuelEfficiencyKmPerLiter: current.fuelEfficiencyKmPerLiter,
+      driverRatePerKmLkr: current.driverRatePerKmLkr,
+      fuelPricePerLiterLkr: current.fuelPricePerLiterLkr,
+      effectiveFrom: current.effectiveFrom,
+      changedAtMs: toTimestampMs(current.updatedAt) || Number.MAX_SAFE_INTEGER,
+    })
+  }
+
+  if (candidates.length === 0) {
+    return {
+      rates: { ...DEFAULT_RATES },
+      effectiveFrom: '2026-11-12',
+      usedFallbackEarliest: true,
+    }
+  }
+
+  const byEffectiveAsc = [...candidates].sort((a, b) => {
+    const cmp = a.effectiveFrom.localeCompare(b.effectiveFrom)
+    if (cmp !== 0) return cmp
+    return (a.changedAtMs ?? 0) - (b.changedAtMs ?? 0)
+  })
+
+  const eligible = byEffectiveAsc.filter((row) => row.effectiveFrom <= businessDate)
+  if (eligible.length > 0) {
+    const chosen = eligible[eligible.length - 1]
+    return {
+      rates: {
+        fuelEfficiencyKmPerLiter: chosen.fuelEfficiencyKmPerLiter,
+        driverRatePerKmLkr: chosen.driverRatePerKmLkr,
+        fuelPricePerLiterLkr: chosen.fuelPricePerLiterLkr,
+      },
+      effectiveFrom: chosen.effectiveFrom,
+      usedFallbackEarliest: false,
+    }
+  }
+
+  const earliest = byEffectiveAsc[0]
+  return {
+    rates: {
+      fuelEfficiencyKmPerLiter: earliest.fuelEfficiencyKmPerLiter,
+      driverRatePerKmLkr: earliest.driverRatePerKmLkr,
+      fuelPricePerLiterLkr: earliest.fuelPricePerLiterLkr,
+    },
+    effectiveFrom: earliest.effectiveFrom,
+    usedFallbackEarliest: true,
+  }
+}

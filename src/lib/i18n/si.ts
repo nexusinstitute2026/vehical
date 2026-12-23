@@ -1374,4 +1374,16 @@ export const si: Record<MessageKey, string> = {
   'home.otherAccounts': 'වෙනත් ගිණුම්',
   'home.whereMoneyIs': 'මුදල් තියෙන තැන්',
   'home.whereMoneyIsHint': 'ප්‍රධාන ගිණුම, පිටත ණය සහ රියදුරු ගිණුම් එක තැනකින්.',
+  'accounts.setMainNonCashWarn':
+    'මෙම ගිණුමේ වර්ගය {type} (Cash නොවේ). සාමාන්‍යයෙන් ප්‍රධාන ගිණුම Cash වර්ගයේ විය යුතුය.',
+  'accounts.moveRecords': 'වාර්තා මාරු කරන්න',
+  'accounts.moveRecordsTitle': '{name} හි වාර්තා මාරු කරන්න',
+  'accounts.moveRecordsTarget': 'ඉලක්ක ගිණුම',
+  'accounts.moveRecordsPreview':
+    'පෙරදසුන: ගනුදෙනු {txns} ({amount}), දෛනික වාර්තා {logs}, සහ රියදුරු සටහන් {entries} මාරු වේ.',
+  'accounts.moveRecordsConfirm': 'වාර්තා දැන් මාරු කරන්න',
+  'accounts.moveRecordsDone':
+    'ගනුදෙනු {txns}, වාර්තා {logs}, සහ රියදුරු සටහන් {entries} {target} වෙත මාරු කරන ලදී.',
+  'accounts.moveRecordsSelectTarget': 'සක්‍රීය ඉලක්ක ගිණුමක් තෝරන්න.',
+  'accounts.moveRecordsError': 'වාර්තා මාරු කිරීමට නොහැකි විය.',
 }

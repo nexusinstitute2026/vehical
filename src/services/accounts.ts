@@ -314,24 +314,34 @@ export async function removeAccount(id: string, actorUid: string): Promise<void>
 
 /**
  * Sets exactly one account as the Main account in a Firestore transaction:
- * clears `isMain` on any previous main account and sets `isMain: true` on
- * the target account. Records an audit log entry.
+ * re-reads the target and previous mains inside the transaction, rejects
+ * missing/removed/inactive/hidden accounts, clears `isMain` on every other
+ * main account, and sets `isMain: true` on the target. Writes an audit entry.
  */
 export async function setMainAccount(accountId: string, actorUid: string): Promise<void> {
   const db = getDb()
-  const allSnap = await getDocs(collection(db, ACCOUNTS))
-  const targetDoc = allSnap.docs.find((d) => d.id === accountId)
-  if (!targetDoc) throw new AppError('not_found')
+  const preSnap = await getDocs(query(collection(db, ACCOUNTS), where('isMain', '==', true)))
+  const candidatePrevIds = preSnap.docs.filter((d) => d.id !== accountId).map((d) => d.id)
 
-  const previousMainIds = allSnap.docs
-    .filter((d) => d.id !== accountId && (d.data() as Partial<Account>).isMain === true)
-    .map((d) => d.id)
-
+  const clearedIds: string[] = []
   await runTransaction(db, async (tx) => {
-    for (const prevId of previousMainIds) {
-      tx.update(doc(db, ACCOUNTS, prevId), { isMain: false, updatedAt: serverTimestamp() })
+    const targetRef = doc(db, ACCOUNTS, accountId)
+    const targetSnap = await tx.get(targetRef)
+    if (!targetSnap.exists()) throw new AppError('not_found')
+    const targetData = { id: targetSnap.id, ...(targetSnap.data() as Omit<Account, 'id'>) }
+    if (targetData.deletedAt || !isAccountActive(targetData)) {
+      throw new AppError('invalid', 'Only an active account can be set as the Main account.')
     }
-    tx.update(doc(db, ACCOUNTS, accountId), { isMain: true, updatedAt: serverTimestamp() })
+
+    for (const prevId of candidatePrevIds) {
+      const prevRef = doc(db, ACCOUNTS, prevId)
+      const prevSnap = await tx.get(prevRef)
+      if (prevSnap.exists() && (prevSnap.data() as Partial<Account>).isMain === true) {
+        tx.update(prevRef, { isMain: false, updatedAt: serverTimestamp() })
+        clearedIds.push(prevId)
+      }
+    }
+    tx.update(targetRef, { isMain: true, updatedAt: serverTimestamp() })
   })
 
   await writeAudit({
@@ -339,26 +349,85 @@ export async function setMainAccount(accountId: string, actorUid: string): Promi
     action: 'account.setMain',
     collection: ACCOUNTS,
     docId: accountId,
-    before: { previousMainIds },
+    before: { previousMainIds: clearedIds },
     after: { isMain: true },
   })
 }
 
+export interface MoveAccountPreview {
+  fromAccountId: string
+  toAccountId: string
+  txnsCount: number
+  logsCount: number
+  driverEntriesCount: number
+  txnTotalAmountLkr: number
+}
+
+/** Counts live records that would move from one account to another before writing. */
+export async function previewMoveAccountRecords(
+  fromAccountId: string,
+  toAccountId: string,
+): Promise<MoveAccountPreview> {
+  const db = getDb()
+  const [txnSnap, logSnap, entrySnap] = await Promise.all([
+    getDocs(
+      query(
+        collection(db, 'transactions'),
+        where('accountId', '==', fromAccountId),
+        where('deletedAt', '==', null),
+      ),
+    ),
+    getDocs(
+      query(
+        collection(db, 'vehicleLogs'),
+        where('accountId', '==', fromAccountId),
+        where('deletedAt', '==', null),
+      ),
+    ),
+    getDocs(
+      query(
+        collection(db, 'driverAccountEntries'),
+        where('accountId', '==', fromAccountId),
+        where('deletedAt', '==', null),
+      ),
+    ),
+  ])
+  const txnTotalAmountLkr = txnSnap.docs.reduce((sum, d) => {
+    const val = (d.data() as { amountLkr?: number }).amountLkr
+    return sum + (typeof val === 'number' && Number.isFinite(val) ? val : 0)
+  }, 0)
+  return {
+    fromAccountId,
+    toAccountId,
+    txnsCount: txnSnap.size,
+    logsCount: logSnap.size,
+    driverEntriesCount: entrySnap.size,
+    txnTotalAmountLkr,
+  }
+}
+
 /**
- * Moves live transactions and vehicleLogs from one account to another in
- * chunks of 400 (keeping linked rent log/txn consistent on the same account).
- * Never deletes records; writes an audit entry with affected counts.
+ * Moves live transactions, vehicleLogs, and driverAccountEntries from one
+ * account to another in chunked batches (<=400 writes per batch). Linked
+ * vehicleLog + transaction pairs are always placed in the SAME batch so
+ * driver rent consistency holds even if a later batch fails. Idempotent:
+ * re-running moves any remaining docs. Never deletes records.
  */
 export async function moveAccountRecords(input: {
   fromAccountId: string
   toAccountId: string
   actorUid: string
-}): Promise<{ txnsMoved: number; logsMoved: number }> {
+}): Promise<{ txnsMoved: number; logsMoved: number; driverEntriesMoved: number }> {
   if (input.fromAccountId === input.toAccountId) {
-    return { txnsMoved: 0, logsMoved: 0 }
+    return { txnsMoved: 0, logsMoved: 0, driverEntriesMoved: 0 }
   }
   const db = getDb()
-  const [txnSnap, logSnap] = await Promise.all([
+  const target = await getAccount(input.toAccountId)
+  if (!target || target.deletedAt || !isAccountActive(target)) {
+    throw new AppError('invalid', 'Target account must exist and be active.')
+  }
+
+  const [txnSnap, logSnap, entrySnap] = await Promise.all([
     getDocs(
       query(
         collection(db, 'transactions'),
@@ -373,15 +442,50 @@ export async function moveAccountRecords(input: {
         where('deletedAt', '==', null),
       ),
     ),
+    getDocs(
+      query(
+        collection(db, 'driverAccountEntries'),
+        where('accountId', '==', input.fromAccountId),
+        where('deletedAt', '==', null),
+      ),
+    ),
   ])
 
-  const refs = [...txnSnap.docs.map((d) => d.ref), ...logSnap.docs.map((d) => d.ref)]
-  const CHUNK_SIZE = 400
-  for (let i = 0; i < refs.length; i += CHUNK_SIZE) {
-    const batch = writeBatch(db)
-    for (const ref of refs.slice(i, i + CHUNK_SIZE)) {
-      batch.update(ref, { accountId: input.toAccountId, updatedAt: serverTimestamp() })
+  const txnById = new Map(txnSnap.docs.map((d) => [d.id, d.ref]))
+  const pairedTxnIds = new Set<string>()
+  const groups: (typeof txnSnap.docs[number]['ref'])[][] = []
+
+  for (const logDoc of logSnap.docs) {
+    const group = [logDoc.ref]
+    const linkedId = (logDoc.data() as { linkedTransactionId?: string | null }).linkedTransactionId
+    if (linkedId && txnById.has(linkedId)) {
+      group.push(txnById.get(linkedId)!)
+      pairedTxnIds.add(linkedId)
     }
+    groups.push(group)
+  }
+  for (const txnDoc of txnSnap.docs) {
+    if (!pairedTxnIds.has(txnDoc.id)) groups.push([txnDoc.ref])
+  }
+  for (const entryDoc of entrySnap.docs) {
+    groups.push([entryDoc.ref])
+  }
+
+  const CHUNK_SIZE = 400
+  let batch = writeBatch(db)
+  let inBatch = 0
+  for (const group of groups) {
+    if (inBatch > 0 && inBatch + group.length > CHUNK_SIZE) {
+      await batch.commit()
+      batch = writeBatch(db)
+      inBatch = 0
+    }
+    for (const ref of group) {
+      batch.update(ref, { accountId: input.toAccountId, updatedAt: serverTimestamp() })
+      inBatch += 1
+    }
+  }
+  if (inBatch > 0) {
     await batch.commit()
   }
 
@@ -390,8 +494,22 @@ export async function moveAccountRecords(input: {
     action: 'account.moveRecords',
     collection: ACCOUNTS,
     docId: `${input.fromAccountId}->${input.toAccountId}`,
-    before: { fromAccountId: input.fromAccountId, txns: txnSnap.size, logs: logSnap.size },
-    after: { toAccountId: input.toAccountId, txns: txnSnap.size, logs: logSnap.size },
+    before: {
+      fromAccountId: input.fromAccountId,
+      txns: txnSnap.size,
+      logs: logSnap.size,
+      driverEntries: entrySnap.size,
+    },
+    after: {
+      toAccountId: input.toAccountId,
+      txns: txnSnap.size,
+      logs: logSnap.size,
+      driverEntries: entrySnap.size,
+    },
   })
-  return { txnsMoved: txnSnap.size, logsMoved: logSnap.size }
+  return {
+    txnsMoved: txnSnap.size,
+    logsMoved: logSnap.size,
+    driverEntriesMoved: entrySnap.size,
+  }
 }

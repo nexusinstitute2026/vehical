@@ -1369,6 +1369,18 @@ export const en = {
   'home.otherAccounts': 'Other accounts',
   'home.whereMoneyIs': 'Where the money is',
   'home.whereMoneyIsHint': 'Main cash, outside loans, and driver balances at a glance.',
+  'accounts.setMainNonCashWarn':
+    'This account type is {type}, not Cash. Usually the Main account should be a Cash account.',
+  'accounts.moveRecords': 'Move records',
+  'accounts.moveRecordsTitle': 'Move records from {name}',
+  'accounts.moveRecordsTarget': 'Target account',
+  'accounts.moveRecordsPreview':
+    'Preview: {txns} transaction(s) ({amount}), {logs} daily log(s), and {entries} driver entry/entries will move.',
+  'accounts.moveRecordsConfirm': 'Move records now',
+  'accounts.moveRecordsDone':
+    'Moved {txns} transaction(s), {logs} log(s), and {entries} driver entry/entries to {target}.',
+  'accounts.moveRecordsSelectTarget': 'Choose an active target account.',
+  'accounts.moveRecordsError': 'Could not move records.',
 } as const
 
 export type MessageKey = keyof typeof en
